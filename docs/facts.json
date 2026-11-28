@@ -165,11 +165,11 @@
     },
     "InterBase": {
       "net10.0": {
-        "pass": 157,
-        "fail": 1,
+        "pass": 158,
+        "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-28 13:02Z",
-        "commit": "28d5903a",
+        "runUtc": "2026-11-28 15:01Z",
+        "commit": "f7a6409e",
         "dirtyTree": true
       },
       "net8.0": {

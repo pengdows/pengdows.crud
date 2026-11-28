@@ -32,9 +32,9 @@ that was run for the release is green. Access runs only on Windows.
 | SingleStore | 169 pass, 0 fail, 0 skip · 2026-11-27 19:56Z · 28d5903a+ | 170 pass, 0 fail, 0 skip · 2026-11-28 11:24Z · 28d5903a+ |
 | Snowflake | 157 pass, 0 fail, 0 skip · 2026-11-27 22:35Z · 28d5903a+ | 93 pass, 0 fail, 0 skip · 2026-11-28 11:19Z · 28d5903a+ |
 | SapHana | 157 pass, 0 fail, 0 skip · 2026-11-27 19:22Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 12:42Z · 28d5903a+ |
-| InterBase | 157 pass, 0 fail, 0 skip · 2026-11-27 20:03Z · 28d5903a+ | 157 pass, 1 fail, 0 skip · 2026-11-28 13:02Z · 28d5903a+ |
+| InterBase | 157 pass, 0 fail, 0 skip · 2026-11-27 20:03Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 15:01Z · f7a6409e+ |
 | Access | 158 pass, 0 fail, 0 skip · 2026-11-28 14:22Z · 58652368 | 158 pass, 0 fail, 0 skip · 2026-11-28 14:24Z · 58652368 |
 | AuroraPostgreSql | 192 pass, 0 fail, 0 skip · 2026-11-27 16:35Z · 28d5903a+ | 192 pass, 0 fail, 0 skip · 2026-11-27 16:51Z · 28d5903a+ |
 | AuroraMySql | 170 pass, 0 fail, 0 skip · 2026-11-27 16:40Z · 28d5903a+ | 170 pass, 0 fail, 0 skip · 2026-11-27 16:55Z · 28d5903a+ |
 
-Failing now: InterBase net10.0.
+Failing now: none.

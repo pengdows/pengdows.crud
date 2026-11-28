@@ -490,16 +490,27 @@ public class TestTableCreator
 
     private async Task CreateFirebirdTestTableAsync()
     {
-        await using var create = _context.CreateSqlContainer(CreateFirebirdTableSql());
         try
         {
+            // The DDL runs inside a transaction that is committed explicitly: an uncommitted table is invisible to the
+            // connections that later insert into it (InterBase reported "Table unknown test_table").
+            await using var txn = await _context.BeginTransactionAsync();
+            await using var create = txn.CreateSqlContainer(CreateFirebirdTableSql());
             var result = await create.ExecuteNonQueryAsync();
+            txn.Commit();
+            // InterBase keeps the new table invisible to other attachments until the creating context has run a
+            // statement after the commit (observed: "Table unknown test_table" in the next test). Confirm it is visible.
+            await using (var visible = _context.CreateSqlContainer($"SELECT COUNT(*) FROM {IntegrationObjectNameHelper.Table(_context, "test_table")}"))
+            {
+                await visible.ExecuteScalarRequiredAsync<int>();
+            }
             Console.WriteLine(
                 $"[TestTableCreator] Created {_context.Product} table, result={result}, DbMode={((DatabaseContext)_context).ConnectionMode}");
         }
         catch (Exception ex) when (ex.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
         {
             // Table already present; swallow
+            Console.WriteLine($"[TestTableCreator] {_context.Product} create skipped: {ex.Message}");
         }
     }
 
