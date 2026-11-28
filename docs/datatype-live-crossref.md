@@ -401,9 +401,10 @@ test or in the fidelity declarations.
 | InterBase | `DOUBLE PRECISION` | Read back to 15 significant digits. | Store values within 15 significant digits. |
 | InterBase | `BOOLEAN` | A quoted `'TRUE'` is refused; write it unquoted. | Write unquoted. |
 | InterBase | `CHAR OCTETS`, `BLOB SUB_TYPE 0` | InterBase has no hex literal, so these cannot be written from a literal in the harness. | Open: needs parameter binding (see the open items). |
-| SybaseASE | `NCHAR`, `NVARCHAR`, `UNICHAR`, `UNIVARCHAR` | The test server uses a single-byte character set, so Unicode reads back as `?`. | Needs a UTF-8 server character set; excluded from the list until then. |
+| SybaseASE | `UNICHAR`, `UNIVARCHAR` | Pass when the client connects with `CharSet=utf8`. | The test connection sets `CharSet=utf8`. |
+| SybaseASE | `NCHAR`, `NVARCHAR` | Stored in the server's national character set, which the test server sets to a single-byte set; the insert fails with a conversion error. | Excluded from the list. Needs the server's national character set changed. |
 | SybaseASE | `TIME` | Stored in 1/300-second steps: 999 ms reads back as 996 ms. | Use the stored precision. |
-| SybaseASE | `BIGTIME` | The AseClient driver cannot read it (`Unsupported data type 188`). The `CONVERT` workaround returned an empty value. | Open driver gap; excluded from the list. |
+| SybaseASE | `BIGTIME` | The AseClient driver cannot read it (`Unsupported data type 188`). Read it with `CAST(v AS time)`, which the driver returns as a `DateTime` on 1900-01-01 with 1/300-second precision. | Declared limit, recorded in the test. |
 | SybaseASE | `BIT` | A nullable `BIT` column cannot be created. | Declare `BIT NOT NULL`. |
 
 **Fixed in this round:** Snowflake `VECTOR` text is read as `float[]` (library change, with a unit test). The native test now reads values through the library's registered coercions.

@@ -598,7 +598,9 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
         new("SMALLDATETIME", "1900-01-01 00:00:00", new DateTime(1900, 1, 1), "smalldatetime min"),
         new("BIGDATETIME", "0001-01-01 00:00:00.000000", new DateTime(1, 1, 1), "bigdatetime min"),
 
-        // NCHAR, NVARCHAR, UNICHAR and UNIVARCHAR are excluded: the test server uses a single-byte character set, so Unicode text reads back as '?'. See the datatype doc.
+        new("UNICHAR(10)", "漢字", "漢字", "unichar(10) (Sybase ASE does not pad UNICHAR)"),
+        new("UNIVARCHAR(100)", "漢字", "漢字", "univarchar"),
+        // NCHAR and NVARCHAR are excluded: Sybase stores them in the server's national character set, which the test server sets to a single-byte set. UNICHAR and UNIVARCHAR (UTF-16) carry the Unicode cases.
     };
 
     public static IReadOnlyList<NativeCase> SapHanaCases { get; } = new List<NativeCase>
@@ -653,6 +655,8 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
             [SupportedDatabase.PostgreSql] = PostgreSqlCases,
             [SupportedDatabase.MySql] = MySqlCases,
             [SupportedDatabase.MariaDb] = MySqlCases,
+            [SupportedDatabase.AuroraMySql] = MySqlCases,
+            [SupportedDatabase.AuroraPostgreSql] = PostgreSqlCases,
             [SupportedDatabase.SingleStore] = SingleStoreCases(),
             [SupportedDatabase.SqlServer] = SqlServerCases,
             [SupportedDatabase.Oracle] = OracleCases,
@@ -683,6 +687,13 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
             [SupportedDatabase.PostgreSql] = PostgreSqlKnownLimits,
             [SupportedDatabase.MySql] = MySql8SpatialKnownLimits,
             [SupportedDatabase.MariaDb] = MySqlSpatialKnownLimits,
+            [SupportedDatabase.AuroraMySql] = MySqlSpatialKnownLimits,
+            [SupportedDatabase.SybaseASE] = new List<KnownLimit>
+            {
+                new("bigtime", "23:59:59.999999", "CAST(v AS time)", new DateTime(1900, 1, 1, 23, 59, 59).AddTicks(9960000),
+                    "The AseClient driver cannot read BIGTIME (Unsupported data type 188). Read it with CAST(v AS time), which keeps 1/300 second."),
+            },
+            [SupportedDatabase.AuroraPostgreSql] = PostgreSqlKnownLimits,
         };
 
     [SkippableFact]

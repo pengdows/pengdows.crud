@@ -58,7 +58,7 @@ public class SybaseTestContainer : TestContainer, ITestContainer
 
         await CreateTestDatabase(cs);
 
-        _connectionString = $"DataSource=localhost;Port={hostPort};Database={Database};Uid={Username};Pwd={Password};";
+        _connectionString = $"DataSource=localhost;Port={hostPort};Database={Database};Uid={Username};Pwd={Password};CharSet=utf8;";
     }
 
     /// <summary>

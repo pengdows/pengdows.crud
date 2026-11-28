@@ -27,7 +27,7 @@ that was run for the release is green. Access runs only on Windows.
 | FlatFile | 157 pass, 0 fail, 0 skip · 2026-11-27 20:03Z · 28d5903a+ | 157 pass, 0 fail, 0 skip · 2026-11-27 20:26Z · 28d5903a+ |
 | Db2 | 157 pass, 0 fail, 0 skip · 2026-11-27 19:47Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 11:41Z · 28d5903a+ |
 | Informix | 158 pass, 0 fail, 0 skip · 2026-11-27 20:00Z · 28d5903a+ | 159 pass, 0 fail, 0 skip · 2026-11-28 12:50Z · 28d5903a+ |
-| SybaseASE | 157 pass, 0 fail, 0 skip · 2026-11-27 19:55Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 12:58Z · 28d5903a+ |
+| SybaseASE | 158 pass, 0 fail, 0 skip · 2026-11-28 13:58Z · 83ffb61a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 13:56Z · 83ffb61a+ |
 | Spanner | 157 pass, 0 fail, 0 skip · 2026-11-27 20:07Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 12:19Z · 28d5903a+ |
 | SingleStore | 169 pass, 0 fail, 0 skip · 2026-11-27 19:56Z · 28d5903a+ | 170 pass, 0 fail, 0 skip · 2026-11-28 11:24Z · 28d5903a+ |
 | Snowflake | 157 pass, 0 fail, 0 skip · 2026-11-27 22:35Z · 28d5903a+ | 93 pass, 0 fail, 0 skip · 2026-11-28 11:19Z · 28d5903a+ |
