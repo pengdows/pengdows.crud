@@ -22,6 +22,9 @@
       gate. This single project instead locks down the CURRENT (correct, non-rejecting) behavior
       as a regression gate: if a future SqlClient release reintroduces stricter Precision
       validation, this is the test that should start failing.
+      Purpose: this project checks that pengdows.crud works with an older release of this driver. It is a compatibility
+      check, not an endorsement of that release: it says nothing about whether the release is secure or good, and nothing
+      here is meant to be installed, run or relied on by anyone. It ships in no package.
     -->
     <!-- The driver-version matrix runs deliberately old drivers; their transitive System.Security.Cryptography.Pkcs
          advisories are suppressed here and nowhere else (PackageAdvisoryTests, PKCS-001). -->

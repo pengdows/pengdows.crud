@@ -20,7 +20,10 @@
       (clear-text password sent before the certificate is verified, with SslMode VerifyCA or
       VerifyFull and no SslCa). 2.0.0 is pinned on purpose, as the oldest stable 2.x. The tests
       here only parse connection strings: they never open a connection, so the flaw cannot be
-      reached. Do not use this project's package version anywhere that connects to a server.
+      reached.
+      Purpose: this project checks that pengdows.crud works with an older release of this driver. It is a compatibility
+      check, not an endorsement of that release: it says nothing about whether the release is secure or good, and nothing
+      here is meant to be installed, run or relied on by anyone. It ships in no package.
     -->
     <ItemGroup>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0"/>

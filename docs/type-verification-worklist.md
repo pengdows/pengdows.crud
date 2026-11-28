@@ -14,19 +14,19 @@ A cell is *tested* when the database declares a column for its probe type and th
 | # | Category | Rows | What closes a row |
 |---|---|---:|---|
 | 1 | New test needed: no fidelity cell covers the concept | 30 | Add a fidelity cell (or a dedicated live test) and declare or refuse it per database. |
-| 2 | Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column) | 27 | Find the spelling the server accepts and declare it, or record the refusal as by design, server or upstream. |
+| 2 | Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column) | 21 | Find the spelling the server accepts and declare it, or record the refusal as by design, server or upstream. |
 | 3 | Version, extension or restriction check: documented V, E or R | 87 | Run the cell against another version or with the extension, or record why one version is enough. |
-| 4 | Classify first: the workbook marks it ? (unverified) | 275 | Decide the workbook status (supported, or unsupported with the reason); then test it if supported. |
-| | **Total** | **419** | |
+| 4 | Classify first: the workbook marks it ? (unverified) | 260 | Decide the workbook status (supported, or unsupported with the reason); then test it if supported. |
+| | **Total** | **398** | |
 
 ## By database
 
 | Database | 1 | 2 | 3 | 4 | Total |
 |---|---:|---:|---:|---:|---:|
-| Access | 0 | 0 | 0 | 15 | 15 |
+| Access | 0 | 0 | 0 | 0 | 0 |
 | AuroraMySql | 2 | 3 | 5 | 12 | 22 |
-| AuroraPostgreSql | 7 | 3 | 16 | 5 | 31 |
-| CockroachDb | 1 | 1 | 2 | 11 | 15 |
+| AuroraPostgreSql | 7 | 2 | 16 | 5 | 30 |
+| CockroachDb | 1 | 0 | 2 | 11 | 14 |
 | Db2 | 5 | 0 | 5 | 18 | 28 |
 | DuckDB | 1 | 0 | 7 | 11 | 19 |
 | Firebird | 0 | 0 | 7 | 16 | 23 |
@@ -36,17 +36,17 @@ A cell is *tested* when the database declares a column for its probe type and th
 | MariaDb | 0 | 1 | 4 | 11 | 16 |
 | MySql | 0 | 2 | 1 | 12 | 15 |
 | Oracle | 0 | 0 | 8 | 13 | 21 |
-| PostgreSql | 1 | 2 | 7 | 5 | 15 |
+| PostgreSql | 1 | 1 | 7 | 5 | 14 |
 | SapHana | 3 | 0 | 2 | 14 | 19 |
 | SingleStore | 1 | 4 | 2 | 14 | 21 |
 | Snowflake | 2 | 2 | 5 | 10 | 19 |
-| Spanner | 1 | 2 | 5 | 7 | 15 |
+| Spanner | 1 | 1 | 5 | 7 | 14 |
 | SqlServer | 0 | 0 | 2 | 10 | 12 |
 | Sqlite | 0 | 0 | 0 | 17 | 17 |
-| SybaseASE | 0 | 1 | 1 | 10 | 12 |
+| SybaseASE | 0 | 0 | 1 | 10 | 11 |
 | TiDb | 0 | 1 | 1 | 12 | 14 |
-| YugabyteDb | 1 | 1 | 4 | 17 | 23 |
-| **All** | 30 | 27 | 87 | 275 | 419 |
+| YugabyteDb | 1 | 0 | 4 | 17 | 22 |
+| **All** | 30 | 21 | 87 | 260 | 398 |
 
 ## Known open items (maintained by hand)
 
@@ -60,17 +60,32 @@ A cell is *tested* when the database declares a column for its probe type and th
 | Snowflake, SapHana, InterBase, AuroraMySql, AuroraPostgreSql | Generated matrix report | They have declarations and run the fidelity test, but are absent from docs/type-representation-matrix.md, the probe's fidelity-matrix TSVs and reconciliation.csv, so their per-type results are not in the generated documents. Needs a probe run per database (opt-in databases: credentials, licence or an AWS account). |
 | FlatFile | Workbook classification | The workbook marks the FlatFile concepts unverified. 42 of 47 are closed by FlatFileEngineTypeTests plus a fidelity cell; the rest have no fidelity cell and need a workbook decision. |
 | All | Tests written, not yet run | Written for the remaining category 1 rows but never run, because they need a Linux host or an opt-in service: Db2SpecialTypeTests (B28, B59, B67, B75, A77), InformixSpecialTypeTests (A74, B59, B67), SapHanaAndSnowflakeSpecialTypeTests (SapHana A74, A77, B75; Snowflake A74, B59), PostGisRasterTests (A76, needs the postgis/postgis:17-3.5 image), and the AuroraPostgreSql, AuroraMySql and SingleStore cases that PostgreSqlFamilyOddTypeRoundTripTests, SerialShorthandTests and MySqlFamilyMediumIntTests now include. Their rows stay open until a run records a result; expect to fix SQL syntax on first run. |
-| All | docs/type-representation-matrix.md is stale | gen_representation_doc.py crashed at HEAD (its database list had grown past the matrix files; fixed: it now covers only databases with a fidelity-matrix TSV). Regenerating it reports 37 cells as open (recounted 2026-11-27 from the TSVs with the generator's verdict logic), because roughly 40 refusal reasons in gen_fidelity.py's DB_REFUSED do not start with a verdict word (by design, server or upstream): the 'probe:' and 'extension gap:' forms, and the 'native point/polygon is PostgreSQL's ... covered by' notes. Give each a verdict (or teach the generator the new forms), then regenerate. The committed report predates those entries and says 0 open; `docs/type-representation-matrix.md` Status is now hand-updated to 37 (the generator still fails its row-count assertion at HEAD). |
+| All | docs/type-representation-matrix.md is stale | gen_representation_doc.py crashed at HEAD (its database list had grown past the matrix files; fixed: it now covers only databases with a fidelity-matrix TSV). Regenerating it then reports about 37 cells as open, because roughly 40 refusal reasons in gen_fidelity.py's DB_REFUSED do not start with a verdict word (by design, server or upstream): the 'probe:' and 'extension gap:' forms, and the 'native point/polygon is PostgreSQL's ... covered by' notes. Give each a verdict (or teach the generator the new forms), then regenerate. The committed report predates those entries and says 0 open. |
 | All | reconciliation.csv | Covers 14 databases and predates Db2, Informix, Access, Snowflake, SAP HANA, InterBase and the Aurora variants; their concepts are classified only from the unified workbook. Regenerate it. |
 | All | Probe candidate lists | A '-' in docs/type-representation-matrix.md means no candidate spelling was accepted, not that the database lacks the type. Every category 2 row below is such a case: add the spelling that works, or record the server's refusal as by design or server. |
 
 ## Verified (closed with evidence)
 
-107 rows that would be work are closed: a dedicated test covers them, they were checked live on the test host, or the cell tests a
+120 rows that would be work are closed: a dedicated test covers them, they were checked live on the test host, or the cell tests a
 substitute because the native type is not available here (the native type is then still untested). They are not counted above.
 
 | Database | ID | Concept | State | Evidence |
 |---|---|---|---|---|
+| Access | A26 | Character: set-valued enum | verified | Unsupported, live on ACE: every spelling other databases use for set-valued enum is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A42 | Temporal: generic interval | verified | Unsupported, live on ACE: every spelling other databases use for generic interval is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A45 | Identifiers: object identifier / OID | verified | Unsupported, live on ACE: every spelling other databases use for object identifier / OID is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A46 | Identifiers: transaction ID | verified | Unsupported, live on ACE: every spelling other databases use for transaction ID is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A47 | Identifiers: WAL / log position | verified | Unsupported, live on ACE: every spelling other databases use for WAL / log position is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A53 | Network: IP address | substitute only | Access has no IP address type: every spelling is refused (AccessUnsupportedConceptTests), and the address is held in a TEXT column, round-tripped by AccessUnsupportedConceptTests.IpAddressAndCidr_AreHeldInATextColumn. |
+| Access | A54 | Network: IP network / CIDR | verified | Unsupported, live on ACE: every spelling other databases use for IP network / CIDR is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). The CIDR text is held in a TEXT column: AccessUnsupportedConceptTests.IpAddressAndCidr_AreHeldInATextColumn. |
+| Access | A56 | Spatial: point geometry | verified | Unsupported, live on ACE: every spelling other databases use for point geometry is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A57 | Spatial: line / linestring geometry | verified | Unsupported, live on ACE: every spelling other databases use for line / linestring geometry is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A58 | Spatial: polygon geometry | verified | Unsupported, live on ACE: every spelling other databases use for polygon geometry is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A62 | Collections: fixed-length array | verified | Unsupported, live on ACE: every spelling other databases use for fixed-length array is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A63 | Collections: list / multiset / set collection | verified | Unsupported, live on ACE: every spelling other databases use for list / multiset / set collection is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A74 | Specialized: opaque / special database type | verified | Unsupported, live on ACE: every spelling other databases use for opaque / special database type is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A76 | Specialized: spatial raster / other extensions | verified | Unsupported, live on ACE: every spelling other databases use for spatial raster / other extensions is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
+| Access | A77 | Specialized: cursor / table variable | verified | Unsupported, live on ACE: every spelling other databases use for cursor / table variable is refused by CREATE TABLE (AccessUnsupportedConceptTests.NoSpellingOfTheConcept_CanBeDeclaredAsAColumn). |
 | Access | B08 | Integer: 64-bit signed | verified | Large Number needs a current ACE build (16.0.5320 refused it, this host accepts it): AccessComplexTypeTests.NativeLargeNumber_CanBeCreatedWithTheInstalledAceProvider, and the catalog's BIGINT full-range entry. |
 | Access | B13 | Key generation: Identity column (declaration, not a type) | covered | COUNTER identity through SELECT @@IDENTITY: InsertReturningTests.CreateAsync_NonReturningProviders_InsertsSuccessfully. |
 | Access | B63 | Composite: Multi-valued set | covered | Multi-value fields of every element type: AccessComplexTypeTests.MultiValue_* (Byte, Integer, Long, Single, Double, Decimal, Text, GUID). |
@@ -175,8 +190,6 @@ substitute because the native type is not available here (the native type is the
 | YugabyteDb | B14 | Key generation: SERIAL shorthand | verified | SERIAL as the column spelling, live: the server fills the id and the gateway reads it back; ids are distinct (and consecutive except on CockroachDB, whose unique_rowid() is not). SerialShorthandTests. |
 | YugabyteDb | B31 | Character: Case-insensitive text | verified | citext, live on YugabyteDB: same behavior as PostgreSQL. PostgreSqlFamilyOddTypeRoundTripTests.Citext_*. |
 | YugabyteDb | B59 | Composite: Struct / row / composite | verified | A CREATE TYPE composite column, live on YugabyteDB. PostgreSqlFamilyOddTypeRoundTripTests.Composite_*. |
-| YugabyteDb | B62 | Composite: Enumeration | verified | An enum type, live on YugabyteDB: declaration order and an unknown label refused. PostgreSqlFamilyOddTypeRoundTripTests.Enum_*. |
-| YugabyteDb | B66 | User-defined: Domain / distinct type | verified | A domain with a CHECK, live on YugabyteDB: the check is enforced, but the domain's numeric(5,2) scale is not applied to a cast (99.5 stays 99.5; PostgreSQL gives 99.50). PostgreSqlFamilyOddTypeRoundTripTests.Domain_*. |
 | YugabyteDb | B70 | Spatial: Built-in 2-D geometric primitives | verified | point, line, lseg, box, path, polygon and circle, live on YugabyteDB: same behavior as PostgreSQL. PostgreSqlFamilyOddTypeRoundTripTests.GeometricPrimitive_*. |
 
 ## Type conversions
@@ -222,7 +235,6 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 
 | ID | Category | Concept | Databases |
 |---|---|---|---|
-| A63 | Collections | list / multiset / set collection | 5: AuroraPostgreSql, CockroachDb, PostgreSql, Spanner, YugabyteDb |
 | B43 | Temporal | Instant (UTC-normalized, session-zone rendered) | 5: AuroraMySql, MariaDb, MySql, SingleStore, TiDb |
 | B66 | User-defined | Domain / distinct type | 3: AuroraPostgreSql, Informix, InterBase |
 | A57 | Spatial | line / linestring geometry | 2: PostgreSql, SingleStore |
@@ -231,7 +243,6 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A56 | Spatial | point geometry | 1: SingleStore |
 | A58 | Spatial | polygon geometry | 1: SingleStore |
 | A62 | Collections | fixed-length array | 1: Snowflake |
-| B20 | Boolean | Boolean | 1: SybaseASE |
 | B45 | Temporal | Interval day–second | 1: AuroraMySql |
 | B50 | Identifier | Security label | 1: Informix |
 | B53 | Semi-structured | JSON (text-preserving) | 1: Snowflake |
@@ -242,25 +253,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 
 ### Access
 
-**Classify first: the workbook marks it ? (unverified)** (15)
-
-| ID | Category | Concept | Doc | Probe type | Note |
-|---|---|---|:--:|---|---|
-| A26 | Character | set-valued enum | ? | set-valued enum | refused by the server on the test environment; record the verdict |
-| A42 | Temporal | generic interval | ? | year-month interval | refused by the server on the test environment; record the verdict |
-| A45 | Identifiers | object identifier / OID | ? | object identifier / OID | refused by the server on the test environment; record the verdict |
-| A46 | Identifiers | transaction ID | ? | transaction ID | refused by the server on the test environment; record the verdict |
-| A47 | Identifiers | WAL / log position | ? | WAL / log position | refused by the server on the test environment; record the verdict |
-| A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
-| A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
-| A56 | Spatial | point geometry | ? | point geometry | refused by the server on the test environment; record the verdict |
-| A57 | Spatial | line / linestring geometry | ? | line / linestring geometry | refused by the server on the test environment; record the verdict |
-| A58 | Spatial | polygon geometry | ? | polygon geometry | refused by the server on the test environment; record the verdict |
-| A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
-| A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
-| A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
-| A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
+Nothing outstanding against the documented statuses.
 
 ### AuroraMySql
 
@@ -301,7 +294,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
@@ -320,11 +313,10 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | B70 | Spatial | Built-in 2-D geometric primitives | N | none | no cell |
 | B75 | System | Pseudo / non-column types | R | none | no cell |
 
-**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (3)
+**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (2)
 
 | ID | Category | Concept | Doc | Probe type | Note |
 |---|---|---|:--:|---|---|
-| A63 | Collections | list / multiset / set collection | A | list / multiset / set collection | refused: 42601: syntax error at or near \"MULTISET\" POSITION: 64 |
 | B62 | Composite | Enumeration | N | enumeration | refused: 42704: type \"enum\" does not exist POSITION: 56 |
 | B66 | User-defined | Domain / distinct type | N | user-defined enum / domain | refused: 42601: syntax error at or near \"CREATE\" POSITION: 56 |
 
@@ -366,12 +358,6 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | ID | Category | Concept | Doc | Probe type | Note |
 |---|---|---|:--:|---|---|
 | A76 | Specialized | spatial raster / other extensions | E | spatial raster / other extensions | no cell (spatial raster / other extensions is not a fidelity cell) |
-
-**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (1)
-
-| ID | Category | Concept | Doc | Probe type | Note |
-|---|---|---|:--:|---|---|
-| A63 | Collections | list / multiset / set collection | A | list / multiset / set collection | refused: 42601: at or near \"multiset\": syntax error DETAIL: Detail redacted as it may contain sensitive data |
 
 **Version, extension or restriction check: documented V, E or R** (2)
 
@@ -435,7 +421,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A57 | Spatial | line / linestring geometry | ? | line / linestring geometry | refused by the server on the test environment; record the verdict |
 | A58 | Spatial | polygon geometry | ? | polygon geometry | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | B49 | Identifier | Physical row id | ? | row identifier / ROWID [override] | exercised (a column round-trips); the workbook status is missing |
@@ -453,12 +439,12 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 
 | ID | Category | Concept | Doc | Probe type | Note |
 |---|---|---|:--:|---|---|
-| A56 | Spatial | point geometry | E | point geometry | extension-dependent; refused on the test environment: confirm the prerequisite |
-| A57 | Spatial | line / linestring geometry | E | line / linestring geometry | extension-dependent; refused on the test environment: confirm the prerequisite |
-| A58 | Spatial | polygon geometry | E | polygon geometry | extension-dependent; refused on the test environment: confirm the prerequisite |
+| A56 | Spatial | point geometry | E | point geometry | extension-dependent; tested on the test environment's version only |
+| A57 | Spatial | line / linestring geometry | E | line / linestring geometry | extension-dependent; tested on the test environment's version only |
+| A58 | Spatial | polygon geometry | E | polygon geometry | extension-dependent; tested on the test environment's version only |
 | B12 | Integer | Arbitrary-precision integer | V | arbitrary-size integer | version-dependent; tested on the test environment's version only |
 | B53 | Semi-structured | JSON (text-preserving) | E | JSON text / JSON value | extension-dependent; tested on the test environment's version only |
-| B68 | Spatial | Planar geometry | E | point geometry | extension-dependent; refused on the test environment: confirm the prerequisite |
+| B68 | Spatial | Planar geometry | E | point geometry | extension-dependent; tested on the test environment's version only |
 | B71 | Vector / AI | Vector embedding | R | vector embedding | restricted; tested on the test environment's version only |
 
 **Classify first: the workbook marks it ? (unverified)** (11)
@@ -507,7 +493,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A56 | Spatial | point geometry | ? | point geometry | refused by the server on the test environment; record the verdict |
 | A57 | Spatial | line / linestring geometry | ? | line / linestring geometry | refused by the server on the test environment; record the verdict |
 | A58 | Spatial | polygon geometry | ? | polygon geometry | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
@@ -598,7 +584,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A56 | Spatial | point geometry | ? | point geometry | refused by the server on the test environment; record the verdict |
 | A57 | Spatial | line / linestring geometry | ? | line / linestring geometry | refused by the server on the test environment; record the verdict |
 | A58 | Spatial | polygon geometry | ? | polygon geometry | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
@@ -633,7 +619,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A47 | Identifiers | WAL / log position | ? | WAL / log position | refused by the server on the test environment; record the verdict |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
@@ -665,7 +651,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
@@ -699,8 +685,8 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A56 | Spatial | point geometry | ? | point geometry | exercised (a column round-trips); the workbook status is missing |
 | A57 | Spatial | line / linestring geometry | ? | line / linestring geometry | exercised (a column round-trips); the workbook status is missing |
 | A58 | Spatial | polygon geometry | ? | polygon geometry | exercised (a column round-trips); the workbook status is missing |
-| A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A62 | Collections | fixed-length array | ? | fixed-length array | exercised (a column round-trips); the workbook status is missing |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | exercised (a column round-trips); the workbook status is missing |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 
 ### PostgreSql
@@ -711,12 +697,11 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 |---|---|---|:--:|---|---|
 | A76 | Specialized | spatial raster / other extensions | E | spatial raster / other extensions | no cell (spatial raster / other extensions is not a fidelity cell) |
 
-**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (2)
+**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (1)
 
 | ID | Category | Concept | Doc | Probe type | Note |
 |---|---|---|:--:|---|---|
 | A57 | Spatial | line / linestring geometry | N | line / linestring geometry | refused: 42704: type \"linestring\" does not exist POSITION: 56 |
-| A63 | Collections | list / multiset / set collection | A | list / multiset / set collection | refused: 42601: syntax error at or near \"MULTISET\" POSITION: 64 |
 
 **Version, extension or restriction check: documented V, E or R** (7)
 
@@ -770,7 +755,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | exercised (a column round-trips); the workbook status is missing |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | exercised (a column round-trips); the workbook status is missing |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | B21 | Character | Fixed-length CHAR(n) | ? | fixed character | exercised (a column round-trips); the workbook status is missing |
 | B29 | Character | Vendor-specialized strings | ? | none | no fidelity cell and no classification |
@@ -812,7 +797,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
@@ -868,12 +853,11 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 |---|---|---|:--:|---|---|
 | A76 | Specialized | spatial raster / other extensions | E | spatial raster / other extensions | no cell (spatial raster / other extensions is not a fidelity cell) |
 
-**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (2)
+**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (1)
 
 | ID | Category | Concept | Doc | Probe type | Note |
 |---|---|---|:--:|---|---|
 | A42 | Temporal | generic interval | A | year-month interval | refused: P0001: Column of type <interval> is not supported. |
-| A63 | Collections | list / multiset / set collection | A | list / multiset / set collection | refused: P0001: syntax error at or near \"MULTISET\"; failed to parse the DDL statements. |
 
 **Version, extension or restriction check: documented V, E or R** (5)
 
@@ -918,7 +902,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 
 ### Sqlite
@@ -940,18 +924,12 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A57 | Spatial | line / linestring geometry | ? | line / linestring geometry | exercised (a column round-trips); the workbook status is missing |
 | A58 | Spatial | polygon geometry | ? | polygon geometry | exercised (a column round-trips); the workbook status is missing |
 | A62 | Collections | fixed-length array | ? | fixed-length array | exercised (a column round-trips); the workbook status is missing |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | exercised (a column round-trips); the workbook status is missing |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | exercised (a column round-trips); the workbook status is missing |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
 
 ### SybaseASE
-
-**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (1)
-
-| ID | Category | Concept | Doc | Probe type | Note |
-|---|---|---|:--:|---|---|
-| B20 | Boolean | Boolean | A | boolean | refused: Can't find type 'BOOLEAN'. |
 
 **Version, extension or restriction check: documented V, E or R** (1)
 
@@ -971,7 +949,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 
 ### TiDb
@@ -1000,7 +978,7 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | A53 | Network | IP address | ? | IP address | exercised (a column round-trips); the workbook status is missing |
 | A54 | Network | IP network / CIDR | ? | IP network / CIDR | refused by the server on the test environment; record the verdict |
 | A62 | Collections | fixed-length array | ? | fixed-length array | refused by the server on the test environment; record the verdict |
-| A63 | Collections | list / multiset / set collection | ? | list / multiset / set collection | refused by the server on the test environment; record the verdict |
+| A63 | Collections | list / multiset / set collection | ? | SQL array | refused by the server on the test environment; record the verdict |
 | A74 | Specialized | opaque / special database type | ? | opaque / special database type | no fidelity cell and no classification |
 | A76 | Specialized | spatial raster / other extensions | ? | spatial raster / other extensions | no fidelity cell and no classification |
 | A77 | Specialized | cursor / table variable | ? | cursor / table variable | no fidelity cell and no classification |
@@ -1012,12 +990,6 @@ Categories 1 and 2 only (a type nothing tests, or whose spelling is unknown), gr
 | ID | Category | Concept | Doc | Probe type | Note |
 |---|---|---|:--:|---|---|
 | A76 | Specialized | spatial raster / other extensions | E | spatial raster / other extensions | no cell (spatial raster / other extensions is not a fidelity cell) |
-
-**Spelling check: documented native or alias, but the probe found no accepted spelling (or only a wider column)** (1)
-
-| ID | Category | Concept | Doc | Probe type | Note |
-|---|---|---|:--:|---|---|
-| A63 | Collections | list / multiset / set collection | A | list / multiset / set collection | refused: 42601: syntax error at or near \"MULTISET\" POSITION: 64 |
 
 **Version, extension or restriction check: documented V, E or R** (4)
 
