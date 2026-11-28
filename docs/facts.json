@@ -22,10 +22,10 @@
     "AuroraMySql": {
       "net10.0": {
         "pass": 170,
-        "fail": 0,
+        "fail": 1,
         "skip": 0,
-        "runUtc": "2026-11-27 16:55Z",
-        "commit": "28d5903a",
+        "runUtc": "2026-11-28 15:24Z",
+        "commit": "90c1fd8b",
         "dirtyTree": true
       },
       "net8.0": {
@@ -39,11 +39,11 @@
     },
     "AuroraPostgreSql": {
       "net10.0": {
-        "pass": 192,
+        "pass": 193,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-27 16:51Z",
-        "commit": "28d5903a",
+        "runUtc": "2026-11-28 15:19Z",
+        "commit": "90c1fd8b",
         "dirtyTree": true
       },
       "net8.0": {
@@ -240,8 +240,8 @@
         "pass": 192,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-28 11:20Z",
-        "commit": "28d5903a",
+        "runUtc": "2026-11-28 15:42Z",
+        "commit": "90c1fd8b",
         "dirtyTree": true
       },
       "net8.0": {

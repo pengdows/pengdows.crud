@@ -14,7 +14,7 @@ that was run for the release is green. Access runs only on Windows.
 | Database | net8.0 | net10.0 |
 |---|---|---|
 | Sqlite | 158 pass, 0 fail, 0 skip · 2026-11-27 19:59Z · 28d5903a+ | 159 pass, 0 fail, 0 skip · 2026-11-28 12:24Z · 28d5903a+ |
-| PostgreSql | 191 pass, 0 fail, 0 skip · 2026-11-27 19:59Z · 28d5903a+ | 192 pass, 0 fail, 0 skip · 2026-11-28 11:20Z · 28d5903a+ |
+| PostgreSql | 191 pass, 0 fail, 0 skip · 2026-11-27 19:59Z · 28d5903a+ | 192 pass, 0 fail, 0 skip · 2026-11-28 15:42Z · 90c1fd8b+ |
 | SqlServer | 161 pass, 0 fail, 0 skip · 2026-11-27 19:54Z · 28d5903a+ | 162 pass, 0 fail, 0 skip · 2026-11-28 11:26Z · 28d5903a+ |
 | MySql | 169 pass, 0 fail, 0 skip · 2026-11-27 19:58Z · 28d5903a+ | 170 pass, 0 fail, 0 skip · 2026-11-28 11:21Z · 28d5903a+ |
 | MariaDb | 169 pass, 0 fail, 0 skip · 2026-11-27 19:58Z · 28d5903a+ | 170 pass, 0 fail, 0 skip · 2026-11-28 11:22Z · 28d5903a+ |
@@ -34,7 +34,7 @@ that was run for the release is green. Access runs only on Windows.
 | SapHana | 157 pass, 0 fail, 0 skip · 2026-11-27 19:22Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 12:42Z · 28d5903a+ |
 | InterBase | 157 pass, 0 fail, 0 skip · 2026-11-27 20:03Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 15:01Z · f7a6409e+ |
 | Access | 158 pass, 0 fail, 0 skip · 2026-11-28 14:22Z · 58652368 | 158 pass, 0 fail, 0 skip · 2026-11-28 14:24Z · 58652368 |
-| AuroraPostgreSql | 192 pass, 0 fail, 0 skip · 2026-11-27 16:35Z · 28d5903a+ | 192 pass, 0 fail, 0 skip · 2026-11-27 16:51Z · 28d5903a+ |
-| AuroraMySql | 170 pass, 0 fail, 0 skip · 2026-11-27 16:40Z · 28d5903a+ | 170 pass, 0 fail, 0 skip · 2026-11-27 16:55Z · 28d5903a+ |
+| AuroraPostgreSql | 192 pass, 0 fail, 0 skip · 2026-11-27 16:35Z · 28d5903a+ | 193 pass, 0 fail, 0 skip · 2026-11-28 15:19Z · 90c1fd8b+ |
+| AuroraMySql | 170 pass, 0 fail, 0 skip · 2026-11-27 16:40Z · 28d5903a+ | 170 pass, 1 fail, 0 skip · 2026-11-28 15:24Z · 90c1fd8b+ |
 
-Failing now: none.
+Failing now: AuroraMySql net10.0.
