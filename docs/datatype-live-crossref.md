@@ -370,6 +370,11 @@ test or in the fidelity declarations.
 | Oracle | `NUMBER(18,4)` | `1E-28` is stored as `0`. | Use an unconstrained `NUMBER`; the decimal range does not fit `NUMBER(18,4)`. |
 | Oracle | `NUMBER(38)` | The 128-bit integer range does not fit. | Store larger values as text. |
 | Oracle | `XMLTYPE` | Read back with a trailing newline. | Trim the newline. |
+| Oracle | `ANYDATA` | The driver refuses it as a column (ORA-50031). | `t.v.AccessVarchar2()` reads the stored VARCHAR2. |
+| Oracle | `URITYPE` | The driver needs a custom type mapping for `HTTPURITYPE` (ORA-50071). | `t.v.geturl()`. |
+| Oracle | user `VARRAY`, user nested table | The driver needs a custom type mapping for a user collection (ORA-50071). | `SELECT LISTAGG(COLUMN_VALUE, ',') WITHIN GROUP (ORDER BY COLUMN_VALUE) FROM TABLE(t.v)`. A nested table column needs `NESTED TABLE v STORE AS ...`. |
+| Oracle | user object type | No CLR mapping. | Read the attributes in SQL: `t.v.a || ':' || t.v.b`. |
+| Oracle | `REF` to an object table | No CLR mapping. | `DEREF(t.v).a || ':' || DEREF(t.v).b`. The reference needs a `SCOPE IS` table. |
 | MySQL, MariaDB | `POINT`, `LINESTRING`, `POLYGON`, multi-geometry, `GEOMETRYCOLLECTION` | The driver returns the server's binary form (SRID-prefixed WKB), not WKT. | `SELECT ST_AsText(v)`. |
 | MySQL 8.4 | `MULTIPOINT` | `ST_AsText` writes each point in parentheses. | Expect `MULTIPOINT((1 2),(3 4))`. |
 | SingleStore | `FLOAT` maximum | Rounded on write: reads back as `3.40282E+38`, a different single-precision value. | Recorded as a declared limit in the test; not corrected. |
@@ -552,7 +557,7 @@ The remaining FAIL cells at that point, by cause:
 - *Database-generated or system values.* SQL Server `rowversion` (the insert of an explicit token is refused) and Oracle
   `ROWID` (a pseudo column, NullReferenceException on the cell).
 - *Other.* `map` (SQLite; DuckDB's MAP maps no CLR dictionary), `list` (SQLite), `multirange` (PostgreSQL, YugabyteDB, and
-  SQLite), `full-text` (tsvector, above), Oracle `ANYDATA` (variant), Oracle `BFILE` (needs BFILENAME), Firebird DECFLOAT
+  SQLite), `full-text` (tsvector, above), Oracle `BFILE` (needs BFILENAME), Firebird DECFLOAT
   (FbDecFloat binding), Firebird fixed and varying binary and the timestamp and rowversion reads (the driver returns a
   Guid for a 16-byte CHAR OCTETS), SingleStore BSON (binary JSON), FlatFile second-precision datetime and FlatFile's
   own types.

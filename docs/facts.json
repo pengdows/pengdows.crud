@@ -21,11 +21,11 @@
     },
     "AuroraMySql": {
       "net10.0": {
-        "pass": 170,
-        "fail": 1,
+        "pass": 171,
+        "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-28 15:24Z",
-        "commit": "90c1fd8b",
+        "runUtc": "2026-11-28 16:24Z",
+        "commit": "8d635e1c",
         "dirtyTree": true
       },
       "net8.0": {
@@ -222,16 +222,16 @@
         "pass": 160,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-28 01:26Z",
-        "commit": "28d5903a",
+        "runUtc": "2026-11-28 16:00Z",
+        "commit": "8d635e1c",
         "dirtyTree": true
       },
       "net8.0": {
-        "pass": 159,
+        "pass": 160,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-27 18:57Z",
-        "commit": "28d5903a",
+        "runUtc": "2026-11-28 16:01Z",
+        "commit": "8d635e1c",
         "dirtyTree": true
       }
     },

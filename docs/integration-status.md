@@ -21,7 +21,7 @@ that was run for the release is green. Access runs only on Windows.
 | Firebird | 157 pass, 0 fail, 0 skip · 2026-11-27 19:50Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 11:36Z · 28d5903a+ |
 | CockroachDb | 187 pass, 0 fail, 0 skip · 2026-11-27 19:55Z · 28d5903a+ | 188 pass, 0 fail, 0 skip · 2026-11-28 11:46Z · 28d5903a+ |
 | DuckDB | 157 pass, 0 fail, 0 skip · 2026-11-27 19:57Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 12:23Z · 28d5903a+ |
-| Oracle | 159 pass, 0 fail, 0 skip · 2026-11-27 18:57Z · 28d5903a+ | 160 pass, 0 fail, 0 skip · 2026-11-28 01:26Z · 28d5903a+ |
+| Oracle | 160 pass, 0 fail, 0 skip · 2026-11-28 16:01Z · 8d635e1c+ | 160 pass, 0 fail, 0 skip · 2026-11-28 16:00Z · 8d635e1c+ |
 | YugabyteDb | 191 pass, 0 fail, 0 skip · 2026-11-27 19:52Z · 28d5903a+ | 192 pass, 0 fail, 0 skip · 2026-11-28 11:50Z · 28d5903a+ |
 | TiDb | 169 pass, 0 fail, 0 skip · 2026-11-27 19:59Z · 28d5903a+ | 170 pass, 0 fail, 0 skip · 2026-11-28 11:23Z · 28d5903a+ |
 | FlatFile | 157 pass, 0 fail, 0 skip · 2026-11-27 20:03Z · 28d5903a+ | 157 pass, 0 fail, 0 skip · 2026-11-27 20:26Z · 28d5903a+ |
@@ -35,6 +35,6 @@ that was run for the release is green. Access runs only on Windows.
 | InterBase | 157 pass, 0 fail, 0 skip · 2026-11-27 20:03Z · 28d5903a+ | 158 pass, 0 fail, 0 skip · 2026-11-28 15:01Z · f7a6409e+ |
 | Access | 158 pass, 0 fail, 0 skip · 2026-11-28 14:22Z · 58652368 | 158 pass, 0 fail, 0 skip · 2026-11-28 14:24Z · 58652368 |
 | AuroraPostgreSql | 192 pass, 0 fail, 0 skip · 2026-11-27 16:35Z · 28d5903a+ | 193 pass, 0 fail, 0 skip · 2026-11-28 15:19Z · 90c1fd8b+ |
-| AuroraMySql | 170 pass, 0 fail, 0 skip · 2026-11-27 16:40Z · 28d5903a+ | 170 pass, 1 fail, 0 skip · 2026-11-28 15:24Z · 90c1fd8b+ |
+| AuroraMySql | 170 pass, 0 fail, 0 skip · 2026-11-27 16:40Z · 28d5903a+ | 171 pass, 0 fail, 0 skip · 2026-11-28 16:24Z · 8d635e1c+ |
 
-Failing now: AuroraMySql net10.0.
+Failing now: none.

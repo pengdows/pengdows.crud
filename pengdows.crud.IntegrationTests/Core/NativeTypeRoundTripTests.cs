@@ -34,7 +34,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
 
     /// <summary>One column of one native type: the type's declaration, the text literal written, and the expected value.</summary>
     /// <summary>InsertSql, when set, is the value expression written in place of the default (a literal cast or quoted literal).</summary>
-    public sealed record NativeCase(string NativeType, string Literal, object Expected, string Label, string? InsertSql = null, string? ColumnDefinition = null);
+    public sealed record NativeCase(string NativeType, string Literal, object Expected, string Label, string? InsertSql = null, string? ColumnDefinition = null, string? TableClause = null);
 
     public static IReadOnlyList<NativeCase> PostgreSqlCases { get; } = new List<NativeCase>
     {
@@ -257,7 +257,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
     /// reported as LIMIT with its reason; the test still checks that the recorded workaround query returns the
     /// expected value, and fails if it does not.
     /// </summary>
-    public sealed record KnownLimit(string NativeType, string Literal, string WorkaroundProjection, object WorkaroundExpected, string Reason, string? InsertSql = null);
+    public sealed record KnownLimit(string NativeType, string Literal, string WorkaroundProjection, object WorkaroundExpected, string Reason, string? InsertSql = null, string? TableClause = null);
 
     public static IReadOnlyList<KnownLimit> PostgreSqlKnownLimits { get; } = new List<KnownLimit>
     {
@@ -374,6 +374,63 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
         // Identifiers and markup
         new("UROWID", "AAAAAAAAAAAAAAAAAA", "00000000.0000.0000", "UROWID (the zero row address)", "CHARTOROWID('AAAAAAAAAAAAAAAAAA')"),
         new("XMLTYPE", "<a>1</a>", "<a>1</a>\n", "XMLTYPE (Oracle serialises it with a trailing newline)", "XMLTYPE('<a>1</a>')"),
+
+        // User-defined collection and object types (created by CreateOracleUserTypesAsync)
+    };
+
+    /// <summary>
+    /// The Oracle user types the collection, object and REF cases use. CREATE OR REPLACE keeps the names stable across runs.
+    /// The object table is dropped first (a table of the type blocks its replacement) and reloaded with one row for REF to point at.
+    /// </summary>
+    private static async Task CreateOracleUserTypesAsync(IDatabaseContext context)
+    {
+        try
+        {
+            await using var drop = context.CreateSqlContainer("DROP TABLE NATIVE_RT_OBJ_TAB");
+            await drop.ExecuteNonQueryAsync();
+        }
+        catch (DatabaseException)
+        {
+            // Not there on a first run.
+        }
+
+        string[] ddl =
+        {
+            "CREATE OR REPLACE TYPE NATIVE_RT_VARRAY AS VARRAY(3) OF NUMBER(5)",
+            "CREATE OR REPLACE TYPE NATIVE_RT_NESTED AS TABLE OF VARCHAR2(20)",
+            "CREATE OR REPLACE TYPE NATIVE_RT_OBJ AS OBJECT (a NUMBER(5), b VARCHAR2(20))",
+            "CREATE TABLE NATIVE_RT_OBJ_TAB OF NATIVE_RT_OBJ",
+            "INSERT INTO NATIVE_RT_OBJ_TAB VALUES (NATIVE_RT_OBJ(1, 'x'))",
+        };
+        foreach (var statement in ddl)
+        {
+            await using var create = context.CreateSqlContainer(statement);
+            await create.ExecuteNonQueryAsync();
+        }
+    }
+
+    // Oracle types the driver cannot materialise as a column (ORA-50031 for SYS.ANYDATA, ORA-50071 for
+    // HTTPURITYPE, which needs a custom type mapping). The value is still written and read through SQL.
+    public static IReadOnlyList<KnownLimit> OracleKnownLimits { get; } = new List<KnownLimit>
+    {
+        new("NATIVE_RT_VARRAY", "1,2,3", "(SELECT LISTAGG(COLUMN_VALUE, ',') WITHIN GROUP (ORDER BY COLUMN_VALUE) FROM TABLE(t.v))", "1,2,3",
+            "The driver cannot materialise a user VARRAY without a custom type mapping (ORA-50071). Read the elements in SQL with TABLE(t.v).",
+            "NATIVE_RT_VARRAY(1, 2, 3)"),
+        new("NATIVE_RT_NESTED", "a,b", "(SELECT LISTAGG(COLUMN_VALUE, ',') WITHIN GROUP (ORDER BY COLUMN_VALUE) FROM TABLE(t.v))", "a,b",
+            "The driver cannot materialise a user nested table without a custom type mapping (ORA-50071). Read the elements in SQL with TABLE(t.v).",
+            "NATIVE_RT_NESTED('a', 'b')", "NESTED TABLE v STORE AS native_rt_nested_store"),
+        new("NATIVE_RT_OBJ", "1:x", "t.v.a || ':' || t.v.b", "1:x",
+            "No CLR mapping for a user object type. Read its attributes in SQL with t.v.a and t.v.b.",
+            "NATIVE_RT_OBJ(1, 'x')"),
+        new("REF NATIVE_RT_OBJ SCOPE IS NATIVE_RT_OBJ_TAB", "1:x", "DEREF(t.v).a || ':' || DEREF(t.v).b", "1:x",
+            "No CLR mapping for a REF. Dereference it in SQL with DEREF(t.v) to read the referenced object's attributes.",
+            "(SELECT REF(o) FROM NATIVE_RT_OBJ_TAB o WHERE o.a = 1)"),
+        new("ANYDATA", "abc", "t.v.AccessVarchar2()", "abc",
+            "The Oracle driver cannot read SYS.ANYDATA as a column (ORA-50031). Read it with t.v.AccessVarchar2(), which returns the stored VARCHAR2 in SQL.",
+            "ANYDATA.ConvertVarchar2('abc')"),
+        new("URITYPE", "http://example.com/a", "t.v.geturl()", "http://example.com/a",
+            "The driver needs a custom type mapping for HTTPURITYPE (ORA-50071). Read it with t.v.geturl(), which returns the URL as VARCHAR2.",
+            "URIFACTORY.getUri('http://example.com/a')"),
     };
 
     public static IReadOnlyList<NativeCase> FirebirdCases { get; } = new List<NativeCase>
@@ -707,6 +764,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
                     "The AseClient driver cannot read BIGTIME (Unsupported data type 188). Read it with CAST(v AS time), which keeps 1/300 second."),
             },
             [SupportedDatabase.AuroraPostgreSql] = PostgreSqlKnownLimits,
+            [SupportedDatabase.Oracle] = OracleKnownLimits,
         };
 
     [SkippableFact]
@@ -717,6 +775,11 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
             if (!CasesByDatabase.TryGetValue(provider, out var cases))
             {
                 Assert.Fail($"No native type cases are recorded for {provider}; every supported database needs a list.");
+            }
+
+            if (provider == SupportedDatabase.Oracle)
+            {
+                await CreateOracleUserTypesAsync(context);
             }
 
             var failures = new List<string>();
@@ -769,7 +832,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
         {
             await DropIfPresentAsync(context, table);
 
-            await using (var create = context.CreateSqlContainer($"CREATE TABLE {table} (v {limit.NativeType})"))
+            await using (var create = context.CreateSqlContainer($"CREATE TABLE {table} (v {limit.NativeType}){(limit.TableClause is null ? "" : " " + limit.TableClause)}"))
             {
                 await create.ExecuteNonQueryAsync();
             }
@@ -783,7 +846,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
                 await insert.ExecuteNonQueryAsync();
             }
 
-            await using var select = context.CreateSqlContainer($"SELECT {limit.WorkaroundProjection} FROM {table}");
+            await using var select = context.CreateSqlContainer($"SELECT {limit.WorkaroundProjection} FROM {table} t");
             await using var reader = await select.ExecuteReaderAsync();
             if (!reader.Read())
             {
@@ -847,7 +910,8 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
 
             // Oracle keeps LOB segments out of the SYSTEM tablespace, so the table goes to USERS (as the fidelity matrix does).
             var tablespace = provider == SupportedDatabase.Oracle ? " TABLESPACE USERS" : "";
-            await using (var create = context.CreateSqlContainer($"CREATE TABLE {table} (v {c.ColumnDefinition ?? c.NativeType}){tablespace}"))
+            var tableClause = c.TableClause?.Replace("{table}", table) ?? "";
+            await using (var create = context.CreateSqlContainer($"CREATE TABLE {table} (v {c.ColumnDefinition ?? c.NativeType}){tablespace}{(tableClause.Length > 0 ? " " + tableClause : "")}"))
             {
                 await create.ExecuteNonQueryAsync();
             }
