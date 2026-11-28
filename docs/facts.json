@@ -3,19 +3,19 @@
   "integration": {
     "Access": {
       "net10.0": {
-        "pass": 157,
+        "pass": 158,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-26 13:02Z",
-        "commit": "72dfc910",
+        "runUtc": "2026-11-28 13:39Z",
+        "commit": "a97ca55a",
         "dirtyTree": true
       },
       "net8.0": {
-        "pass": 157,
+        "pass": 158,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-26 13:00Z",
-        "commit": "72dfc910",
+        "runUtc": "2026-11-28 13:38Z",
+        "commit": "a97ca55a",
         "dirtyTree": true
       }
     },

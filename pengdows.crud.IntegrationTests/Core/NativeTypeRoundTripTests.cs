@@ -480,6 +480,42 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
         new("DATETIME", "2024-06-01 12:34:56", "2024-06-01 12:34:56", "datetime (stored as TEXT)"),
     };
 
+    /// <summary>
+    /// Microsoft Access (ACE OLE DB, Windows only). Values are written as Access SQL literals (bare numbers, #date#, {guid {...}}),
+    /// not CAST. Attachment and multi-value fields do not behave as scalar columns and are covered by AccessComplexTypeTests.
+    /// </summary>
+    public static IReadOnlyList<NativeCase> AccessCases { get; } = new List<NativeCase>
+    {
+        new("BIT", "True", true, "yes/no true", "True"),
+        new("BIT", "False", false, "yes/no false", "False"),
+        new("BYTE", "0", (byte)0, "byte min", "0"),
+        new("BYTE", "255", (byte)255, "byte max", "255"),
+        new("SMALLINT", "-32768", (short)-32768, "smallint (short) min", "-32768"),
+        new("SMALLINT", "32767", (short)32767, "smallint (short) max", "32767"),
+        new("INTEGER", "-2147483648", -2147483648, "integer (long) min", "-2147483648"),
+        new("INTEGER", "2147483647", 2147483647, "integer (long) max", "2147483647"),
+        new("COUNTER", "1234", 1234, "counter (autonumber) with an explicit value", "1234"),
+        new("BIGINT", "-9223372036854775808", long.MinValue, "bigint (large number) min", "-9223372036854775808"),
+        new("BIGINT", "9223372036854775807", long.MaxValue, "bigint (large number) max", "9223372036854775807"),
+        new("CURRENCY", "922337203685477.5807", 922337203685477.5807m, "currency max", "922337203685477.5807"),
+        new("CURRENCY", "-922337203685477.5808", -922337203685477.5808m, "currency min", "-922337203685477.5808"),
+        new("DECIMAL(18,4)", "12345.6789", 12345.6789m, "decimal(18,4)", "12345.6789"),
+        new("DECIMAL(28,0)", "9999999999999999999999999999", 9999999999999999999999999999m, "decimal(28,0) max digits", "9999999999999999999999999999"),
+        new("REAL", "3.4E38", 3.4e38f, "single max", "3.4E38"),
+        new("REAL", "-3.4E38", -3.4e38f, "single min", "-3.4E38"),
+        new("DOUBLE", "1.79769313486231E308", 1.79769313486231E308, "double max", "1.79769313486231E308"),
+        new("DOUBLE", "-1.79769313486231E308", -1.79769313486231E308, "double min", "-1.79769313486231E308"),
+        new("DATETIME", "2026-10-05 13:45:30", new DateTime(2026, 10, 5, 13, 45, 30), "datetime", "#2026-10-05 13:45:30#"),
+        new("DATETIME", "0100-01-01", new DateTime(100, 1, 1), "datetime min (0100-01-01)", "#0100-01-01 00:00:00#"),
+        new("DATETIME", "9999-12-31 23:59:59", new DateTime(9999, 12, 31, 23, 59, 59), "datetime max", "#9999-12-31 23:59:59#"),
+        new("TEXT(255)", "héllo 漢字 'q'", "héllo 漢字 'q'", "text unicode and quote"),
+        new("TEXT(255)", "", "", "text empty string"),
+        new("MEMO", "long memo text 漢字", "long memo text 漢字", "memo"),
+        new("UNIQUEIDENTIFIER", "{12345678-1234-1234-1234-123456789ABC}", Guid.Parse("12345678-1234-1234-1234-123456789ABC"), "guid", "{guid {12345678-1234-1234-1234-123456789ABC}}"),
+        new("BINARY(4)", "bound", new byte[] { 0x00, 0xFF, 0x01, 0x02 }, "binary(4) (bound parameter)", BoundParameter),
+        new("LONGBINARY", "bound", new byte[] { 0x00, 0x01, 0xFF }, "longbinary / OLE object (bound parameter)", BoundParameter),
+    };
+
     /// <summary>YugabyteDB's list: the PostgreSQL cases except xml (unsupported by the server) and xid8 (its max reads back as a different value); both are recorded in the datatype doc.</summary>
     public static IReadOnlyList<NativeCase> YugabyteDbCases { get; } =
         PostgreSqlCases.Where(c => c.NativeType is not ("xml" or "xid8")).ToList();
@@ -630,6 +666,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
             [SupportedDatabase.YugabyteDb] = YugabyteDbCases,
             [SupportedDatabase.DuckDB] = DuckDbCases,
             [SupportedDatabase.Sqlite] = SqliteCases,
+            [SupportedDatabase.Access] = AccessCases,
             [SupportedDatabase.Firebird] = FirebirdCases,
             [SupportedDatabase.Db2] = Db2Cases,
             [SupportedDatabase.TiDb] = MySqlCases.Where(c => !c.NativeType.StartsWith("point") && !c.NativeType.StartsWith("linestring") && !c.NativeType.StartsWith("polygon") && !c.NativeType.StartsWith("multi") && !c.NativeType.StartsWith("geometrycollection")).ToList(),
