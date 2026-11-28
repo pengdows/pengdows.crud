@@ -126,6 +126,12 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
         new("jsonpath", "$.a", "$.\"a\"", "jsonpath (server normalises the key quoting)"),
         new("tsvector", "'fat':1 'cat':2", "'cat':2 'fat':1", "tsvector"),
         new("tsquery", "fat & cat", "'fat' & 'cat'", "tsquery"),
+        new("cid", "0", 0u, "cid (command id)"),
+        new("int8multirange", "{[1,2),[3,4)}", new[] { new NpgsqlRange<long>(1, true, 2, false), new NpgsqlRange<long>(3, true, 4, false) }, "int8multirange"),
+        new("nummultirange", "{[1.5,2.5),[3,4)}", new[] { new NpgsqlRange<decimal>(1.5m, true, 2.5m, false), new NpgsqlRange<decimal>(3m, true, 4m, false) }, "nummultirange"),
+        new("tsmultirange", "{[2024-01-01 00:00,2024-01-02 00:00)}", new[] { new NpgsqlRange<DateTime>(new DateTime(2024, 1, 1), true, new DateTime(2024, 1, 2), false) }, "tsmultirange"),
+        new("datemultirange", "{[2024-01-01,2024-02-01)}", new[] { new NpgsqlRange<DateTime>(new DateTime(2024, 1, 1), true, new DateTime(2024, 2, 1), false) }, "datemultirange"),
+        new("tstzmultirange", "{[2024-01-01 00:00+00,2024-01-02 00:00+00)}", new[] { new NpgsqlRange<DateTime>(new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), true, new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Utc), false) }, "tstzmultirange"),
     };
 
     public static IReadOnlyList<NativeCase> MySqlCases { get; } = new List<NativeCase>
@@ -255,6 +261,13 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
 
     public static IReadOnlyList<KnownLimit> PostgreSqlKnownLimits { get; } = new List<KnownLimit>
     {
+        new("regtype", "integer", "v::oid", 23u, "regtype: Npgsql cannot read it; read it with SELECT v::oid (integer is 23)."),
+        new("regnamespace", "pg_catalog", "v::oid", 11u, "regnamespace: Npgsql cannot read it; read it with SELECT v::oid (pg_catalog is 11)."),
+        new("regrole", "postgres", "v::oid", 10u, "regrole: Npgsql cannot read it; read it with SELECT v::oid (postgres is 10)."),
+        new("regproc", "now", "v::oid", 1299u, "regproc: Npgsql cannot read it; read it with SELECT v::oid (now() is 1299)."),
+        new("aclitem", "postgres=arwdDxt/postgres", "v::text", "postgres=arwdDxt/postgres", "aclitem: Npgsql cannot read it; read it with SELECT v::text."),
+        new("pg_snapshot", "10:20:10,14,15", "v::text", "10:20:10,14,15", "pg_snapshot: Npgsql cannot read it; read it with SELECT v::text."),
+        new("txid_snapshot", "10:20:10,14,15", "v::text", "10:20:10,14,15", "txid_snapshot: Npgsql cannot read it; read it with SELECT v::text."),
         new("regclass", "pg_class", "v::oid", 1259u,
             "Npgsql 9 cannot read a regclass column through GetValue, GetString or GetFieldValue<uint> (InvalidCastException). " +
             "Read it with SELECT v::oid; the OID is exact, and the relation name would need a catalogue lookup."),
@@ -687,7 +700,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
             [SupportedDatabase.PostgreSql] = PostgreSqlKnownLimits,
             [SupportedDatabase.MySql] = MySql8SpatialKnownLimits,
             [SupportedDatabase.MariaDb] = MySqlSpatialKnownLimits,
-            [SupportedDatabase.AuroraMySql] = MySqlSpatialKnownLimits,
+            [SupportedDatabase.AuroraMySql] = MySql8SpatialKnownLimits,
             [SupportedDatabase.SybaseASE] = new List<KnownLimit>
             {
                 new("bigtime", "23:59:59.999999", "CAST(v AS time)", new DateTime(1900, 1, 1, 23, 59, 59).AddTicks(9960000),
