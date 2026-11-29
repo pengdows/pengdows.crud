@@ -23,7 +23,7 @@ It is built on a **database-first** philosophy, treating the database schema as 
 ## Project Structure
 
 - `pengdows.crud/` — Core library with TableGateway, DatabaseContext, and SQL dialects
-- `pengdows.crud.abstractions/` — Interfaces and enums (all public APIs live here)
+- `pengdows.crud.abstractions/` — Primary consumer-facing interfaces and enums; the core package also exposes deliberate public entry points and implementations.
 - `pengdows.crud.fakeDb/` — A complete .NET DbProvider for mocking low-level calls
 - `pengdows.crud.Tests/` — Comprehensive unit test suite
 - `pengdows.crud.IntegrationTests/` — Database-specific integration tests
@@ -103,7 +103,7 @@ ISqlContainer BuildBaseRetrieve("alias");   // SELECT with no WHERE — starting
 ISqlContainer BuildRetrieve(ids, "alias");  // SELECT ... WHERE id IN (...)
 ISqlContainer BuildDelete(id);
 ISqlContainer BuildUpsert(entity);
-ISqlContainer sc = await BuildUpdateAsync(entity);  // Only async Build method
+ISqlContainer sc = await BuildUpdateAsync(entity);  // Build methods that need DB I/O are async
 // 2.0 Batch Build
 IReadOnlyList<ISqlContainer> BuildBatchCreate/Update/Upsert/Delete(entities);
 ```

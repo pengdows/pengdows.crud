@@ -34,7 +34,7 @@ Traditional classifications place data access tools on a 1D spectrum from **Heav
 pengdows.crud 2.0 is a SQL-first, strongly-typed, testable data access layer for .NET 8 and .NET 10 (the shipped libraries, the test projects and `testbed` target `net8.0;net10.0`; the analyzers (`tools/pengdows.crud.analyzers`, `tools/pengdows.crud.analyzers.codefixes`) target `netstandard2.0`; `testbed.DriverVersionMatrix*` and `tools/interface-api-check` target `net8.0` only and `benchmarks/DuckDbEfCoreBenchmarks` `net10.0` only). The project consists of multiple components:
 
 - `pengdows.crud` - Core library with TableGateway, DatabaseContext, and SQL dialects
-- `pengdows.crud.abstractions` - Interfaces and enums (all public APIs live here)
+- `pengdows.crud.abstractions` - Primary consumer-facing interfaces and enums; the core package also exposes deliberate public entry points and implementations.
 - `pengdows.crud.fakeDb` - A complete .NET DbProvider for mocking low-level calls
 - `pengdows.crud.Tests` - Comprehensive unit test suite
 - `pengdows.crud.IntegrationTests` - Database-specific integration tests
@@ -72,7 +72,7 @@ ISqlContainer BuildRetrieve(ids, "alias");  // SELECT ... WHERE id IN (...)
 ISqlContainer BuildRetrieve(entities, "a"); // SELECT ... WHERE pk columns match
 ISqlContainer BuildDelete(id);
 ISqlContainer BuildUpsert(entity);
-ISqlContainer sc = await BuildUpdateAsync(entity);  // Only async Build method
+ISqlContainer sc = await BuildUpdateAsync(entity);  // Build methods that need DB I/O are async
 ```
 
 **Tier 2 — Load methods** (execute a pre-built container, map results):
@@ -106,7 +106,7 @@ ISqlContainer BuildCreate(entity);
 ISqlContainer BuildBaseRetrieve("alias");           // SELECT with no WHERE
 ISqlContainer BuildRetrieve(entityList, "alias");   // SELECT ... WHERE pk columns match
 ISqlContainer BuildUpsert(entity);
-ISqlContainer sc = await BuildUpdateAsync(entity);  // Only async Build method
+ISqlContainer sc = await BuildUpdateAsync(entity);  // Build methods that need DB I/O are async
 IReadOnlyList<ISqlContainer> BuildBatchCreate(entities);
 IReadOnlyList<ISqlContainer> BuildBatchUpdate(entities);
 IReadOnlyList<ISqlContainer> BuildBatchUpsert(entities);

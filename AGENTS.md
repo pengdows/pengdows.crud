@@ -109,7 +109,7 @@ ISqlContainer BuildBaseRetrieve("alias");   // SELECT with no WHERE — starting
 ISqlContainer BuildRetrieve(ids, "alias");  // SELECT ... WHERE id IN (...); ids is IReadOnlyCollection<TRowID>
 ISqlContainer BuildDelete(id);
 ISqlContainer BuildUpsert(entity);
-ISqlContainer sc = await BuildUpdateAsync(entity);  // Only async Build method
+ISqlContainer sc = await BuildUpdateAsync(entity);  // Build methods that need DB I/O are async
 ```
 
 **Tier 2 — Load methods** (execute a pre-built container):

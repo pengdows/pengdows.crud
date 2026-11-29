@@ -6,7 +6,7 @@ Quick reference for pengdows.crud main interfaces and methods.
 
 ### Tier 1: Build Methods (return ISqlContainer, no execution)
 
-All synchronous except `BuildUpdateAsync`:
+The standard build methods are synchronous except `BuildUpdateAsync`, which may load the original row:
 
 ```csharp
 // INSERT statement

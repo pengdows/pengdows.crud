@@ -119,7 +119,7 @@ TableGateway has three tiers of methods. Understanding which tier to use is key:
 `Build*` methods return an `ISqlContainer` holding generated SQL and parameters. Nothing is sent to the database. You inspect, modify, or execute the container yourself.
 
 ```csharp
-// All synchronous except BuildUpdateAsync
+// Standard build methods are synchronous; BuildUpdateAsync may load the existing row
 ISqlContainer BuildCreate(entity);            // INSERT statement
 ISqlContainer BuildBaseRetrieve("alias");     // SELECT with no WHERE (starting point for custom queries)
 ISqlContainer BuildRetrieve(ids, "alias");    // SELECT ... WHERE id IN (...)
@@ -136,7 +136,7 @@ IReadOnlyList<ISqlContainer> BuildBatchUpsert(entities);
 IReadOnlyList<ISqlContainer> BuildBatchDelete(ids);
 IReadOnlyList<ISqlContainer> BuildBatchDelete(entities);
 
-// ONLY async Build method (needs DB I/O when loadOriginal: true)
+// Async build method (loads the existing row when loadOriginal: true)
 ISqlContainer sc = await BuildUpdateAsync(entity);                     // UPDATE statement
 ISqlContainer sc = await BuildUpdateAsync(entity, loadOriginal: true); // Loads current row first
 ```

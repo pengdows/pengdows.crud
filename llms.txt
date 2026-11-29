@@ -7,8 +7,8 @@
 > Application code keeps explicit SQL and full database control without giving up safety,
 > portability, or production-grade execution governance.
 
-Status boundary: this summary describes branch `2.0.6`, last source-level documentation audit
-2026-10-13. Counts and integration status can change; use the linked source and
+Status boundary: this summary describes branch `2.0.6`, audited against the repository source
+on 2026-11-29. Counts and integration status can change; use the linked source and
 [`docs/integration-status.md`](docs/integration-status.md) for current evidence.
 
 This file is a curated index, not the full content — it links out to the canonical docs
@@ -320,7 +320,7 @@ for the comparison methodology and limitations.
   queue writes to one writer. "Ephemeral" means the lease: the provider's pool may keep the
   physical connection open between writes. The price is a per-write check-out, measurably slower
   than a pinned-writer Dapper on tiny writes (`benchmarks/CrudBenchmarks/README.md`).
-- **New in 2.0.6: support boundary (audited 2026-10-13).** 2.0.0 to 2.0.5 supported the same fourteen products; 2.0.6 adds Db2 (LUW only),
+- **New in 2.0.6: support boundary (audited 2026-11-29).** 2.0.0 to 2.0.5 supported the same fourteen products; 2.0.6 adds Db2 (LUW only),
   FlatFile ([pengdows.flatfile](https://github.com/pengdows/pengdows.flatfile)), SingleStore (detected as MySQL, MySQL
   dialect), Sybase (SAP ASE), Spanner (PostgreSQL interface), Informix, SAP HANA (opt-in integration suite,
   `INCLUDE_SAPHANA=true`), InterBase (opt-in, `INCLUDE_INTERBASE=true`) and Access (Windows only). Each has its own
