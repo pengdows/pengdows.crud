@@ -8,9 +8,10 @@
 //   the driver closes the connection, whatever the parameter values. pengdows.crud prepares statements on
 //   MySqlConnector, so every repeated insert hits it. 2.6.1 fixed it (confirmed live on MariaDB 11.4.13,
 //   2026-10-22); the minimum is 2.6.1.
-// - pengdows.flatfile before 0.2.1-preview.6 cannot filter a DATE or TIME column: it refuses
-//   DateOnly/TimeOnly parameters and cannot compare a DateTime/TimeSpan with them
-//   (pengdows/pengdows.flatfile#1, confirmed live 2026-10-23).
+// - pengdows.flatfile before 0.2.1-preview.29 stores a day-time INTERVAL literal written into an INTERVAL
+//   column as the engine's IntervalValue text, which every later read fails to parse (pengdows/pengdows.flatfile
+//   daceb58, fixed in preview.29, confirmed live 2026-11-28). Earlier releases were checked against the DATE and TIME
+//   filter defect (pengdows/pengdows.flatfile#1) at preview.6.
 // - The version compared is the informational version without its "+commit" suffix, with SemVer
 //   prerelease ordering (every MySqlConnector 2.x reports assembly version 2.0.0.0 and every flatfile
 //   0.2.1 preview file version 0.2.1.0), else the file version.
@@ -38,8 +39,8 @@ internal static class ProviderVersionRequirements
     {
         ("MySqlConnector", "2.6.1",
             "2.3.0 through 2.6.0 fail a prepared INSERT ... RETURNING run a second time on MariaDB and close the connection"),
-        ("pengdows.flatfile", "0.2.1-preview.6",
-            "earlier releases refuse DateOnly/TimeOnly parameters and cannot compare a DateTime or TimeSpan with a DATE or TIME column")
+        ("pengdows.flatfile", "0.2.1-preview.29",
+            "earlier releases store a DAY TO SECOND INTERVAL literal written into an INTERVAL column as the text of the engine's IntervalValue, which no later read can parse (pengdows/pengdows.flatfile daceb58)")
     };
 
     public static void EnsureSupported(DbProviderFactory factory)

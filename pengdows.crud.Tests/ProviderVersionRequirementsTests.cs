@@ -82,31 +82,38 @@ public sealed class ProviderVersionRequirementsTests
     [Theory]
     [InlineData("0.2.1-preview.2+9b7a2bab")]
     [InlineData("0.2.1-preview.5+c0b13e67")]
+    [InlineData("0.2.1-preview.6+7e2dec6")]
+    [InlineData("0.2.1-preview.10")]
+    // preview.29 is the first release whose INTERVAL literal stores a TimeSpan (pengdows.flatfile daceb58): a DAY TO SECOND
+    // literal written into an INTERVAL column was stored as "IntervalValue { ... }" and every later read failed.
+    [InlineData("0.2.1-preview.28")]
+    [InlineData("0.2.1-preview.28+a1b2c3d")]
     [InlineData("0.2.0")]
     // SemVer 11.4.3: a numeric identifier sorts below an alphanumeric one.
     [InlineData("0.2.1-1")]
     [InlineData("0.2.1-1.preview.9")]
     [InlineData("0.2.1-preview.5.alpha")]
-    public void FlatFile_BeforePreview6_Throws(string informationalVersion)
+    public void FlatFile_BeforePreview29_Throws(string informationalVersion)
     {
         var ex = Assert.Throws<NotSupportedException>(() =>
             ProviderVersionRequirements.EnsureSupported("pengdows.flatfile", informationalVersion));
 
-        Assert.Contains("0.2.1-preview.6", ex.Message);
+        Assert.Contains("0.2.1-preview.29", ex.Message);
     }
 
     [Theory]
-    [InlineData("0.2.1-preview.6+7e2dec6")]
-    [InlineData("0.2.1-preview.10")]
+    [InlineData("0.2.1-preview.29+daceb58")]
+    [InlineData("0.2.1-preview.29")]
+    [InlineData("0.2.1-preview.30")]
     [InlineData("0.2.1")]
     [InlineData("0.3.0-alpha.1")]
     // SemVer 11.4.3: an alphanumeric identifier sorts above a numeric one, even one that begins
-    // with a digit or a hyphen, which an ordinal comparison puts below "6".
+    // with a digit or a hyphen, which an ordinal comparison puts below "29".
     [InlineData("0.2.1-preview.rc")]
     [InlineData("0.2.1-preview.5a")]
     [InlineData("0.2.1-preview.-1")]
-    [InlineData("0.2.1-preview.6.1")]
-    public void FlatFile_Preview6OrLater_IsAccepted(string informationalVersion)
+    [InlineData("0.2.1-preview.29.1")]
+    public void FlatFile_Preview29OrLater_IsAccepted(string informationalVersion)
     {
         ProviderVersionRequirements.EnsureSupported("pengdows.flatfile", informationalVersion);
     }
@@ -118,7 +125,7 @@ public sealed class ProviderVersionRequirementsTests
 
         var ex = Assert.Throws<NotSupportedException>(() => new DatabaseContext("path=unused", factory));
 
-        Assert.Contains("0.2.1-preview.6", ex.Message);
+        Assert.Contains("0.2.1-preview.29", ex.Message);
     }
 
     [Fact]
