@@ -28,6 +28,8 @@ namespace CrudBenchmarks;
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(warmupCount: 2, iterationCount: 5)]
+[Config(typeof(BrokenMappingConfig))]
+[HideColumns("Mean", "Error", "StdDev", "P95", "P99", "Gen0", "Gen1", "Allocated", "Ratio", "RatioSD")]
 public class BrokenMappingBenchmarks : IDisposable
 {
     // ============================================================================

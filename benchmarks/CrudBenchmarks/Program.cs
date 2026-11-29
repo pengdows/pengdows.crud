@@ -209,7 +209,7 @@ public class Program
         public override string ToString() => ColumnName;
     }
 
-    private sealed class CorrectnessColumn : IColumn
+    internal sealed class CorrectnessColumn : IColumn
     {
         public string Id => "Correctness.Failures";
         public string ColumnName => "Fails";
