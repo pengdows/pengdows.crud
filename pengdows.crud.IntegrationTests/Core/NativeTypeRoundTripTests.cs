@@ -263,9 +263,9 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
     {
         new("regtype", "integer", "v::oid", 23u, "regtype: Npgsql cannot read it; read it with SELECT v::oid (integer is 23)."),
         new("regnamespace", "pg_catalog", "v::oid", 11u, "regnamespace: Npgsql cannot read it; read it with SELECT v::oid (pg_catalog is 11)."),
-        new("regrole", "postgres", "v::oid", 10u, "regrole: Npgsql cannot read it; read it with SELECT v::oid (postgres is 10)."),
+        new("regrole", "pg_monitor", "v::oid", 3373u, "regrole: Npgsql cannot read it; read it with SELECT v::oid (pg_monitor is 3373, a predefined role present on every server; the bootstrap postgres role is not on Aurora)."),
         new("regproc", "now", "v::oid", 1299u, "regproc: Npgsql cannot read it; read it with SELECT v::oid (now() is 1299)."),
-        new("aclitem", "postgres=arwdDxt/postgres", "v::text", "postgres=arwdDxt/postgres", "aclitem: Npgsql cannot read it; read it with SELECT v::text."),
+        new("aclitem", "pg_monitor=r/pg_monitor", "v::text", "pg_monitor=r/pg_monitor", "aclitem: Npgsql cannot read it; read it with SELECT v::text (uses the predefined pg_monitor role, present on Aurora)."),
         new("pg_snapshot", "10:20:10,14,15", "v::text", "10:20:10,14,15", "pg_snapshot: Npgsql cannot read it; read it with SELECT v::text."),
         new("txid_snapshot", "10:20:10,14,15", "v::text", "10:20:10,14,15", "txid_snapshot: Npgsql cannot read it; read it with SELECT v::text."),
         new("regclass", "pg_class", "v::oid", 1259u,
@@ -338,6 +338,39 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
         new("sql_variant", "42", 42, "sql_variant holds an int", "CAST(42 AS int)"),
         new("geometry", "POINT(1 2)", Geometry.FromWellKnownBinary(Convert.FromHexString("0101000000000000000000F03F0000000000000040"), 0), "geometry (point)", "geometry::STGeomFromText('POINT(1 2)', 0)"),
         new("geography", "POINT(1 2)", Geography.FromWellKnownBinary(Convert.FromHexString("0101000000000000000000F03F0000000000000040"), 4326), "geography (point)", "geography::STGeomFromText('POINT(1 2)', 4326)"),
+    };
+
+    /// <summary>pengdows.flatfile's native types, per the fidelity matrix. The DECFLOAT, MONEY, bit, enum and set types are not listed (refused by the engine; see docs/datatype-live-crossref.md).</summary>
+    public static IReadOnlyList<NativeCase> FlatFileCases { get; } = new List<NativeCase>
+    {
+        new("SMALLINT", "-32768", (short)-32768, "smallint min", "-32768"),
+        new("SMALLINT", "32767", (short)32767, "smallint max", "32767"),
+        new("INTEGER", "-2147483648", int.MinValue, "integer min", "-2147483648"),
+        new("INTEGER", "2147483647", int.MaxValue, "integer max", "2147483647"),
+        new("BIGINT", "-9223372036854775808", long.MinValue, "bigint min", "-9223372036854775808"),
+        new("BIGINT", "9223372036854775807", long.MaxValue, "bigint max", "9223372036854775807"),
+        new("NUMERIC(38,0)", "79228162514264337593543950335", System.Numerics.BigInteger.Parse("79228162514264337593543950335"), "NUMERIC(38,0) at the CLR decimal maximum (read as BigInteger: scale 0)", "79228162514264337593543950335"),
+        new("NUMERIC(20,0)", "18446744073709551615", 18446744073709551615m, "NUMERIC(20,0) unsigned 64-bit maximum", "18446744073709551615"),
+        new("NUMERIC(1000,0)", "79228162514264337593543950335", System.Numerics.BigInteger.Parse("79228162514264337593543950335"), "NUMERIC(1000,0) arbitrary size (read as BigInteger: scale 0)", "79228162514264337593543950335"),
+        new("REAL", "3.4028234663852886e38", float.MaxValue, "REAL max", "3.4028234663852886E38"),
+        new("DOUBLE PRECISION", "1.7976931348623157e308", double.MaxValue, "DOUBLE PRECISION max", "1.7976931348623157E308"),
+        new("DECIMAL(18,4)", "1234.5678", 1234.5678m, "DECIMAL(18,4)", "1234.5678"),
+        new("BOOLEAN", "TRUE", true, "BOOLEAN", "TRUE"),
+        new("VARCHAR(100)", "héllo 'q'", "héllo 'q'", "VARCHAR unicode and quote"),
+        new("CLOB", "clob text", "clob text", "CLOB"),
+        new("DATE", "2024-06-01", new DateOnly(2024, 6, 1), "DATE (read as DateOnly)", "DATE '2024-06-01'"),
+        new("TIME(6)", "23:59:59.999999", new TimeSpan(0, 23, 59, 59, 999) + TimeSpan.FromTicks(9990), "TIME(6) microseconds", "TIME '23:59:59.999999'"),
+        new("INTERVAL", "1 02:03:04", new TimeSpan(1, 2, 3, 4), "INTERVAL DAY TO SECOND (stored as a TimeSpan)", "INTERVAL '1 02:03:04' DAY TO SECOND"),
+        new("TIMESTAMP(6)", "2024-06-01 12:00:00.123456", new DateTime(2024, 6, 1, 12, 0, 0).AddTicks(1234560), "TIMESTAMP(6)", "TIMESTAMP '2024-06-01 12:00:00.123456'"),
+        new("TIMESTAMP WITH TIME ZONE", "2024-06-01 12:00:00+02:00", new DateTimeOffset(2024, 6, 1, 12, 0, 0, TimeSpan.FromHours(2)), "TIMESTAMP WITH TIME ZONE", "TIMESTAMP '2024-06-01 12:00:00+02:00'"),
+        new("UUID", "3f2504e0-4f89-11d3-9a0c-0305e82c3301", Guid.Parse("3f2504e0-4f89-11d3-9a0c-0305e82c3301"), "UUID", "'3f2504e0-4f89-11d3-9a0c-0305e82c3301'"),
+        new("CHAR(10)", "abc", "abc       ", "CHAR(10) pads"),
+        new("NCHAR(40)", "漢字", "漢字", "NCHAR(40) (FlatFile does not pad NCHAR)"),
+        new("JSON", "{\"a\":1}", "{\"a\":1}", "JSON text"),
+        new("VARCHAR(45)", "192.168.0.1", "192.168.0.1", "IP address held as VARCHAR"),
+        new("BLOB", "00FF", new byte[] { 0x00, 0xFF }, "BLOB", BoundParameter),
+        new("BINARY(16)", "FF", new byte[] { 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, "BINARY(16) pads", BoundParameter),
+        new("VARBINARY(16)", "00FF", new byte[] { 0x00, 0xFF }, "VARBINARY(16)", BoundParameter),
     };
 
     public static IReadOnlyList<NativeCase> OracleCases { get; } = new List<NativeCase>
@@ -730,6 +763,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
             [SupportedDatabase.SingleStore] = SingleStoreCases(),
             [SupportedDatabase.SqlServer] = SqlServerCases,
             [SupportedDatabase.Oracle] = OracleCases,
+            [SupportedDatabase.FlatFile] = FlatFileCases,
             [SupportedDatabase.Informix] = InformixCases,
             [SupportedDatabase.SybaseASE] = SybaseASECases,
             [SupportedDatabase.SapHana] = SapHanaCases,
