@@ -15,7 +15,7 @@ using Xunit.Abstractions;
 namespace pengdows.crud.IntegrationTests.DatabaseSpecific;
 
 /// <summary>
-/// Every type the pengdows.flatfile engine has (0.2.1-preview.27, the newest on nuget.org), found by asking the engine and not from a
+/// Every type the pengdows.flatfile engine has (0.2.1-preview.29, the version the testbed pins), found by asking the engine and not from a
 /// candidate list. Its ClrTypeMap supports 21 CLR types (its README says 19: TimeSpan and BigInteger are missing there). SQL DDL
 /// reaches 15 of them through 45 accepted spellings; byte, sbyte, ushort, uint, ulong and BigInteger have no SQL spelling and come
 /// only from a table definition (*.table.json). Each is round-tripped through the gateway with its edge values and NULL, and the common
