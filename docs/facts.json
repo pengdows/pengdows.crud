@@ -6,16 +6,16 @@
         "pass": 158,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-28 14:24Z",
-        "commit": "58652368",
+        "runUtc": "2026-11-29 14:50Z",
+        "commit": "cc15354c",
         "dirtyTree": false
       },
       "net8.0": {
         "pass": 158,
         "fail": 0,
         "skip": 0,
-        "runUtc": "2026-11-28 14:22Z",
-        "commit": "58652368",
+        "runUtc": "2026-11-29 14:48Z",
+        "commit": "cc15354c",
         "dirtyTree": false
       }
     },
