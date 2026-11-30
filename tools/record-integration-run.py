@@ -5,7 +5,8 @@ run-integration-tests.sh writes one TestResults/integration/summary-<tfm>-<db>.m
 This reads them and keeps one row per database in docs/integration-status.md, so the document says, for each
 database and framework, when it last ran, against which commit, and how it came out. A database that was not
 run this time keeps its previous cell; only a result newer than the recorded one replaces it. A result that
-predates the newest commit touching anything but docs/ and benchmarks/ is ignored: it says nothing about HEAD.
+predates the newest commit touching a library project (pengdows.crud, pengdows.crud.abstractions, pengdows.crud.fakeDb) is
+ignored: it says nothing about HEAD. Tests, testbed, tools, docs and benchmarks may change freely.
 
 Run it right after the integration run, from the commit the results are for:
 
@@ -29,6 +30,7 @@ ALWAYS_ON = ["Sqlite", "PostgreSql", "SqlServer", "MySql", "MariaDb", "Firebird"
              "YugabyteDb", "TiDb", "FlatFile", "Db2", "Informix", "SybaseASE", "Spanner", "SingleStore"]
 OPT_IN = ["Snowflake", "SapHana", "InterBase", "Access", "AuroraPostgreSql", "AuroraMySql"]
 TFMS = ["net8.0", "net10.0"]
+LIBRARY_PATHS = ["pengdows.crud", "pengdows.crud.abstractions", "pengdows.crud.fakeDb"]
 FILE_RE = re.compile(r"summary-(net[\d.]+)-([A-Za-z0-9]+)\.md$")
 WRITTEN_RE = re.compile(r"Written (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)Z; (\d+) test results")
 ROW_RE = re.compile(r"\|\s*([A-Za-z0-9]+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|")
@@ -46,8 +48,11 @@ def head_label():
 
 
 def last_code_change():
-    """UTC time of the newest commit that touched anything but docs/ and benchmarks/ (as 'YYYY-MM-DD HH:MM')."""
-    iso = git("log", "-1", "--format=%cI", "--", ".", ":(exclude)docs", ":(exclude)benchmarks")
+    """UTC time of the newest commit that touched a library project (as 'YYYY-MM-DD HH:MM').
+
+    The library is the three shipped projects. Tests, testbed, tools, docs and benchmarks can change without making a
+    recorded result stale."""
+    iso = git("log", "-1", "--format=%cI", "--", *LIBRARY_PATHS)
     when = datetime.datetime.fromisoformat(iso).astimezone(datetime.timezone.utc)
     return when.strftime("%Y-%m-%d %H:%M")
 

@@ -8,8 +8,10 @@ means the working tree had uncommitted changes when it was recorded.
 Cells read `pass, fail, skip · time of the run (UTC) · commit`. A skip is a capability skip (a test that does
 not apply to that database); the counts are that database's own tests only.
 
-Ready to release means every always-on row is green on the commit being released, and every opt-in database
-that was run for the release is green. Access runs only on Windows.
+Ready to release means every always-on row is green on the last commit that changed a library project
+(`pengdows.crud`, `pengdows.crud.abstractions`, `pengdows.crud.fakeDb`), and every opt-in database that was run for
+the release is green. Tests, the testbed, tools, docs and benchmarks may change without making a result stale.
+Access runs only on Windows.
 
 | Database | net8.0 | net10.0 |
 |---|---|---|
