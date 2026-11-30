@@ -97,6 +97,14 @@ jobs:
       - name: Clean previous coverage results
         run: rm -rf ./TestResults
 
+      - name: Pull driver-matrix images
+        run: |
+          # The testbed.DriverVersionMatrix.* projects start these containers in the unit-test step, and the runner does
+          # not have them cached; Docker does not pull on demand for a pinned tag.
+          docker pull postgres:16.4
+          docker pull mcr.microsoft.com/mssql/server:2022-CU25-GDR2-ubuntu-22.04
+          docker pull pingcap/tidb:v8.5.7
+
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |
           dotnet test --no-build --configuration Release \
