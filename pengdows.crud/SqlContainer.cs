@@ -1656,8 +1656,8 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
     /// where the dialect asks for it, since the compiled mapper reads each column once, in order.
     /// </summary>
     internal ValueTask<ITrackedReader> ExecuteReaderForHydrationAsync(bool singleRow,
-        CancellationToken cancellationToken) =>
-        ExecuteReaderAsyncInternal(ExecutionType.Read, CommandType.Text, cancellationToken, singleRow,
+        CancellationToken cancellationToken, ExecutionType executionType = ExecutionType.Read) =>
+        ExecuteReaderAsyncInternal(executionType, CommandType.Text, cancellationToken, singleRow,
             sequentialAccess: _dialect is SqlDialect { HydratesWithSequentialAccess: true });
 
     private async ValueTask<ITrackedReader> ExecuteReaderAsyncInternal(

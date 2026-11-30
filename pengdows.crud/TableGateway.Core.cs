@@ -1367,6 +1367,29 @@ public partial class TableGateway<TEntity, TRowID> :
         return await LoadSingleAsync(container, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// RetrieveOneAsync with write intent: reads from the writer, never a read replica. Used for the row a versioned
+    /// update is based on, so the version it compares against is current.
+    /// </summary>
+    internal async ValueTask<TEntity?> RetrieveOneForWriteAsync(TRowID id, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default)
+    {
+        var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken, forRead: true).ConfigureAwait(false); // TYPE-020
+        if (_idColumn == null)
+        {
+            throw new InvalidOperationException(
+                "Single-ID operations require a designated Id column; use composite-key helpers.");
+        }
+
+        var dialect = GetDialect(ctx);
+        var templates = GetContainerTemplatesForDialect(dialect, ctx);
+        using var container = templates.GetByIdTemplate!.Clone(ctx);
+        container.SetParameterValue("p0", id);
+
+        return await LoadSingleForWriteAsync(container, cancellationToken).ConfigureAwait(false);
+    }
+
     // LoadSingleAsync, LoadListAsync, LoadStreamAsync moved to BaseTableGateway.Core.cs
 
     // GetCachedInsertableColumns moved to BaseTableGateway.Core.cs

@@ -186,7 +186,7 @@ public partial class TableGateway<TEntity, TRowID>
         {
             if (idValue is TRowID typedId)
             {
-                return await RetrieveOneAsync(typedId, ctx, cancellationToken).ConfigureAwait(false);
+                return await RetrieveOneForWriteAsync(typedId, ctx, cancellationToken).ConfigureAwait(false);
             }
 
             var targetType = typeof(TRowID);
@@ -202,7 +202,7 @@ public partial class TableGateway<TEntity, TRowID>
                 return null;
             }
 
-            return await RetrieveOneAsync((TRowID)converted, ctx, cancellationToken).ConfigureAwait(false);
+            return await RetrieveOneForWriteAsync((TRowID)converted, ctx, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidCastException or FormatException)
         {

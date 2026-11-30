@@ -259,11 +259,11 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     // Gateway hydration's reader (DEC-013): a SqlContainer opens it with SequentialAccess where the
     // dialect asks; any other ISqlContainer implementation keeps its own behavior.
     private static ValueTask<ITrackedReader> OpenHydrationReaderAsync(ISqlContainer sc, bool singleRow,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ExecutionType executionType = ExecutionType.Read)
     {
         if (sc is SqlContainer container)
         {
-            return container.ExecuteReaderForHydrationAsync(singleRow, cancellationToken);
+            return container.ExecuteReaderForHydrationAsync(singleRow, cancellationToken, executionType);
         }
 
         return singleRow
@@ -278,14 +278,26 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     }
 
     /// <inheritdoc/>
-    public async ValueTask<TEntity?> LoadSingleAsync(ISqlContainer sc, CancellationToken cancellationToken)
+    public ValueTask<TEntity?> LoadSingleAsync(ISqlContainer sc, CancellationToken cancellationToken) =>
+        LoadSingleCoreAsync(sc, ExecutionType.Read, cancellationToken);
+
+    /// <summary>
+    /// Loads one row with write intent: the reader goes to the writer connection, never a read replica. Used where
+    /// the row is the basis of a write (the version pre-read of a versioned update), so it can't be stale.
+    /// </summary>
+    internal ValueTask<TEntity?> LoadSingleForWriteAsync(ISqlContainer sc, CancellationToken cancellationToken) =>
+        LoadSingleCoreAsync(sc, ExecutionType.Write, cancellationToken);
+
+    private async ValueTask<TEntity?> LoadSingleCoreAsync(ISqlContainer sc, ExecutionType executionType,
+        CancellationToken cancellationToken)
     {
         if (sc == null)
         {
             throw new ArgumentNullException(nameof(sc));
         }
 
-        await using var reader = await OpenHydrationReaderAsync(sc, singleRow: true, cancellationToken).ConfigureAwait(false);
+        await using var reader = await OpenHydrationReaderAsync(sc, singleRow: true, cancellationToken, executionType)
+            .ConfigureAwait(false);
         if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             var plan = GetOrBuildRecordsetPlan(reader);
