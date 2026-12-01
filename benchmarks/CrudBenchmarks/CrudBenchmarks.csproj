@@ -23,6 +23,7 @@
         <PackageReference Include="TinyHelpers.Dapper" Version="3.2.44" />
         <PackageReference Include="DuckDB.NET.Data.Full" Version="1.1.3" />
         <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+        <PackageReference Include="ServiceStack.OrmLite.Sqlite" Version="8.10.0" />
         <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.8" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.8" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.8" />

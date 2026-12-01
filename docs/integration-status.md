@@ -6,7 +6,9 @@ files in right after a run; a database that was not run keeps its previous cell.
 means the working tree had uncommitted changes when it was recorded.
 
 Cells read `pass, fail, skip · time of the run (UTC) · commit`. A skip is a capability skip (a test that does
-not apply to that database); the counts are that database's own tests only.
+not apply to that database); the counts are the progress records that database's run wrote to its summary file.
+The `dotnet test` totals in the run logs are larger, because they count every test case, including each row of a
+data-driven test, so they are not comparable to these counts.
 
 Ready to release means every always-on row is green on the last commit that changed a library project
 (`pengdows.crud`, `pengdows.crud.abstractions`, `pengdows.crud.fakeDb`), and every opt-in database that was run for
