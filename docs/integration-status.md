@@ -17,7 +17,7 @@ Access runs only on Windows.
 
 | Database | net8.0 | net10.0 |
 |---|---|---|
-| Sqlite | 159 pass, 0 fail, 0 skip · 2026-11-30 23:33Z · 775381b2 | 159 pass, 0 fail, 0 skip · 2026-11-30 23:37Z · 775381b2 |
+| Sqlite | 159 pass, 0 fail, 0 skip · 2026-12-01 19:12Z · 6effe3d6+ | 159 pass, 0 fail, 0 skip · 2026-11-30 23:37Z · 775381b2 |
 | PostgreSql | 192 pass, 0 fail, 0 skip · 2026-11-30 18:18Z · 6b2397af | 192 pass, 0 fail, 0 skip · 2026-11-30 18:47Z · 6b2397af |
 | SqlServer | 162 pass, 0 fail, 0 skip · 2026-11-30 18:12Z · 6b2397af | 162 pass, 0 fail, 0 skip · 2026-11-30 18:41Z · 6b2397af |
 | MySql | 170 pass, 0 fail, 0 skip · 2026-11-30 18:17Z · 6b2397af | 170 pass, 0 fail, 0 skip · 2026-11-30 18:46Z · 6b2397af |
@@ -25,7 +25,7 @@ Access runs only on Windows.
 | Firebird | 158 pass, 0 fail, 0 skip · 2026-11-30 18:08Z · 6b2397af | 158 pass, 0 fail, 0 skip · 2026-11-30 18:37Z · 6b2397af |
 | CockroachDb | 188 pass, 0 fail, 0 skip · 2026-11-30 18:13Z · 6b2397af | 188 pass, 0 fail, 0 skip · 2026-11-30 18:42Z · 6b2397af |
 | DuckDB | 158 pass, 0 fail, 0 skip · 2026-11-30 23:35Z · 775381b2 | 158 pass, 0 fail, 0 skip · 2026-11-30 23:39Z · 775381b2 |
-| Oracle | 160 pass, 0 fail, 0 skip · 2026-11-30 18:15Z · 6b2397af | 160 pass, 0 fail, 0 skip · 2026-11-30 18:43Z · 6b2397af |
+| Oracle | 160 pass, 0 fail, 0 skip · 2026-12-01 19:41Z · 6effe3d6+ | 160 pass, 0 fail, 0 skip · 2026-11-30 18:43Z · 6b2397af |
 | YugabyteDb | 192 pass, 0 fail, 0 skip · 2026-11-30 18:11Z · 6b2397af | 192 pass, 0 fail, 0 skip · 2026-11-30 18:39Z · 6b2397af |
 | TiDb | 170 pass, 0 fail, 0 skip · 2026-11-30 18:19Z · 6b2397af | 170 pass, 0 fail, 0 skip · 2026-11-30 18:47Z · 6b2397af |
 | FlatFile | 158 pass, 0 fail, 0 skip · 2026-11-30 23:36Z · 775381b2 | 158 pass, 0 fail, 0 skip · 2026-11-30 23:39Z · 775381b2 |
@@ -34,7 +34,7 @@ Access runs only on Windows.
 | SybaseASE | 158 pass, 0 fail, 0 skip · 2026-11-30 18:14Z · 6b2397af | 158 pass, 0 fail, 0 skip · 2026-11-30 18:42Z · 6b2397af |
 | Spanner | 158 pass, 0 fail, 0 skip · 2026-11-30 18:29Z · 6b2397af | 158 pass, 0 fail, 0 skip · 2026-11-30 19:28Z · 6b2397af+ |
 | SingleStore | 170 pass, 0 fail, 0 skip · 2026-11-30 18:15Z · 6b2397af | 170 pass, 0 fail, 0 skip · 2026-11-30 18:44Z · 6b2397af |
-| Snowflake | 158 pass, 0 fail, 0 skip · 2026-11-30 21:12Z · 6b2397af+ | 158 pass, 0 fail, 0 skip · 2026-11-30 21:31Z · 6b2397af+ |
+| Snowflake | 158 pass, 0 fail, 0 skip · 2026-12-01 20:07Z · 6effe3d6+ | 158 pass, 0 fail, 0 skip · 2026-12-01 20:28Z · 6effe3d6+ |
 | SapHana | 158 pass, 0 fail, 0 skip · 2026-11-30 18:03Z · 6b2397af | 158 pass, 0 fail, 0 skip · 2026-11-30 18:32Z · 6b2397af |
 | InterBase | 158 pass, 0 fail, 0 skip · 2026-11-30 22:14Z · 2f8b2fec | 158 pass, 0 fail, 0 skip · 2026-11-30 22:17Z · 2f8b2fec |
 | Access | 158 pass, 0 fail, 0 skip · 2026-11-30 23:35Z · 775381b2 | 158 pass, 0 fail, 0 skip · 2026-11-30 23:39Z · 775381b2 |

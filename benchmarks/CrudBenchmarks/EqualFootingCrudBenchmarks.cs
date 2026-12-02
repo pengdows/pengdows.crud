@@ -45,12 +45,13 @@ namespace CrudBenchmarks;
 [SimpleJob(warmupCount: 3, iterationCount: 10)]
 public class EqualFootingCrudBenchmarks : IDisposable
 {
-    private const string ConnStr = "Data Source=EqualFootingBench;Mode=Memory;Cache=Shared";
+    // A new shared-cache memory database per setup (per RecordCount, per run), so no setup reuses another setup's database.
+    private string ConnStr = null!;
 
     // The Dapper and EF arms run the same PRAGMA foreign_keys command that pengdows.crud runs on every checkout
     // (Foreign Keys=True makes Microsoft.Data.Sqlite send it on every Open), so the arms do equal work. The
     // bundled e_sqlite3 already defaults foreign keys to ON, so this changes the work done, not the behavior.
-    private const string PragmaConnStr = ConnStr + ";Foreign Keys=True";
+    private string PragmaConnStr => ConnStr + ";Foreign Keys=True";
     private const int SeedRows = 1000;
 
     // The hand-rolled equivalent of SingleWriter for the *_DapperPinnedWriter arms: a gate so only one write runs at a
@@ -106,6 +107,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
     [GlobalSetup]
     public async Task GlobalSetup()
     {
+        ConnStr = $"Data Source=EqualFootingBench-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
         _originalMatchNamesWithUnderscores = DefaultTypeMap.MatchNamesWithUnderscores;
         DefaultTypeMap.MatchNamesWithUnderscores = true;
 
@@ -1088,7 +1090,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
     // ========================================================================
 
     // Dapper's connection per command: each command opens its own connection and closes it when it completes.
-    private static async Task<SqliteConnection> OpenPerCommandAsync()
+    private async Task<SqliteConnection> OpenPerCommandAsync()
     {
         var connection = new SqliteConnection(PragmaConnStr);
         await connection.OpenAsync();
