@@ -1,5 +1,7 @@
 # Performance Evaluation: pengdows.crud 2.0
 
+> **Superseded for the current code:** the SQLite and PostgreSQL tables below predate the December 2026 same-driver, fresh-database runs. See [`results-2026-12.md`](results-2026-12.md). The tables here are kept as history.
+
 **Benchmark environment:** Ubuntu 24.04.4 LTS · AMD Ryzen 9 5950X (8 cores) · .NET 8.0.24 (SQLite run) and 8.0.25 (PostgreSQL run) · BenchmarkDotNet v0.14.0
 
 **Reproducing:** Clone the repository and run `./run-benchmarks.sh` from the repository root (`BENCH_FRAMEWORK` selects `net8.0` or `net10.0`; the default is `net10.0`), or use the `dotnet run` filters at the end of this document. The checked-in runs are in `benchmarks/CrudBenchmarks/results/`. The SQLite section below is the 2026-03-04 run (`run-2026-03-04-session-settings-overhaul.md`), the PostgreSQL section the 2026-03-15 equal-footing run (`postgres-run-2026-03-15-after-fix.md`); newer runs, for example `sqlite-equal-footing-run-2026-10-03.md`, sit beside them.

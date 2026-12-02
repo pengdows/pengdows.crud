@@ -1,5 +1,7 @@
 # Benchmarks
 
+> **Superseded figures:** the SQLite and PostgreSQL numbers in the thesis section below are from 2026-03 to 2026-11 runs on earlier code. For the current code, see [`docs/perf/results-2026-12.md`](../docs/perf/results-2026-12.md): on the same driver and fresh databases, pengdows was faster than Dapper on reads and creates, and under connection-limit or lock overload it behaved differently from ungoverned Dapper. The older figures are kept as history.
+
 This directory contains performance benchmarks for pengdows.crud.
 
 ## 🎯 THESIS PROOF SUITE (RECOMMENDED)
