@@ -163,7 +163,16 @@ internal static class OpenLoopLoad
                 probesLaunched += Math.Max(0, probeDue);
             }
 
-            await Task.Delay(1).ConfigureAwait(false);
+            // Sleep until the next arrival is due rather than a fixed 1 ms. On loaded
+            // CI runners Task.Delay(1) can resolve after 100+ ms, leaving too few loop
+            // iterations to reach the expected rate. Computing the gap to the next scheduled
+            // arrival bounds the sleep to what is actually needed and yields immediately when
+            // behind schedule so the loop catches up.
+            var nextSleepMs = (int)(((launched + 1.0) / ratePerSecond - clock.Elapsed.TotalSeconds) * 1000.0);
+            if (nextSleepMs > 0)
+                await Task.Delay(nextSleepMs).ConfigureAwait(false);
+            else
+                await Task.Yield();
         }
 
         var everything = Task.WhenAll(tasks.ToArray());
