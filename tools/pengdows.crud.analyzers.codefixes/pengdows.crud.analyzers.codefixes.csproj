@@ -11,6 +11,10 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
         <IsPackable>false</IsPackable>
+        <!-- Suppress deps.json generation: this is a library loaded by Roslyn, not a runnable
+             executable. Without this, parallel MSBuild workers race to write the same deps.json
+             when multiple solution projects reference this one, causing intermittent CI failures. -->
+        <GenerateDependencyFile>false</GenerateDependencyFile>
     </PropertyGroup>
 
     <ItemGroup>
