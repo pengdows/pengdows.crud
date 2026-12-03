@@ -105,6 +105,16 @@ jobs:
           docker pull mcr.microsoft.com/mssql/server:2022-CU25-GDR2-ubuntu-22.04
           docker pull pingcap/tidb:v8.5.7
 
+          # Testcontainers calls CreateContainer (not docker run), which requires the image to already
+          # be in the local daemon cache — it does not auto-pull. Pre-pull always-on databases whose
+          # images are not cached on the runner so that fixture initialisation does not fail with
+          # DockerImageNotFoundException before any test output is written.
+          docker pull gvenzl/oracle-free:23.26.2-full-faststart
+          docker pull yugabytedb/yugabyte:2025.2.5.2-b5
+          docker pull nguoianphu/docker-sybase
+          docker pull ghcr.io/singlestore-labs/singlestoredb-dev:latest
+          docker pull icr.io/informix/informix-developer-database:latest
+
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |
           dotnet test --no-build --configuration Release \
