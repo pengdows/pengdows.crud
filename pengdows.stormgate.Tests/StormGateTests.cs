@@ -491,7 +491,7 @@ public class StormGateTests
     [Fact]
     public void DefaultStormGatePermit_Dispose_IsASafeNoOp()
     {
-        var permit = default(StormGatePermit);
+        var permit = default(StormGate.StormGatePermit);
         var ex = Record.Exception(() => permit.Dispose());
         Assert.Null(ex);
     }
@@ -499,7 +499,7 @@ public class StormGateTests
     [Fact]
     public async Task DefaultStormGatePermit_DisposeAsync_IsASafeNoOp()
     {
-        var permit = default(StormGatePermit);
+        var permit = default(StormGate.StormGatePermit);
         var ex = await Record.ExceptionAsync(() => permit.DisposeAsync().AsTask());
         Assert.Null(ex);
     }
