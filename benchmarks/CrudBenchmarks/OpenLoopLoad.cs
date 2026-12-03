@@ -163,13 +163,15 @@ internal static class OpenLoopLoad
                 probesLaunched += Math.Max(0, probeDue);
             }
 
-            // Sleep until the next arrival is due rather than a fixed 1 ms. On loaded
-            // CI runners Task.Delay(1) can resolve after 100+ ms, leaving too few loop
-            // iterations to reach the expected rate. Computing the gap to the next scheduled
-            // arrival bounds the sleep to what is actually needed and yields immediately when
-            // behind schedule so the loop catches up.
+            // Sleep until the next arrival is due. For small inter-arrival times (high rates),
+            // Task.Delay fires via a managed timer whose continuation competes with all thread-pool
+            // work, and on a loaded CI runner a 5 ms nominal delay can resolve after 150+ ms,
+            // giving the scheduling loop only 3-4 iterations across the full run window. When the
+            // gap is small enough that Task.Delay would add more jitter than value, yield instead:
+            // Task.Yield queues the continuation immediately (no timer), so it runs as soon as the
+            // pool has capacity — typically far sooner than a 5 ms timer on a loaded machine.
             var nextSleepMs = (int)(((launched + 1.0) / ratePerSecond - clock.Elapsed.TotalSeconds) * 1000.0);
-            if (nextSleepMs > 0)
+            if (nextSleepMs > 20)
                 await Task.Delay(nextSleepMs).ConfigureAwait(false);
             else
                 await Task.Yield();
