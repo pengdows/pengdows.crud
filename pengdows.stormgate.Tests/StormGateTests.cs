@@ -402,6 +402,108 @@ public class StormGateTests
         Assert.Equal("sp6", innerTx.ReleasedSavepointNameAsync);
     }
 
+    // ── AcquirePermit (synchronous) ────────────────────────────────────────────
+
+    [Fact]
+    public void AcquirePermit_Sync_ReturnsPermitAndOccupiesASlot()
+    {
+        var ds = new TestDataSource();
+        using var gate = new StormGate(ds, 1, _timeout);
+
+        using var permit = gate.AcquirePermit();
+
+        // Slot is now occupied — a concurrent sync acquire must time out.
+        Assert.Throws<TimeoutException>(() => gate.AcquirePermit());
+
+        permit.Dispose();
+
+        // Slot released — next acquire succeeds.
+        using var permit2 = gate.AcquirePermit();
+    }
+
+    [Fact]
+    public void AcquirePermit_Sync_ThrowsTimeoutException_WhenSaturated()
+    {
+        var ds = new TestDataSource();
+        using var gate = new StormGate(ds, 1, _timeout);
+
+        using var held = gate.AcquirePermit();
+
+        Assert.Throws<TimeoutException>(() => gate.AcquirePermit());
+    }
+
+    [Fact]
+    public void AcquirePermit_Sync_ThrowsObjectDisposedException_WhenGateIsDisposed()
+    {
+        var ds = new TestDataSource();
+        var gate = new StormGate(ds, 1, _timeout);
+        gate.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => gate.AcquirePermit());
+    }
+
+    [Fact]
+    public void AcquirePermit_Sync_LogsWarning_OnTimeout()
+    {
+        var logger = new RecordingLogger();
+        var ds = new TestDataSource();
+        using var gate = new StormGate(ds, 1, _timeout, logger);
+
+        using var held = gate.AcquirePermit();
+        Assert.Throws<TimeoutException>(() => gate.AcquirePermit());
+
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("saturation"));
+    }
+
+    // ── CancellationToken propagation ─────────────────────────────────────────
+
+    // A pre-canceled token must abort the acquire immediately — even when a permit slot IS
+    // available — without touching the semaphore or logging a saturation warning.
+    [Fact]
+    public async Task AcquirePermitAsync_WithPreCanceledToken_ThrowsOperationCanceledException_EvenWhenSlotIsAvailable()
+    {
+        var ds = new TestDataSource();
+        using var gate = new StormGate(ds, 1, _timeout);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => gate.AcquirePermitAsync(cts.Token));
+    }
+
+    [Fact]
+    public void AcquirePermit_Sync_WithPreCanceledToken_ThrowsOperationCanceledException_EvenWhenSlotIsAvailable()
+    {
+        var ds = new TestDataSource();
+        using var gate = new StormGate(ds, 1, _timeout);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => gate.AcquirePermit(cts.Token));
+    }
+
+    // ── default(StormGatePermit) ──────────────────────────────────────────────
+
+    // A default-initialized StormGatePermit (never returned by the public API) has null
+    // internal state. Disposing it must be a safe no-op — not a NullReferenceException.
+    [Fact]
+    public void DefaultStormGatePermit_Dispose_IsASafeNoOp()
+    {
+        var permit = default(StormGatePermit);
+        var ex = Record.Exception(() => permit.Dispose());
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public async Task DefaultStormGatePermit_DisposeAsync_IsASafeNoOp()
+    {
+        var permit = default(StormGatePermit);
+        var ex = await Record.ExceptionAsync(() => permit.DisposeAsync().AsTask());
+        Assert.Null(ex);
+    }
+
     private sealed class SavepointCapableFakeConnection : fakeDbConnection
     {
         public new SavepointTrackingTransaction? LastTransaction { get; private set; }
