@@ -388,6 +388,16 @@ python3 "${root}/tools/record-integration-run.py" --results "${results}" --doc "
   echo "warning: could not update docs/integration-status.md" >&2
 
 if (( ${#failed[@]} > 0 )); then
+  for item in "${failed[@]}"; do
+    item_tfm="${item%% *}"
+    item_db="${item#* }"
+    logfile="${results}/IntegrationTests-${item_tfm}-${item_db}.log"
+    if [[ -f "${logfile}" ]]; then
+      echo "=== Last 150 lines of ${item_tfm}-${item_db} log ===" >&2
+      tail -150 "${logfile}" >&2
+      echo "=== End of ${item_tfm}-${item_db} log ===" >&2
+    fi
+  done
   echo "Integration suite failed on: ${failed[*]} (logs: ${results}/IntegrationTests-<tfm>-<db>.log)" >&2
   exit 1
 fi
