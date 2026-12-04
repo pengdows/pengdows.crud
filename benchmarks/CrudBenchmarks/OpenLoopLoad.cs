@@ -165,16 +165,22 @@ internal static class OpenLoopLoad
 
             // Sleep until the next arrival is due. For small inter-arrival times (high rates),
             // Task.Delay fires via a managed timer whose continuation competes with all thread-pool
-            // work, and on a loaded CI runner a 5 ms nominal delay can resolve after 150+ ms,
-            // giving the scheduling loop only 3-4 iterations across the full run window. When the
-            // gap is small enough that Task.Delay would add more jitter than value, yield instead:
-            // Task.Yield queues the continuation immediately (no timer), so it runs as soon as the
-            // pool has capacity — typically far sooner than a 5 ms timer on a loaded machine.
+            // work, and on a loaded CI runner a 5 ms nominal delay can resolve after 150+ ms.
+            // Task.Yield() is no better: it queues the continuation back into the pool, but
+            // "immediately" means nothing when the pool is saturated — the continuation can wait
+            // 200-500 ms, causing the loop to miss the entire run window. For sub-20 ms gaps,
+            // spin synchronously until the slot arrives; this keeps the scheduling loop on its
+            // thread and fires every slot regardless of pool pressure.
             var nextSleepMs = (int)(((launched + 1.0) / ratePerSecond - clock.Elapsed.TotalSeconds) * 1000.0);
             if (nextSleepMs > 20)
                 await Task.Delay(nextSleepMs).ConfigureAwait(false);
-            else
-                await Task.Yield();
+            else if (nextSleepMs > 0)
+            {
+                var dueAt = (launched + 1.0) / ratePerSecond;
+                while (clock.Elapsed.TotalSeconds < dueAt)
+                    Thread.SpinWait(100);
+            }
+            // nextSleepMs <= 0: already behind schedule, loop immediately to catch up
         }
 
         var everything = Task.WhenAll(tasks.ToArray());
