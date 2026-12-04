@@ -133,6 +133,39 @@ public class InformixTestContainer : TestContainer
         {
             throw new InvalidOperationException($"Informix sbspace creation failed: {sbspace.Stdout} {sbspace.Stderr}");
         }
+
+        // CONFIRMED live (net10.0 regression): sysmaster:sysdual becomes accessible as a
+        // cross-database reference some seconds after sysmaster connects and CREATE DATABASE
+        // completes. InformixDialect uses it in every MERGE statement. Without this probe,
+        // net10.0 tests start before the reference resolves and fail with SQLSTATE 42S02
+        // ("The specified table (sysmaster:sysdual) is not in the database").
+        var sysdualDeadline = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            try
+            {
+                var conn = InformixClientFactory.Instance.CreateConnection()
+                    ?? throw new InvalidOperationException("InformixClientFactory.CreateConnection() returned null.");
+                conn.ConnectionString = _connectionString;
+                await using (conn)
+                {
+                    await conn.OpenAsync();
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = "SELECT COUNT(*) FROM sysmaster:sysdual";
+                    await cmd.ExecuteScalarAsync();
+                }
+                break;
+            }
+            catch
+            {
+                if (DateTime.UtcNow >= sysdualDeadline)
+                {
+                    throw new InvalidOperationException(
+                        "Informix sysmaster:sysdual did not become accessible within 60 seconds after CREATE DATABASE.");
+                }
+                await Task.Delay(1000);
+            }
+        }
     }
 
     public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)

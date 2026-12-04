@@ -123,6 +123,7 @@ jobs:
           docker pull nguoianphu/docker-sybase
           docker pull ghcr.io/singlestore-labs/singlestoredb-dev:latest
           docker pull icr.io/informix/informix-developer-database:latest
+          docker pull postgis/postgis:17-3.5
 
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |
