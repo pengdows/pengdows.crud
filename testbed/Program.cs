@@ -135,4 +135,7 @@ else
         $"({totalChecks} checks passed, {totalSkipped} skipped)");
 }
 
-Environment.Exit(exitCode);
+// Use _exit() instead of Environment.Exit() to avoid SIGSEGV in native library
+// atexit/destructor cleanup (DuckDB, Firebird, Db2, Informix). All results are
+// already written and outputs flushed before this call.
+NativeTermination.Exit(exitCode);
