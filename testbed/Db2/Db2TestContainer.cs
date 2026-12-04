@@ -62,7 +62,9 @@ public class Db2TestContainer : TestContainer
         // connection closes, so no test connection finds it deactivated. The readiness probe above closes its connection
         // just before this runs, and Db2 can still be deactivating then: the activation is refused (SQL1035N) until the
         // deactivation finishes (observed 2026-11-22). Retry only that refusal, for a bounded time.
-        const int activationAttempts = 15;
+        // 30 attempts × 2 s = 60 s retry window; the older Db2 11.5.0.0a image needs up to ~20 s
+        // after the TCP port opens for the database manager process to fully start (observed 2026-12-04).
+        const int activationAttempts = 30;
         for (var attempt = 1; ; attempt++)
         {
             var activation = await _container.ExecAsync(new[]
@@ -76,9 +78,13 @@ public class Db2TestContainer : TestContainer
             }
 
             var output = activation.Stdout + activation.Stderr;
+            // All three are SQLSTATE 57019 transient startup races — the manager or database is not
+            // ready yet; wait and retry:
+            // SQL1032N: no start database manager command issued (manager process not up yet)
             // SQL1035N: database not available in the requested mode (deactivating; retry)
-            // SQL6036N: database manager START/STOP already in progress (instance still starting; retry)
-            var refused = output.Contains("SQL1035N", StringComparison.Ordinal)
+            // SQL6036N: database manager START/STOP already in progress (instance still starting)
+            var refused = output.Contains("SQL1032N", StringComparison.Ordinal)
+                       || output.Contains("SQL1035N", StringComparison.Ordinal)
                        || output.Contains("SQL6036N", StringComparison.Ordinal);
             if (!refused || attempt == activationAttempts)
             {
@@ -88,7 +94,7 @@ public class Db2TestContainer : TestContainer
                     $"\nServer state at refusal:\n{state}");
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(1));
+            await Task.Delay(TimeSpan.FromSeconds(2));
         }
     }
 
