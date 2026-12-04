@@ -43,6 +43,18 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Free disk space
+        # The integration suite pulls 20+ Docker images; GitHub-hosted ubuntu-latest runners
+        # ship with ~14 GB usable. Remove large pre-installed tool caches we never use so the
+        # Docker layer cache and test artifacts fit without exhausting the disk.
+        run: |
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/share/boost
+          df -h /
+
       - name: Detect coverage settings changes in PRs
         if: github.event_name == 'pull_request'
         run: |
