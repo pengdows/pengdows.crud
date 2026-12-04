@@ -145,6 +145,21 @@ jobs:
           docker pull postgis/postgis:17-3.5
           docker pull ibmcom/db2:11.5.8.0
           docker pull ibmcom/db2:11.5.0.0a
+          docker pull cockroachdb/cockroach:v25.1.0
+          docker pull cockroachdb/cockroach:v24.3.0
+          docker pull cockroachdb/cockroach:v23.2.14
+          docker pull firebirdsql/firebird:5.0.2
+          docker pull firebirdsql/firebird:4.0.5
+          docker pull firebirdsql/firebird:3.0.9
+          docker pull mariadb:11.8
+          docker pull mariadb:11.4.12
+          docker pull mariadb:10.11.11
+          docker pull mariadb:10.4
+          docker pull mariadb:10.2
+          docker pull mysql:9.7
+          docker pull mysql:8.0.36
+          docker pull mysql:5.7
+          docker pull percona:8.0
 
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |
