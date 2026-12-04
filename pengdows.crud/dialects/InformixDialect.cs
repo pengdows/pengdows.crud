@@ -690,6 +690,18 @@ internal sealed class InformixDialect : SqlDialect
             return true;
         }
 
+        // -425: "Database is currently opened by another user." Confirmed live on
+        // icr.io/informix/informix-developer-database:latest: under heavy concurrent load,
+        // MERGE INTO ... USING (SELECT ... FROM sysmaster:sysdual) causes internal contention
+        // when multiple sessions simultaneously access the sysmaster cross-database reference.
+        // The lock is released once the competing session completes, so this is transient and
+        // safe to retry.
+        if (code == 425)
+        {
+            category = DbErrorCategory.SerializationFailure;
+            return true;
+        }
+
         // -908 (SQLSTATE 08004) and -27001/-27002: connection/communication failure.
         if (code is 908 or 27001 or 27002)
         {

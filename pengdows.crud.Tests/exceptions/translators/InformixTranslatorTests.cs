@@ -146,6 +146,24 @@ public class InformixTranslatorTests
         Assert.IsNotType<ConcurrencyConflictException>(result);
     }
 
+    // -425 "Database is currently opened by another user": under heavy concurrency, Informix's
+    // MERGE INTO ... USING (SELECT ... FROM sysmaster:sysdual) causes internal contention when
+    // multiple sessions simultaneously access the sysmaster cross-database reference. The error is
+    // transient — the conflicting session releases the lock and the caller can retry.
+    // Confirmed live on icr.io/informix/informix-developer-database:latest during the concurrent
+    // upsert integration tests (ConcurrentUpsertTests, net10.0, 16 callers) where 3-10/16 callers
+    // failed with SQLSTATE HY000, code -425.
+    [Fact]
+    public void ErrorCodeMinus425_DatabaseCurrentlyOpenedByAnotherUser_MapsTo_SerializationConflictException()
+    {
+        var raw = new NumberedDbException(-425, "Database is currently opened by another user.");
+
+        var result = _translator.Translate(TestDialect(), raw, DbOperationKind.Insert);
+
+        Assert.IsType<SerializationConflictException>(result);
+        Assert.True(result.IsTransient);
+    }
+
     [Fact]
     public void Registry_Routes_Informix_To_InformixExceptionTranslator()
     {

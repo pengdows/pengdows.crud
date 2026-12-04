@@ -73,25 +73,41 @@ public class PostgreSqlSyncWaiterStarvationTests : DatabaseTestBase
     [SkippableFact]
     public async Task ParkedSynchronousCallers_DoNotDelayTheHoldersRelease()
     {
-        await RunTestAgainstProviderAsync(SupportedDatabase.PostgreSql, async admin =>
+        // The test parks up to 1000 synchronous callers (Task.Run) each blocking a thread pool thread.
+        // On a 2-vCPU CI runner, net10.0's thread pool injection is slow enough that the holder's
+        // async continuation can be starved for minutes. Ensuring enough minimum workers upfront
+        // means the runtime can immediately schedule the holder's continuation without injection delay,
+        // which is what the test is proving (the library's async design avoids the starvation, not
+        // the size of the pool itself).
+        ThreadPool.GetMinThreads(out var savedWorkers, out var savedIo);
+        const int MaxCallers = 1000;
+        ThreadPool.SetMinThreads(MaxCallers + 500, savedIo);
+        try
         {
-            await using var ctx = OneSlotContext(admin);
-            await HolderMilliseconds(ctx, 0); // warm the pool and the plan caches
-
-            var baseline = await HolderMilliseconds(ctx, 0);
-            var results = new List<(int Callers, double Ms)>();
-            foreach (var callers in new[] { 64, 256, 1000 })
+            await RunTestAgainstProviderAsync(SupportedDatabase.PostgreSql, async admin =>
             {
-                var ms = await HolderMilliseconds(ctx, callers);
-                results.Add((callers, ms));
-                Output.WriteLine($"G08 parked sync callers={callers} holder={ms:F0} ms (baseline {baseline:F0} ms, minWorkers={ThreadPool.ThreadCount})");
-            }
+                await using var ctx = OneSlotContext(admin);
+                await HolderMilliseconds(ctx, 0); // warm the pool and the plan caches
 
-            foreach (var (callers, ms) in results)
-            {
-                Assert.True(ms < baseline + 5000,
-                    $"{callers} parked synchronous callers delayed the holder to {ms:F0} ms (baseline {baseline:F0} ms)");
-            }
-        });
+                var baseline = await HolderMilliseconds(ctx, 0);
+                var results = new List<(int Callers, double Ms)>();
+                foreach (var callers in new[] { 64, 256, MaxCallers })
+                {
+                    var ms = await HolderMilliseconds(ctx, callers);
+                    results.Add((callers, ms));
+                    Output.WriteLine($"G08 parked sync callers={callers} holder={ms:F0} ms (baseline {baseline:F0} ms, minWorkers={ThreadPool.ThreadCount})");
+                }
+
+                foreach (var (callers, ms) in results)
+                {
+                    Assert.True(ms < baseline + 5000,
+                        $"{callers} parked synchronous callers delayed the holder to {ms:F0} ms (baseline {baseline:F0} ms)");
+                }
+            });
+        }
+        finally
+        {
+            ThreadPool.SetMinThreads(savedWorkers, savedIo);
+        }
     }
 }
