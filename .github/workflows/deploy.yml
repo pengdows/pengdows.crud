@@ -136,6 +136,8 @@ jobs:
           docker pull ghcr.io/singlestore-labs/singlestoredb-dev:latest
           docker pull icr.io/informix/informix-developer-database:latest
           docker pull postgis/postgis:17-3.5
+          docker pull ibmcom/db2:11.5.8.0
+          docker pull ibmcom/db2:11.5.0.0a
 
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |
