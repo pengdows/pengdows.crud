@@ -403,13 +403,15 @@ if (( ${#failed[@]} > 0 )); then
 fi
 
 # Reclaim disk space consumed by IntegrationTests container layers and stopped containers before
-# the testbed matrix runs. The testbed starts all 40+ databases in parallel across two TFM passes;
-# without this prune the second pass runs into disk-full errors (Sybase/YugabyteDB/SingleStore)
-# on the GitHub-hosted runner after the first pass and IntegrationTests have already used most of
-# the available space. Tagged images are kept; only stopped containers, unused volumes, and
-# dangling (untagged) layers are removed.
-echo "Pruning stopped Docker containers and dangling layers before testbed matrix runs..."
-docker system prune -f || true
+# the testbed matrix runs. The testbed starts all 40+ databases across two TFM passes; without
+# this prune the second pass runs into disk-full errors (Sybase/YugabyteDB/SingleStore) on the
+# GitHub-hosted runner after the first pass and IntegrationTests have already used most of the
+# available space. `--volumes` is essential: database containers (Oracle, YugabyteDB, SingleStore,
+# Sybase ASE, Db2) create named volumes for their data files; `docker system prune -f` without
+# `--volumes` leaves ALL named volumes intact and they accumulate across the IntegrationTests and
+# testbed passes. Tagged images are kept (they were pre-pulled and their layers are reused).
+echo "Pruning stopped Docker containers, dangling layers, and unused volumes before testbed matrix runs..."
+docker system prune -f --volumes || true
 
 # testbed is multi-targeted (net8.0;net10.0); run the matrix on each. Override with
 # TESTBED_FRAMEWORKS="net10.0" to run just one. It runs the databases INTEGRATION_ONLY names (the
@@ -425,10 +427,12 @@ docker system prune -f || true
 _testbed_first=true
 for tfm in ${TESTBED_FRAMEWORKS:-net8.0 net10.0}; do
   if [[ "${_testbed_first}" != "true" ]]; then
-    # Between TFM passes prune stopped containers and dangling layers so the second pass has
-    # enough disk space for the databases that need large data files (Sybase, YugabyteDB, SingleStore).
-    echo "Pruning Docker resources between testbed runs (${tfm})..."
-    docker system prune -f || true
+    # Between TFM passes prune stopped containers, dangling layers, and unused named volumes so
+    # the second pass has enough disk space for databases that need large data files
+    # (Sybase, YugabyteDB, SingleStore). `--volumes` is required: without it named volumes from
+    # the previous TFM pass remain on disk and cause disk-full errors in the next pass.
+    echo "Pruning Docker resources (including unused volumes) between testbed runs (${tfm})..."
+    docker system prune -f --volumes || true
   fi
   _testbed_first=false
   dotnet build "${root}/testbed/testbed.csproj" -c Release -f "${tfm}"
