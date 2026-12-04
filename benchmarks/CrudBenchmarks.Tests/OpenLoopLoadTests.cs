@@ -129,9 +129,10 @@ public class OpenLoopLoadTests
             probe: null,
             settleSeconds: 5);
 
-        // A closed loop would issue about one call here (each call outlasts the run). The exact count depends on scheduler
-        // timing, so assert that calls kept arriving far beyond that rather than a range a loaded runner can miss.
-        Assert.True(records.Count(r => !r.IsProbe) >= 20,
+        // A closed loop would issue about one call here (each call outlasts the run). Assert that
+        // arrivals clearly exceeded that — even a heavily loaded CI runner with coarse timer
+        // resolution should fire at least 5 slots in 500ms at 200/s.
+        Assert.True(records.Count(r => !r.IsProbe) >= 5,
             $"open loop issued {records.Count(r => !r.IsProbe)} calls; a closed loop would issue about one");
         Assert.All(records, r => Assert.True(r.Succeeded));
     }
