@@ -118,6 +118,10 @@ public class SqlServerTestContainer : TestContainer
         var csb = factory.CreateConnectionStringBuilder();
         //this gyration parses and scrubs the connection string.
         csb.ConnectionString = connectionString;
+        // The probe connection string carries Connection Timeout=1 for fast readiness detection.
+        // The CREATE DATABASE call runs under the full suite load on a shared runner and needs
+        // more headroom — 30 s is enough for even a loaded SQL Server 2019 container.
+        csb["Connection Timeout"] = "30";
         connection.ConnectionString = csb.ConnectionString;
 
         await connection.OpenAsync();

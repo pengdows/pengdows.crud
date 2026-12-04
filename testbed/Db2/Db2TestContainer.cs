@@ -75,7 +75,11 @@ public class Db2TestContainer : TestContainer
                 return;
             }
 
-            var refused = (activation.Stdout + activation.Stderr).Contains("SQL1035N", StringComparison.Ordinal);
+            var output = activation.Stdout + activation.Stderr;
+            // SQL1035N: database not available in the requested mode (deactivating; retry)
+            // SQL6036N: database manager START/STOP already in progress (instance still starting; retry)
+            var refused = output.Contains("SQL1035N", StringComparison.Ordinal)
+                       || output.Contains("SQL6036N", StringComparison.Ordinal);
             if (!refused || attempt == activationAttempts)
             {
                 var state = await CaptureActivationStateAsync();
