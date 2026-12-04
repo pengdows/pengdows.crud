@@ -118,48 +118,52 @@ jobs:
 
       - name: Pull driver-matrix images
         run: |
+          # Retry helper: transient Docker Hub auth failures (OAuth token endpoint connection reset)
+          # are common on shared GitHub runners — retry up to 3 times with 15 s back-off.
+          pull() { local n; for n in 1 2 3; do docker pull "$1" && return 0 || sleep 15; done; return 1; }
+
           # The testbed.DriverVersionMatrix.* projects start these containers in the unit-test step, and the runner does
           # not have them cached; Docker does not pull on demand for a pinned tag.
-          docker pull postgres:16.4
-          docker pull mcr.microsoft.com/mssql/server:2022-CU25-GDR2-ubuntu-22.04
-          docker pull pingcap/tidb:v8.5.7
+          pull postgres:16.4
+          pull mcr.microsoft.com/mssql/server:2022-CU25-GDR2-ubuntu-22.04
+          pull pingcap/tidb:v8.5.7
 
           # Testcontainers calls CreateContainer (not docker run), which requires the image to already
           # be in the local daemon cache — it does not auto-pull. Pre-pull always-on databases whose
           # images are not cached on the runner so that fixture initialisation does not fail with
           # DockerImageNotFoundException before any test output is written.
-          docker pull postgres:16.15
-          docker pull postgres:15-alpine
-          docker pull postgres:17-alpine
-          docker pull postgres:latest
-          docker pull pgvector/pgvector:pg17
-          docker pull mysql:8.4.11
-          docker pull mysql:8.0.33
-          docker pull mysql:8.0.19
-          docker pull mcr.microsoft.com/mssql/server:2025-CU9-ubuntu-22.04
-          docker pull gvenzl/oracle-free:23.26.2-full-faststart
-          docker pull yugabytedb/yugabyte:2025.2.5.2-b5
-          docker pull nguoianphu/docker-sybase
-          docker pull ghcr.io/singlestore-labs/singlestoredb-dev:latest
-          docker pull icr.io/informix/informix-developer-database:latest
-          docker pull postgis/postgis:17-3.5
-          docker pull ibmcom/db2:11.5.8.0
-          docker pull ibmcom/db2:11.5.0.0a
-          docker pull cockroachdb/cockroach:v25.1.0
-          docker pull cockroachdb/cockroach:v24.3.0
-          docker pull cockroachdb/cockroach:v23.2.14
-          docker pull firebirdsql/firebird:5.0.2
-          docker pull firebirdsql/firebird:4.0.5
-          docker pull firebirdsql/firebird:3.0.9
-          docker pull mariadb:11.8
-          docker pull mariadb:11.4.12
-          docker pull mariadb:10.11.11
-          docker pull mariadb:10.4
-          docker pull mariadb:10.2
-          docker pull mysql:9.7
-          docker pull mysql:8.0.36
-          docker pull mysql:5.7
-          docker pull percona:8.0
+          pull postgres:16.15
+          pull postgres:15-alpine
+          pull postgres:17-alpine
+          pull postgres:latest
+          pull pgvector/pgvector:pg17
+          pull mysql:8.4.11
+          pull mysql:8.0.33
+          pull mysql:8.0.19
+          pull mcr.microsoft.com/mssql/server:2025-CU9-ubuntu-22.04
+          pull gvenzl/oracle-free:23.26.2-full-faststart
+          pull yugabytedb/yugabyte:2025.2.5.2-b5
+          pull nguoianphu/docker-sybase
+          pull ghcr.io/singlestore-labs/singlestoredb-dev:latest
+          pull icr.io/informix/informix-developer-database:latest
+          pull postgis/postgis:17-3.5
+          pull ibmcom/db2:11.5.8.0
+          pull ibmcom/db2:11.5.0.0a
+          pull cockroachdb/cockroach:v25.1.0
+          pull cockroachdb/cockroach:v24.3.0
+          pull cockroachdb/cockroach:v23.2.14
+          pull firebirdsql/firebird:5.0.2
+          pull firebirdsql/firebird:4.0.5
+          pull firebirdsql/firebird:3.0.9
+          pull mariadb:11.8
+          pull mariadb:11.4.12
+          pull mariadb:10.11.11
+          pull mariadb:10.4
+          pull mariadb:10.2
+          pull mysql:9.7
+          pull mysql:8.0.36
+          pull mysql:5.7
+          pull percona:8.0
 
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |
