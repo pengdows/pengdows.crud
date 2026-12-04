@@ -9,6 +9,9 @@
         <IsPackable>true</IsPackable>
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <NoWarn>$(NoWarn);NU5128</NoWarn>
+        <!-- Suppress deps.json generation: multiple TFMs in the solution reference this netstandard2.0
+             analyzer project; without this MSBuild parallel workers race to write the same file. -->
+        <GenerateDependencyFile>false</GenerateDependencyFile>
         <PackageId>pengdows.crud.analyzers</PackageId>
         <Description>Roslyn analyzers for correct pengdows.crud usage.</Description>
     </PropertyGroup>
