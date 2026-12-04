@@ -91,6 +91,13 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore pengdows.crud.sln
 
+      - name: Pre-build tools (prevent parallel MSBuild race)
+        # BuildInterfaceApiCheckTool in Directory.Build.targets guards with !Exists(InterfaceApiCheck.dll),
+        # but multiple parallel MSBuild workers can both evaluate that condition as true before either
+        # child dotnet-build finishes, then race to write runtimeconfig.json. Build the tool once here
+        # so the DLL exists before the solution build starts and the guard is false for all workers.
+        run: dotnet build tools/interface-api-check/InterfaceApiCheck.csproj --no-restore -c Release
+
       - name: Build solution
         run: dotnet build --no-restore --configuration Release
 
