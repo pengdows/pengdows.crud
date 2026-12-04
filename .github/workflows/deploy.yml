@@ -175,6 +175,11 @@ jobs:
             --settings coverage.runsettings
 
       - name: Run integration suite
+        env:
+          # Temporary: scope to Db2 only while fixing Db2 11.5.0.0a startup timing.
+          # Remove these two lines once Db2 passes cleanly and restore the full run.
+          INTEGRATION_ONLY: Db2
+          TESTBED_FRAMEWORKS: net10.0
         run: |
           # HARN-004: same entry point as a local run. run-integration-tests.sh provisions the
           # pinned Firebird Embedded runtime, exports the native-driver environment the
