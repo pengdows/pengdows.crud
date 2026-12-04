@@ -44,15 +44,26 @@ jobs:
           fetch-tags: true
 
       - name: Free disk space
-        # The integration suite pulls 20+ Docker images; GitHub-hosted ubuntu-latest runners
-        # ship with ~14 GB usable. Remove large pre-installed tool caches we never use so the
-        # Docker layer cache and test artifacts fit without exhausting the disk.
+        # The integration suite pulls 40+ Docker images (60-80 GB in total), plus ~20 GB of
+        # build artifacts. Without aggressive cleanup the testbed net10.0 pass runs out of disk
+        # for memory/volume-intensive databases (Oracle, YugabyteDB, SingleStore).
+        # Remove every pre-installed tool cache we never use in this workflow.
         run: |
           sudo rm -rf /usr/local/lib/android
           sudo rm -rf /opt/ghc
           sudo rm -rf /opt/hostedtoolcache/CodeQL
           sudo rm -rf /usr/share/swift
           sudo rm -rf /usr/local/share/boost
+          # Pre-installed language tool caches — not used in this .NET workflow
+          sudo rm -rf /opt/hostedtoolcache/Python
+          sudo rm -rf /opt/hostedtoolcache/node
+          sudo rm -rf /opt/hostedtoolcache/Ruby
+          sudo rm -rf /opt/hostedtoolcache/go
+          sudo rm -rf /opt/hostedtoolcache/PyPy
+          # Pre-installed browser (all test targets are Docker containers)
+          sudo rm -rf /usr/local/share/chromium
+          # Snap packages we do not need
+          sudo rm -rf /var/lib/snapd/snaps 2>/dev/null || true
           df -h /
 
       - name: Detect coverage settings changes in PRs
@@ -164,6 +175,23 @@ jobs:
           pull mysql:8.0.36
           pull mysql:5.7
           pull percona:8.0
+          # Testbed version-matrix images not in the list above: pulled here to avoid on-demand
+          # pulls during the testbed run, which cause IO contention with database initialisation
+          # and push Oracle/YugabyteDB containers past their startup timeouts.
+          pull gvenzl/oracle-xe:21-slim-faststart
+          pull gvenzl/oracle-xe:18.4.0-slim-faststart
+          pull yugabytedb/yugabyte:2.25.2.0-b359
+          pull mcr.microsoft.com/mssql/server:2019-latest
+          pull mcr.microsoft.com/mssql/server:2017-latest
+          pull pingcap/tidb:v7.5.7
+          pull postgres:15.0
+          pull postgres:9.5-alpine
+          pull citusdata/citus:12.1
+          pull timescale/timescaledb:latest-pg16
+          pull quay.io/fujitsu/fujitsu-enterprise-postgres-17-server:latest
+          # Print total Docker image disk usage for diagnosis
+          echo "=== Docker image disk usage after pre-pull ==="
+          docker system df
 
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |

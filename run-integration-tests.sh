@@ -412,6 +412,9 @@ fi
 # testbed passes. Tagged images are kept (they were pre-pulled and their layers are reused).
 echo "Pruning stopped Docker containers, dangling layers, and unused volumes before testbed matrix runs..."
 docker system prune -f --volumes || true
+echo "=== Disk state before testbed matrix (after prune) ==="
+df -h /
+docker system df || true
 
 # testbed is multi-targeted (net8.0;net10.0); run the matrix on each. Override with
 # TESTBED_FRAMEWORKS="net10.0" to run just one. It runs the databases INTEGRATION_ONLY names (the
@@ -433,6 +436,9 @@ for tfm in ${TESTBED_FRAMEWORKS:-net8.0 net10.0}; do
     # the previous TFM pass remain on disk and cause disk-full errors in the next pass.
     echo "Pruning Docker resources (including unused volumes) between testbed runs (${tfm})..."
     docker system prune -f --volumes || true
+    echo "=== Disk state before testbed ${tfm} (after prune) ==="
+    df -h /
+    docker system df || true
   fi
   _testbed_first=false
   dotnet build "${root}/testbed/testbed.csproj" -c Release -f "${tfm}"
