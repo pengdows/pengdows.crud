@@ -113,6 +113,11 @@ jobs:
           docker pull postgres:15-alpine
           docker pull postgres:17-alpine
           docker pull postgres:latest
+          docker pull pgvector/pgvector:pg17
+          docker pull mysql:8.4.11
+          docker pull mysql:8.0.33
+          docker pull mysql:8.0.19
+          docker pull mcr.microsoft.com/mssql/server:2025-CU9-ubuntu-22.04
           docker pull gvenzl/oracle-free:23.26.2-full-faststart
           docker pull yugabytedb/yugabyte:2025.2.5.2-b5
           docker pull nguoianphu/docker-sybase
