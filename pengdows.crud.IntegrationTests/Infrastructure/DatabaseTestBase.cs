@@ -622,6 +622,12 @@ public abstract class DatabaseTestBase : IAsyncLifetime
             return "requires INCLUDE_INTERBASE=true to enable InterBase tests";
         }
 
+        if (IntegrationTestConfiguration.OptInContainers.TryGetValue(provider, out var variable) &&
+            !IntegrationTestConfiguration.IncludedOptInContainers.Contains(provider))
+        {
+            return $"requires {variable}=true to enable {provider} tests";
+        }
+
         if (provider == SupportedDatabase.Access && !IntegrationTestConfiguration.ShouldIncludeAccess)
         {
             return "Access tests run only on Windows";

@@ -52,9 +52,9 @@ cleanup_db2_compat_runtime() {
   fi
 }
 
-# Db2 is in scope for a full run and for INTEGRATION_ONLY lists that name it.
+# Db2 is in scope for a full run with INCLUDE_DB2=true and for INTEGRATION_ONLY lists that name it.
 db2_in_scope() {
-  [[ -z "${INTEGRATION_ONLY:-}" ]] && return 0
+  [[ -z "${INTEGRATION_ONLY:-}" ]] && { [[ "${INCLUDE_DB2:-}" == "true" ]]; return; }
   [[ ",${INTEGRATION_ONLY// /}," == *,Db2,* ]]
 }
 
@@ -92,7 +92,7 @@ preflight() {
     fatal=1
   fi
   if ! db2_in_scope; then
-    echo "  skip    Db2 (not in INTEGRATION_ONLY)"
+    echo "  skip    Db2 (opt-in: INCLUDE_DB2=true, or name it in INTEGRATION_ONLY)"
   elif has_library libxml2.so.2 && has_library libicuuc.so.72 && has_library libicudata.so.72; then
     echo "  ok      Db2: legacy libxml2/ICU dependencies resolve"
   else
@@ -253,7 +253,7 @@ export INFORMIXDIR="${INFORMIXDIR:-${root}/pengdows.crud.IntegrationTests/bin/Re
 #
 # always_on_databases must match IntegrationTestConfiguration.BaseProviders
 # (IntegrationTestConfigurationTests.RunScriptBatches_AreTheAlwaysOnProviders).
-always_on_databases=(Sqlite PostgreSql SqlServer MySql MariaDb Firebird CockroachDb DuckDB Oracle YugabyteDb TiDb FlatFile Db2 Informix SybaseASE Spanner SingleStore)
+always_on_databases=(Sqlite PostgreSql SqlServer MySql MariaDb Firebird CockroachDb DuckDB YugabyteDb TiDb FlatFile Informix SingleStore)
 declare -A integration_weights=(
   [Snowflake]=1146 [Spanner]=1025 [SapHana]=437 [Db2]=356 [Firebird]=278 [YugabyteDb]=228
   [SqlServer]=209 [CockroachDb]=187 [SybaseASE]=151 [Oracle]=150 [SingleStore]=146 [DuckDB]=143
@@ -269,6 +269,12 @@ else
   [[ "${INCLUDE_SAPHANA:-}" == "true" ]] && requested+=(SapHana)
   [[ "${INCLUDE_INTERBASE:-}" == "true" ]] && requested+=(InterBase)
   [[ "${INCLUDE_AURORA:-}" == "true" ]] && requested+=(AuroraPostgreSql AuroraMySql)
+  # Docker images CI cannot depend on (licensing, a deprecated registry, a beta image, slow start-up);
+  # see testbed/OptInContainers.cs. Same variables as IntegrationTestConfiguration.OptInContainers.
+  [[ "${INCLUDE_ORACLE:-}" == "true" ]] && requested+=(Oracle)
+  [[ "${INCLUDE_DB2:-}" == "true" ]] && requested+=(Db2)
+  [[ "${INCLUDE_SYBASE:-}" == "true" ]] && requested+=(SybaseASE)
+  [[ "${INCLUDE_SPANNER:-}" == "true" ]] && requested+=(Spanner)
   [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]] && requested+=(Access)
 fi
 # Combined entries: a test pinned to "A+B" needs both databases in one process, so when both are requested the combination

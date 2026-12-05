@@ -143,6 +143,8 @@ jobs:
           # be in the local daemon cache — it does not auto-pull. Pre-pull always-on databases whose
           # images are not cached on the runner so that fixture initialisation does not fail with
           # DockerImageNotFoundException before any test output is written.
+          # Oracle, Db2, Sybase ASE, Spanner and Fujitsu Enterprise Postgres are opt-in (INCLUDE_*,
+          # see testbed/OptInContainers.cs) and not set here, so their images are not pulled.
           pull postgres:16.15
           pull postgres:15-alpine
           pull postgres:17-alpine
@@ -152,14 +154,10 @@ jobs:
           pull mysql:8.0.33
           pull mysql:8.0.19
           pull mcr.microsoft.com/mssql/server:2025-CU9-ubuntu-22.04
-          pull gvenzl/oracle-free:23.26.2-full-faststart
           pull yugabytedb/yugabyte:2025.2.5.2-b5
-          pull nguoianphu/docker-sybase
           pull ghcr.io/singlestore-labs/singlestoredb-dev:latest
           pull icr.io/informix/informix-developer-database:latest
           pull postgis/postgis:17-3.5
-          pull ibmcom/db2:11.5.8.0
-          pull ibmcom/db2:11.5.0.0a
           pull cockroachdb/cockroach:v25.1.0
           pull cockroachdb/cockroach:v24.3.0
           pull cockroachdb/cockroach:v23.2.14
@@ -177,9 +175,7 @@ jobs:
           pull percona:8.0
           # Testbed version-matrix images not in the list above: pulled here to avoid on-demand
           # pulls during the testbed run, which cause IO contention with database initialisation
-          # and push Oracle/YugabyteDB containers past their startup timeouts.
-          pull gvenzl/oracle-xe:21-slim-faststart
-          pull gvenzl/oracle-xe:18.4.0-slim-faststart
+          # and push YugabyteDB containers past their startup timeouts.
           pull yugabytedb/yugabyte:2.25.2.0-b359
           pull mcr.microsoft.com/mssql/server:2019-latest
           pull mcr.microsoft.com/mssql/server:2017-latest
@@ -188,7 +184,6 @@ jobs:
           pull postgres:9.5-alpine
           pull citusdata/citus:12.1
           pull timescale/timescaledb:latest-pg16
-          pull quay.io/fujitsu/fujitsu-enterprise-postgres-17-server:latest
           # Print total Docker image disk usage for diagnosis
           echo "=== Docker image disk usage after pre-pull ==="
           docker system df

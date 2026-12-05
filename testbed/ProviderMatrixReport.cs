@@ -167,7 +167,10 @@ public static class ProviderMatrixReport
     private static readonly Lazy<HashSet<string>> LiveRoundTripConfiguredProviders = new(() =>
     {
         var services = new ServiceCollection().BuildServiceProvider();
-        var orchestrator = new ParallelTestOrchestrator(services);
+        // Every OptInContainers entry is registered here: unlike the opt-ins above, their containers are
+        // built lazily, so enumerating them touches no external state.
+        var orchestrator = new ParallelTestOrchestrator(services,
+            includeContainers: OptInContainers.Variables.Keys.ToHashSet());
         return orchestrator.GetTestConfigurations()
             .Select(c => c.DatabaseProvider)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

@@ -65,11 +65,13 @@ public sealed class IntegrationMatrixTests : IAsyncLifetime
         await _host.StartAsync();
         // The opt-in databases follow the same switches as the rest of the suite: without them,
         // INTEGRATION_ONLY=InterBase (or SapHana) ran nothing and failed on an empty result (HARN-011).
+        // Oracle, Db2, Sybase ASE, Spanner and the Fujitsu image follow their INCLUDE_* variables.
         _orchestrator = new ParallelTestOrchestrator(
             _host.Services,
             ShouldIncludeSnowflake(),
             includeSapHana: Infrastructure.IntegrationTestConfiguration.ShouldIncludeSapHana,
-            includeInterBase: Infrastructure.IntegrationTestConfiguration.ShouldIncludeInterBase);
+            includeInterBase: Infrastructure.IntegrationTestConfiguration.ShouldIncludeInterBase,
+            includeContainers: OptInContainers.FromEnvironment());
     }
 
     public async Task DisposeAsync()

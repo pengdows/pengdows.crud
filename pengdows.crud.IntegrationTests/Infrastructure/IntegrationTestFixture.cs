@@ -18,26 +18,41 @@ internal static class IntegrationTestConfiguration
         SupportedDatabase.Firebird,
         SupportedDatabase.CockroachDb,
         SupportedDatabase.DuckDB,
-        SupportedDatabase.Oracle,
         SupportedDatabase.YugabyteDb,
         SupportedDatabase.TiDb,
         // In-process; the provider comes from the pengdows.flatfile NuGet package (see
         // testbed.csproj).
         SupportedDatabase.FlatFile,
-        SupportedDatabase.Db2,
         // Informix's native client needs LD_LIBRARY_PATH, INFORMIXDIR and INFORMIXSQLHOSTS exported
         // before the test host starts; see
         // NativeClientEnvironment and run-integration-tests.sh.
         SupportedDatabase.Informix,
-        SupportedDatabase.SybaseASE,
-        SupportedDatabase.Spanner,
         SupportedDatabase.SingleStore
     };
+
+    // Containers that have a Docker image but that CI cannot depend on, each run only under its own
+    // INCLUDE_* variable (the testbed reads the same ones; see testbed/OptInContainers.cs for why).
+    // run-integration-tests.sh queues each under the same variable
+    // (IntegrationTestConfigurationTests.RunScript_QueuesEachOptInContainer_UnderItsIncludeVariable).
+    internal static readonly IReadOnlyDictionary<SupportedDatabase, string> OptInContainers =
+        new Dictionary<SupportedDatabase, string>
+        {
+            [SupportedDatabase.Oracle] = global::testbed.OptInContainers.Variables[global::testbed.OptInContainers.Oracle],
+            [SupportedDatabase.Db2] = global::testbed.OptInContainers.Variables[global::testbed.OptInContainers.Db2],
+            [SupportedDatabase.SybaseASE] = global::testbed.OptInContainers.Variables[global::testbed.OptInContainers.Sybase],
+            [SupportedDatabase.Spanner] = global::testbed.OptInContainers.Variables[global::testbed.OptInContainers.Spanner]
+        };
+
+    public static IReadOnlySet<SupportedDatabase> IncludedOptInContainers =>
+        OptInContainers
+            .Where(c => string.Equals(Environment.GetEnvironmentVariable(c.Value), "true", StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Key)
+            .ToHashSet();
 
     public static IReadOnlyList<SupportedDatabase> EnabledProviders =>
         FilterIntegrationOnly(
             GetEnabledProviders(ShouldIncludeSnowflake, ShouldIncludeSapHana, ShouldIncludeInterBase,
-                ShouldIncludeAccess, ShouldIncludeAurora),
+                ShouldIncludeAccess, ShouldIncludeAurora, IncludedOptInContainers),
             Environment.GetEnvironmentVariable("INTEGRATION_ONLY"));
 
     /// <summary>
@@ -73,9 +88,13 @@ internal static class IntegrationTestConfiguration
 
     internal static IReadOnlyList<SupportedDatabase> GetEnabledProviders(bool includeSnowflake,
         bool includeSapHana = false, bool includeInterBase = false, bool includeAccess = false,
-        bool includeAurora = false)
+        bool includeAurora = false, IEnumerable<SupportedDatabase>? optInContainers = null)
     {
         var providers = BaseProviders.ToList();
+
+        // In OptInContainers order, so a run with every opt-in lists them the same way each time.
+        var requested = optInContainers?.ToHashSet() ?? new HashSet<SupportedDatabase>();
+        providers.AddRange(OptInContainers.Keys.Where(requested.Contains));
 
         if (includeAccess)
         {
@@ -116,6 +135,13 @@ internal static class IntegrationTestConfiguration
         var matched = SelectIntegrationOnly(providers, only);
         if (matched.Count == 0 && !string.IsNullOrWhiteSpace(only))
         {
+            var optIn = ParseOnly(only).FirstOrDefault(OptInContainers.ContainsKey);
+            if (OptInContainers.TryGetValue(optIn, out var variable))
+            {
+                throw new InvalidOperationException(
+                    $"INTEGRATION_ONLY names {optIn} ('{only}'), which is opt-in: set {variable}=true.");
+            }
+
             // An Aurora database is a real SupportedDatabase value; it is absent from the run because it is opt-in.
             if (ParseOnly(only).Any(IsAurora))
             {
