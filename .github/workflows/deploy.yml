@@ -444,6 +444,7 @@ jobs:
     name: Publish NuGet Package
     runs-on: ubuntu-latest
     needs: build-and-test
+    environment: nuget  # Required by the NuGet Trusted Publishing policy (environment mismatch → 401)
     permissions:
       contents: write  # Needed for git push and release creation
       actions: write   # Needed for gh variable set (coverage ratchet)
