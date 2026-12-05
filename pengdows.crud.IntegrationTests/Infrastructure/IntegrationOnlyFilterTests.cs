@@ -21,6 +21,23 @@ public sealed class IntegrationOnlyFilterTests
         Assert.DoesNotContain("did not match any SupportedDatabase", ex.Message);
     }
 
+    // Oracle, Db2, Sybase ASE and Spanner are opt-in containers: naming one without its INCLUDE_* variable
+    // must name the variable that enables it.
+    [Theory]
+    [InlineData("Oracle", "INCLUDE_ORACLE")]
+    [InlineData("Db2", "INCLUDE_DB2")]
+    [InlineData("SybaseASE", "INCLUDE_SYBASE")]
+    [InlineData("Spanner", "INCLUDE_SPANNER")]
+    public void AnOptInContainerThatIsNotEnabledNamesItsVariable(string only, string variable)
+    {
+        var enabled = new List<SupportedDatabase> { SupportedDatabase.Sqlite };
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            IntegrationTestConfiguration.FilterIntegrationOnly(enabled, only));
+
+        Assert.Contains(variable + "=true", ex.Message);
+    }
+
     [Fact]
     public void AnEnabledDatabaseIsSelected()
     {

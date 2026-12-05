@@ -174,10 +174,20 @@ dotnet test --filter "FullyQualifiedName~ErrorHandling"
 #### Database Provider Selection
 
 Tests derived from `DatabaseTestBase` run against SQLite, PostgreSQL, SQL Server, MySQL, MariaDB, Firebird,
-CockroachDB, DuckDB, Oracle, YugabyteDB, TiDB, FlatFile, IBM Db2, SingleStore, Sybase ASE, Google Spanner and
-Informix by default, and against Microsoft Access whenever the OS is Windows. SAP HANA, InterBase, Snowflake and
-the two Aurora engines are opt-in (below). The PostgreSQL and MySQL containers run a version matrix that includes
-the compatible forks Citus, TimescaleDB, Fujitsu Enterprise Postgres and Percona Server.
+CockroachDB, DuckDB, YugabyteDB, TiDB, FlatFile, SingleStore and Informix by default, and against Microsoft Access
+whenever the OS is Windows. SAP HANA, InterBase, Snowflake and the two Aurora engines are opt-in (below), and so are
+Oracle, IBM Db2, Sybase ASE and Google Spanner, whose Docker images CI cannot depend on (see
+`testbed/OptInContainers.cs`). The PostgreSQL and MySQL containers run a version matrix that includes the compatible
+forks Citus, TimescaleDB and Percona Server; Fujitsu Enterprise Postgres is an opt-in image of that matrix.
+
+```bash
+# Opt-in containers (the integration fixture and the testbed read the same variables)
+export INCLUDE_ORACLE=true   # Oracle Free/XE: start-up regularly times out on shared CI runners
+export INCLUDE_DB2=true      # ibmcom/db2: deprecated Docker Hub image, needs --privileged
+export INCLUDE_SYBASE=true   # nguoianphu/docker-sybase: third-party repackage of SAP ASE Developer Edition
+export INCLUDE_SPANNER=true  # Spanner Omni: beta image
+export INCLUDE_FUJITSU=true  # Fujitsu Enterprise Postgres (testbed PostgreSQL matrix only): commercial EULA
+```
 
 ```bash
 # Include Snowflake tests (requires Snowflake credentials)

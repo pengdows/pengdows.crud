@@ -63,6 +63,47 @@ public class IntegrationTestConfigurationTests
         Assert.Equal(includeAurora, providers.Contains(SupportedDatabase.AuroraMySql));
     }
 
+    // Oracle, Db2, Sybase ASE and Spanner have Docker images that CI cannot depend on (licensing,
+    // a deprecated registry, a beta image, or start-up that times out on a shared runner), so each
+    // runs only when its own INCLUDE_* variable asks for it.
+    [Theory]
+    [InlineData(SupportedDatabase.Oracle)]
+    [InlineData(SupportedDatabase.Db2)]
+    [InlineData(SupportedDatabase.SybaseASE)]
+    [InlineData(SupportedDatabase.Spanner)]
+    public void GetEnabledProviders_IncludesOptInContainer_OnlyWhenRequested(SupportedDatabase database)
+    {
+        var without = IntegrationTestConfiguration.GetEnabledProviders(includeSnowflake: false);
+        var with = IntegrationTestConfiguration.GetEnabledProviders(
+            includeSnowflake: false, optInContainers: new[] { database });
+
+        Assert.DoesNotContain(database, IntegrationTestConfiguration.BaseProviders);
+        Assert.DoesNotContain(database, without);
+        Assert.Contains(database, with);
+    }
+
+    [Theory]
+    [InlineData(SupportedDatabase.Oracle, "INCLUDE_ORACLE")]
+    [InlineData(SupportedDatabase.Db2, "INCLUDE_DB2")]
+    [InlineData(SupportedDatabase.SybaseASE, "INCLUDE_SYBASE")]
+    [InlineData(SupportedDatabase.Spanner, "INCLUDE_SPANNER")]
+    public void OptInContainers_FollowTheirIncludeVariable(SupportedDatabase database, string variable)
+    {
+        var original = Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+            Assert.DoesNotContain(database, IntegrationTestConfiguration.IncludedOptInContainers);
+
+            Environment.SetEnvironmentVariable(variable, "true");
+            Assert.Contains(database, IntegrationTestConfiguration.IncludedOptInContainers);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, original);
+        }
+    }
+
     // A test that starts its own engine (an embedded database, a Docker container) asks this before it
     // does, so INTEGRATION_ONLY keeps every other database from being touched.
     [Fact]
@@ -104,15 +145,6 @@ public class IntegrationTestConfigurationTests
         {
             Environment.SetEnvironmentVariable("INCLUDE_ACCESS", original);
         }
-    }
-
-    [Fact]
-    public void GetEnabledProviders_AlwaysIncludesOracle()
-    {
-        // Oracle is always-on (gvenzl/oracle-free full-faststart starts reliably in Docker)
-        var providers = IntegrationTestConfiguration.GetEnabledProviders(includeSnowflake: false);
-
-        Assert.Contains(SupportedDatabase.Oracle, providers);
     }
 
     [Fact]
@@ -170,7 +202,8 @@ public class IntegrationTestConfigurationTests
     [Fact]
     public void EnabledProviders_WithEveryOptIn_ListEachDatabaseOnce()
     {
-        var providers = IntegrationTestConfiguration.GetEnabledProviders(true, true, true, true, true);
+        var providers = IntegrationTestConfiguration.GetEnabledProviders(true, true, true, true, true,
+            IntegrationTestConfiguration.OptInContainers.Keys);
 
         Assert.Equal(providers.Count, providers.Distinct().Count());
         Assert.Contains(SupportedDatabase.Spanner, providers);
@@ -192,9 +225,23 @@ public class IntegrationTestConfigurationTests
         Assert.Equal(IntegrationTestConfiguration.BaseProviders.Select(p => p.ToString()), listed);
 
         // Every database it can schedule has a weight (expected seconds), longest first.
-        foreach (var database in listed.Concat(new[] { "Snowflake", "SapHana", "InterBase", "Access", "AuroraPostgreSql", "AuroraMySql" }))
+        var optIns = IntegrationTestConfiguration.OptInContainers.Keys.Select(p => p.ToString());
+        foreach (var database in listed.Concat(new[] { "Snowflake", "SapHana", "InterBase", "Access", "AuroraPostgreSql", "AuroraMySql" }).Concat(optIns))
         {
             Assert.Matches(@"\[" + database + @"\]=\d+", script);
+        }
+    }
+
+    // Each opt-in container is queued by the run script only under the same INCLUDE_* variable the
+    // fixture reads, so a full run and the fixture agree on what runs.
+    [Fact]
+    public void RunScript_QueuesEachOptInContainer_UnderItsIncludeVariable()
+    {
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), "run-integration-tests.sh"));
+
+        foreach (var (database, variable) in IntegrationTestConfiguration.OptInContainers)
+        {
+            Assert.Contains($"[[ \"${{{variable}:-}}\" == \"true\" ]] && requested+=({database})", script);
         }
     }
 

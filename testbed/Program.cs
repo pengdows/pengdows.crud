@@ -55,14 +55,17 @@ Console.WriteLine();
 // 16-32GB RAM; InterBase is opt-in via INCLUDE_INTERBASE=true — a personal, non-shareable,
 // node-locked Developer Edition license plus a native libgds.so required on this host, see
 // InterBaseTestContainer.cs; Access runs whenever the OS is Windows — no Docker image at all,
-// Windows-only and COM-interop-dependent (ADOX), see AccessTestContainer.cs; every other
-// database, Informix included, runs unconditionally)
+// Windows-only and COM-interop-dependent (ADOX), see AccessTestContainer.cs; Oracle, Db2,
+// Sybase ASE, Spanner and the Fujitsu PostgreSQL image are opt-in via INCLUDE_ORACLE,
+// INCLUDE_DB2, INCLUDE_SYBASE, INCLUDE_SPANNER and INCLUDE_FUJITSU, see OptInContainers.cs;
+// every other database, Informix included, runs unconditionally)
 var includeSnowflake = Environment.GetEnvironmentVariable("INCLUDE_SNOWFLAKE")?.ToLower() == "true";
 var includeSapHana = Environment.GetEnvironmentVariable("INCLUDE_SAPHANA")?.ToLower() == "true";
 var includeInterBase = Environment.GetEnvironmentVariable("INCLUDE_INTERBASE")?.ToLower() == "true";
 var includeAccess = OperatingSystem.IsWindows();
 var includeAurora = Environment.GetEnvironmentVariable("INCLUDE_AURORA")?.ToLower() == "true";
-var orchestrator = new ParallelTestOrchestrator(host.Services, includeSnowflake, includeSapHana, includeInterBase, includeAccess, includeAurora);
+var orchestrator = new ParallelTestOrchestrator(host.Services, includeSnowflake, includeSapHana, includeInterBase, includeAccess, includeAurora,
+    OptInContainers.FromEnvironment());
 
 // Optional filtering: --only A,B or --exclude X,Y or env TESTBED_ONLY/TESTBED_EXCLUDE
 static ISet<string> ParseList(string? csv)

@@ -66,8 +66,10 @@ public sealed class ParallelTestOrchestratorDispatchOrderTests
         // Db2's own container startup has been directly observed in this project's live testbed
         // runs to take 45-70s — by far the slowest of any always-on database — so it must sort
         // first, occupying a dispatch slot from t=0 rather than waiting behind the fixed list's
-        // 9 other entries under the unordered SemaphoreSlim(2) FIFO dispatch.
-        var orchestrator = new ParallelTestOrchestrator(NullServiceProvider.Instance);
+        // 9 other entries under the unordered SemaphoreSlim(2) FIFO dispatch. Db2 is opt-in
+        // (INCLUDE_DB2), so every opt-in container is included here.
+        var orchestrator = new ParallelTestOrchestrator(NullServiceProvider.Instance,
+            includeContainers: OptInContainers.Variables.Keys.ToHashSet());
         var configs = orchestrator.GetTestConfigurations();
 
         var ordered = ParallelTestOrchestrator.OrderByStartupWeightDescending(configs);
@@ -93,7 +95,8 @@ public sealed class ParallelTestOrchestratorDispatchOrderTests
     [Fact]
     public void GetTestConfigurations_HasTwoVersionsForDockerEngines()
     {
-        var orchestrator = new ParallelTestOrchestrator(NullServiceProvider.Instance);
+        var orchestrator = new ParallelTestOrchestrator(NullServiceProvider.Instance,
+            includeContainers: OptInContainers.Variables.Keys.ToHashSet());
 
         var configs = orchestrator.GetTestConfigurations();
 
@@ -101,7 +104,7 @@ public sealed class ParallelTestOrchestratorDispatchOrderTests
         // TimescaleDB/Fujitsu Enterprise Postgres wire-compatible forks — see
         // ParallelTestOrchestrator.cs's TestbedImageMatrix.PostgreSQL entry) since this assertion
         // was first written for 3 — stale, not a real regression.
-        // 7: PostgreSQL 16.15, 16.4, 15.0, 9.5, Citus, TimescaleDB, Fujitsu.
+        // 7 with every opt-in included: PostgreSQL 16.15, 16.4, 15.0, 9.5, Citus, TimescaleDB, Fujitsu.
         Assert.Equal(7, configs.Count(c => c.DatabaseProvider == "PostgreSQL"));
         Assert.Equal(2, configs.Count(c => c.DatabaseProvider == "Db2"));
         Assert.All(configs.Where(c => c.DatabaseProvider == "PostgreSQL"), c =>
@@ -140,8 +143,8 @@ public sealed class ParallelTestOrchestratorDispatchOrderTests
             "PostgreSQL"
         });
 
-        // See GetTestConfigurations_HasTwoVersionsForDockerEngines's comment — 7, not 3, is current.
-        Assert.Equal(7, configs.Count);
+        // 6: the Fujitsu Enterprise Postgres image is opt-in (INCLUDE_FUJITSU) and not included here.
+        Assert.Equal(6, configs.Count);
         Assert.All(configs, c => Assert.Equal("PostgreSQL", c.DatabaseProvider));
     }
 

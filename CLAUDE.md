@@ -200,7 +200,8 @@ dotnet test pengdows.crud.fakeDb.Conformance.Tests -c Release
 dotnet run -c Release -f net10.0 --project testbed
 
 # Full integration matrix: pengdows.crud.IntegrationTests, one database per process, both frameworks
-# (requires Docker). Opt-ins: INCLUDE_SNOWFLAKE=true (credentials), INCLUDE_SAPHANA=true, INCLUDE_INTERBASE=true,
+# (requires Docker). Opt-ins: INCLUDE_ORACLE, INCLUDE_DB2, INCLUDE_SYBASE, INCLUDE_SPANNER, INCLUDE_FUJITSU (=true),
+# INCLUDE_SNOWFLAKE=true (credentials), INCLUDE_SAPHANA=true, INCLUDE_INTERBASE=true,
 # INCLUDE_AURORA=true (AWS; see "Aurora variants"). INTEGRATION_ONLY=Sqlite,PostgreSql limits the run,
 # INTEGRATION_FRAMEWORKS=net10.0 limits the frameworks, PREFLIGHT_ONLY=1 prints the preflight and exits.
 bash run-integration-tests.sh
@@ -758,6 +759,13 @@ Only databases that **cannot run in a standard Docker container / CI runner** ma
 - `INCLUDE_SAPHANA=true` — Docker image needs 16-32GB RAM
 - `INCLUDE_INTERBASE=true` — personal, node-locked Developer Edition license
 - Access — no Docker image; runs automatically whenever the OS is Windows (no env var)
+
+Containers that have a Docker image but that CI cannot depend on are also opt-in, each under its own variable, read by both the integration fixture and the testbed (`testbed/OptInContainers.cs` records why; `IntegrationTestConfiguration.OptInContainers` and `run-integration-tests.sh` list the same set):
+- `INCLUDE_ORACLE=true` — Oracle Free/XE start-up regularly times out on shared CI runners (it failed the 2.0.6 release build)
+- `INCLUDE_DB2=true` — `ibmcom/db2` is deprecated on Docker Hub; needs `--privileged` and legacy libxml2/ICU 72 libraries
+- `INCLUDE_SYBASE=true` — `nguoianphu/docker-sybase` is a third-party repackage of SAP ASE Developer Edition
+- `INCLUDE_SPANNER=true` — Spanner Omni is a beta image
+- `INCLUDE_FUJITSU=true` — Fujitsu Enterprise Postgres (an image of the testbed's PostgreSQL matrix) is under a commercial EULA
 
 All other databases must run automatically with no env var gating.
 

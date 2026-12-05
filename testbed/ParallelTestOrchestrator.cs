@@ -35,9 +35,16 @@ public class ParallelTestOrchestrator
     private readonly bool _includeInterBase;
     private readonly bool _includeAccess;
     private readonly bool _includeAurora;
+    private readonly IReadOnlySet<string> _includeContainers;
 
-    public ParallelTestOrchestrator(IServiceProvider services, bool includeSnowflake = false, bool includeSapHana = false, bool includeInterBase = false, bool includeAccess = false, bool includeAurora = false)
+    /// <param name="includeContainers">
+    /// The <see cref="OptInContainers"/> names to run (Oracle, Db2, Sybase ASE, Spanner, the Fujitsu
+    /// PostgreSQL image); null or empty runs none of them. Program passes <see cref="OptInContainers.FromEnvironment"/>.
+    /// </param>
+    public ParallelTestOrchestrator(IServiceProvider services, bool includeSnowflake = false, bool includeSapHana = false, bool includeInterBase = false, bool includeAccess = false, bool includeAurora = false,
+        IReadOnlySet<string>? includeContainers = null)
     {
+        _includeContainers = includeContainers ?? new HashSet<string>();
         _services = services;
         _includeSnowflake = includeSnowflake;
         _includeSapHana = includeSapHana;
@@ -304,8 +311,9 @@ public class ParallelTestOrchestrator
     // Snowflake is opt-in for credentials (cloud-only, no Docker image). SAP HANA is opt-in for a
     // different reason: saplabs/hanaexpress is a real Docker image, but a working container needs
     // 16-32GB RAM per SAP's own guidance — far beyond a standard CI runner and every other
-    // database here. All other databases must appear unconditionally. See CLAUDE.md
-    // "Adding a New Database".
+    // database here. Oracle, Db2, Sybase ASE, Spanner and the Fujitsu PostgreSQL image are opt-in
+    // through includeContainers (see OptInContainers). All other databases must appear
+    // unconditionally. See CLAUDE.md "Adding a New Database".
     public List<TestConfiguration> GetTestConfigurations(
         ISet<string>? only = null,
         ISet<string>? exclude = null,
@@ -332,6 +340,11 @@ public class ParallelTestOrchestrator
         {
             foreach (var version in TestbedImageMatrix.Get(provider))
             {
+                if (version.OptIn is { } optIn && !_includeContainers.Contains(optIn))
+                {
+                    continue;
+                }
+
                 if (versions is { Count: > 0 } && !versions.Contains(version.Label) && !versions.Contains(version.Image))
                 {
                     continue;
@@ -357,7 +370,11 @@ public class ParallelTestOrchestrator
                 ? new PostgreSqlTestContainer(image, port: 27500, useAdminPasswordEnvVar: true)
                 : new PostgreSqlTestContainer(image),
             (db, sp) => new PostgreSQLTestProvider(db, sp));
-        AddLocal("Spanner", () => new SpannerOmniTestContainer(), (db, sp) => new SpannerTestProvider(db, sp), 30);
+        if (_includeContainers.Contains(OptInContainers.Spanner))
+        {
+            AddLocal("Spanner", () => new SpannerOmniTestContainer(), (db, sp) => new SpannerTestProvider(db, sp), 30);
+        }
+
         AddDocker("MySQL", 8, image => new MySqlTestContainer(image), (db, sp) => new TestProvider(db, sp));
         AddDocker("MariaDB", 8, image => new MariaDbContainer(image), (db, sp) => new MariaDbTestProvider(db, sp));
         AddDocker("SQL Server", 25, image => new SqlServerTestContainer(image), (db, sp) => new SqlServerTestProvider(db, sp));
@@ -365,9 +382,17 @@ public class ParallelTestOrchestrator
         AddDocker("Firebird", 8, image => new FirebirdSqlTestContainer(image), (db, sp) => new FirebirdTestProvider(db, sp));
         AddDocker("TiDB", 20, image => new TiDBTestContainer(image), (db, sp) => new TiDBTestProvider(db, sp));
         AddDocker("YugabyteDB", 20, image => new YugabyteTestContainer(image), (db, sp) => new YugabyteTestProvider(db, sp));
-        AddDocker("Oracle", 45, image => new OracleTestContainer(image), (db, sp) => new OracleTestProvider(db, sp));
-        AddDockerWithContainer("Db2", 60, image => new Db2TestContainer(image),
-            (container, db, sp) => new Db2TestProvider(db, sp, (Db2TestContainer)container));
+        // Oracle and Db2 are opt-in (INCLUDE_ORACLE / INCLUDE_DB2): see OptInContainers.
+        if (_includeContainers.Contains(OptInContainers.Oracle))
+        {
+            AddDocker("Oracle", 45, image => new OracleTestContainer(image), (db, sp) => new OracleTestProvider(db, sp));
+        }
+
+        if (_includeContainers.Contains(OptInContainers.Db2))
+        {
+            AddDockerWithContainer("Db2", 60, image => new Db2TestContainer(image),
+                (container, db, sp) => new Db2TestProvider(db, sp, (Db2TestContainer)container));
+        }
 
         // SingleStoreTestContainer has no per-image constructor (single pinned dev image, like
         // Sybase/Informix/Spanner below) — goes through AddLocal. No dedicated TestProvider
@@ -383,7 +408,11 @@ public class ParallelTestOrchestrator
         // pins one verified image internally (nguoianphu/docker-sybase) and handles ASE 16's
         // SIGSEGV-on-boot workaround (SAP KBA 3018138: trace flag -T11889 + restart) as part of
         // its own startup sequence, so it goes through AddLocal like SQLite/DuckDB/Snowflake.
-        AddLocal("Sybase ASE", () => new SybaseTestContainer(), (db, sp) => new SybaseTestProvider(db, sp), 45);
+        // Opt-in (INCLUDE_SYBASE): a third-party repackage of SAP's binaries; see OptInContainers.
+        if (_includeContainers.Contains(OptInContainers.Sybase))
+        {
+            AddLocal("Sybase ASE", () => new SybaseTestContainer(), (db, sp) => new SybaseTestProvider(db, sp), 45);
+        }
 
         // Confirmed live end-to-end (icr.io/informix/informix-developer-database pulls
         // anonymously, no registry credentials required — verified with a fresh
@@ -619,7 +648,8 @@ public class TestConfiguration
     public string? Image { get; set; }
 }
 
-public sealed record ImageVersion(string Label, string Image);
+/// <param name="OptIn">The <see cref="OptInContainers"/> name that must be included for this image to run; null runs it always.</param>
+public sealed record ImageVersion(string Label, string Image, string? OptIn = null);
 
 public static class TestbedImageMatrix
 {
@@ -637,7 +667,8 @@ public static class TestbedImageMatrix
             new("16.15", "postgres:16.15"), new("16.4", "postgres:16.4"), new("15.0", "postgres:15.0"), new("9.5", "postgres:9.5-alpine"),
             new("Citus 12.1", "citusdata/citus:12.1"),
             new("TimescaleDB pg16", "timescale/timescaledb:latest-pg16"),
-            new("Fujitsu Enterprise Postgres 17", "quay.io/fujitsu/fujitsu-enterprise-postgres-17-server:latest")
+            // Opt-in (INCLUDE_FUJITSU): a commercial product under Fujitsu's EULA; see OptInContainers.
+            new("Fujitsu Enterprise Postgres 17", "quay.io/fujitsu/fujitsu-enterprise-postgres-17-server:latest", OptInContainers.Fujitsu)
         ],
         // Percona Server for MySQL is a drop-in MySQL-compatible fork, not a distinct
         // SupportedDatabase value - it reports itself as "MySQL" (no "percona" token anywhere in
