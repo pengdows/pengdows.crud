@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using pengdows.crud.configuration;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 using pengdows.crud.fakeDb;
 using Xunit;
@@ -208,6 +209,69 @@ public class BeginTransactionAsyncTests
     }
 
     /// <summary>
+    /// Oracle before 23ai rejects "SET TRANSACTION READ ONLY;" (trailing ';'), and the failure is
+    /// only logged, so a read-intent transaction on 12.2-21c stayed writable.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BeginTransaction_ReadOnly_Oracle_SendsSetTransactionWithoutTerminator(bool async)
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.Oracle);
+        using var context = new DatabaseContext("Data Source=test;EmulatedProduct=Oracle", factory);
+
+        await using (var tx = async
+                         ? await context.BeginTransactionAsync(executionType: ExecutionType.Read)
+                         : context.BeginTransaction(executionType: ExecutionType.Read))
+        {
+            tx.Commit();
+        }
+
+        var readOnly = factory.CreatedConnections
+            .SelectMany(c => c.ExecutedNonQueryTexts)
+            .Where(c => c.Contains("SET TRANSACTION READ ONLY", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Assert.Single(readOnly);
+        Assert.Equal("SET TRANSACTION READ ONLY", readOnly[0].Trim());
+    }
+
+    public static TheoryData<SupportedDatabase, string, string, bool> ReadOnlyEntryStatements => new()
+    {
+        { SupportedDatabase.Oracle, "Data Source=test;EmulatedProduct=Oracle", "SET TRANSACTION READ ONLY", false },
+        { SupportedDatabase.Oracle, "Data Source=test;EmulatedProduct=Oracle", "SET TRANSACTION READ ONLY", true },
+        { SupportedDatabase.MySql, "Server=test;EmulatedProduct=MySql", "SET SESSION transaction_read_only = 1;", false },
+        { SupportedDatabase.MySql, "Server=test;EmulatedProduct=MySql", "SET SESSION transaction_read_only = 1;", true },
+        { SupportedDatabase.MariaDb, "Server=test;EmulatedProduct=MariaDb", "SET SESSION tx_read_only = 1;", false },
+        { SupportedDatabase.MariaDb, "Server=test;EmulatedProduct=MariaDb", "SET SESSION tx_read_only = 1;", true },
+    };
+
+    /// <summary>
+    /// A read-intent transaction is a promise that the database refuses writes. If the statement
+    /// that makes it read-only fails, the transaction must not be handed out as if it were.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ReadOnlyEntryStatements))]
+    public async Task BeginTransaction_ReadOnly_EntryStatementFails_ThrowsAndReleasesTheConnection(
+        SupportedDatabase product, string connectionString, string readOnlySql, bool async)
+    {
+        var factory = new fakeDbFactory(product);
+        var failure = new InvalidOperationException("ORA-00933: SQL command not properly ended");
+        factory.SetCommandFailure(readOnlySql, failure);
+        using var context = new DatabaseContext(connectionString, factory);
+
+        var ex = await Assert.ThrowsAsync<TransactionException>(async () =>
+        {
+            await using var tx = async
+                ? await context.BeginTransactionAsync(executionType: ExecutionType.Read)
+                : context.BeginTransaction(executionType: ExecutionType.Read);
+        });
+
+        Assert.Same(failure, ex.InnerException);
+        Assert.Contains("read-only", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, context.NumberOfOpenConnections);
+    }
+
+    /// <summary>
     /// BeginTransactionAsync on a TransactionContext must return a faulted Task,
     /// NOT throw synchronously. A synchronous throw from a Task-returning method
     /// bypasses async state-machine try/catch blocks in callers.
@@ -246,14 +310,10 @@ public class BeginTransactionAsyncTests
     }
 
     /// <summary>
-    /// BeginTransaction with an unsupported IsolationLevel on the write path must throw,
-    /// not silently pass the unsupported level to the driver.
+    /// BeginTransaction with an IsolationLevel that has nothing at or above it on the write path
+    /// must throw, not silently pass the unsupported level to the driver or run weaker.
     /// </summary>
     [Theory]
-    [InlineData(SupportedDatabase.CockroachDb, "EmulatedProduct=CockroachDB", IsolationLevel.ReadUncommitted)]
-    [InlineData(SupportedDatabase.CockroachDb, "EmulatedProduct=CockroachDB", IsolationLevel.ReadCommitted)]
-    [InlineData(SupportedDatabase.CockroachDb, "EmulatedProduct=CockroachDB", IsolationLevel.RepeatableRead)]
-    [InlineData(SupportedDatabase.Snowflake, "EmulatedProduct=Snowflake", IsolationLevel.ReadUncommitted)]
     [InlineData(SupportedDatabase.Snowflake, "EmulatedProduct=Snowflake", IsolationLevel.Serializable)]
     [InlineData(SupportedDatabase.TiDb, "EmulatedProduct=TiDB", IsolationLevel.Serializable)]
     public void BeginTransaction_UnsupportedIsolationLevel_Throws(
@@ -271,6 +331,34 @@ public class BeginTransactionAsyncTests
 
         using var context = new DatabaseContext(config, factory);
         Assert.Throws<InvalidOperationException>(() => context.BeginTransaction(unsupportedLevel));
+    }
+
+    /// <summary>
+    /// An unsupported level with a stronger supported one resolves up to it — the driver still
+    /// never sees an unsupported level, and the transaction never runs weaker than requested.
+    /// </summary>
+    [Theory]
+    [InlineData(SupportedDatabase.CockroachDb, "EmulatedProduct=CockroachDB", IsolationLevel.ReadUncommitted, IsolationLevel.Serializable)]
+    [InlineData(SupportedDatabase.CockroachDb, "EmulatedProduct=CockroachDB", IsolationLevel.ReadCommitted, IsolationLevel.Serializable)]
+    [InlineData(SupportedDatabase.CockroachDb, "EmulatedProduct=CockroachDB", IsolationLevel.RepeatableRead, IsolationLevel.Serializable)]
+    [InlineData(SupportedDatabase.Snowflake, "EmulatedProduct=Snowflake", IsolationLevel.ReadUncommitted, IsolationLevel.ReadCommitted)]
+    public void BeginTransaction_UnsupportedIsolationLevel_ResolvesUp(
+        SupportedDatabase product,
+        string connectionStringFragment,
+        IsolationLevel requested,
+        IsolationLevel expected)
+    {
+        var factory = new fakeDbFactory(product);
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = $"Data Source=test;{connectionStringFragment}",
+            DbMode = DbMode.Standard,
+            ReadWriteMode = ReadWriteMode.ReadWrite
+        };
+
+        using var context = new DatabaseContext(config, factory);
+        using var tx = context.BeginTransaction(requested);
+        Assert.Equal(expected, tx.IsolationLevel);
     }
 
     /// <summary>

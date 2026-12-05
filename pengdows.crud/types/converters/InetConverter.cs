@@ -10,11 +10,13 @@
 //   * Others: Store as VARCHAR
 // - ConvertToProvider(): Returns string for PostgreSQL, raw value otherwise.
 // - TryConvertFromProvider(): Handles Inet, string, IPAddress, and NpgsqlInet.
-// - Parse(): Internal helper parsing "ip/prefix" format.
+// - Text is parsed by Inet.Parse (one parser, DRY-012).
 // - Thread-safe and immutable value objects.
 // =============================================================================
 
 using System.Net;
+using pengdows.crud.@internal;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.valueobjects;
@@ -74,18 +76,35 @@ namespace pengdows.crud.types.converters;
 /// // Retrieve and use
 /// var retrieved = await helper.RetrieveOneAsync(server.Id);
 /// Console.WriteLine($"IP: {retrieved.IpAddress}");  // "192.168.1.100/24"
-/// Console.WriteLine($"Prefix: {retrieved.IpAddress.Prefix}");  // 24
+/// Console.WriteLine($"Prefix: {retrieved.IpAddress.PrefixLength}");  // 24
 /// </code>
 /// </example>
 internal sealed class InetConverter : AdvancedTypeConverter<Inet>
 {
     protected override object? ConvertToProvider(Inet value, SupportedDatabase provider)
     {
-        return provider switch
+        // default(Inet) has no address: it is SQL NULL, not a value to format.
+        if (value.Address is null)
         {
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb => value.ToString(),
-            _ => value
-        };
+            return null;
+        }
+
+        // Npgsql binds NpgsqlDbType.Inet from NpgsqlInet/IPAddress and rejects a string.
+        return DatabaseTraits.For(provider).BindsNpgsqlValueTypes ? CreateNpgsqlInet(value) : value;
+    }
+
+    // NpgsqlTypes.NpgsqlInet(IPAddress, byte), found by name and compiled once.
+    private static readonly Lazy<Func<IPAddress, byte, object>?> NpgsqlInetCtor = new(() =>
+        Type.GetType("NpgsqlTypes.NpgsqlInet, Npgsql") is { } type
+            ? ProviderMembers.Constructor<IPAddress, byte>(type)
+            : null);
+
+    private static object CreateNpgsqlInet(Inet value)
+    {
+        var ctor = NpgsqlInetCtor.Value;
+        return ctor?.Invoke(value.Address, value.PrefixLength ??
+                                         (byte)(value.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128))
+               ?? value.ToString();
     }
 
     public override bool TryConvertFromProvider(object value, SupportedDatabase provider, out Inet result)
@@ -100,11 +119,12 @@ internal sealed class InetConverter : AdvancedTypeConverter<Inet>
         {
             try
             {
-                result = Parse(text);
+                result = Inet.Parse(text);
                 return true;
             }
-            catch
+            catch (Exception ex) when (ex is FormatException or ArgumentException or OverflowException)
             {
+                // Bad address text, or a prefix outside 0-32/0-128 (ArgumentOutOfRangeException): not an inet value.
                 result = default!;
                 return false;
             }
@@ -117,44 +137,27 @@ internal sealed class InetConverter : AdvancedTypeConverter<Inet>
         }
 
         var type = value.GetType();
-        if (type.FullName?.Contains("NpgsqlInet", StringComparison.OrdinalIgnoreCase) == true)
+        // By shape (an Address property, as NpgsqlInet/NpgsqlCidr and similar provider types have), not
+        // by type name: the coercion this replaced matched by shape, and Npgsql 8 added NpgsqlCidr (DRY-010).
+        if (ProviderAddress.Of(type) is { } shape)
         {
-            var addressProp = type.GetProperty("Address");
-            var netmaskProp = type.GetProperty("Netmask");
-            var addressValue = addressProp?.GetValue(value) as IPAddress;
-            var maskValue = netmaskProp?.GetValue(value);
-            byte? prefix = null;
-            if (maskValue != null)
-            {
-                prefix = Convert.ToByte(maskValue, System.Globalization.CultureInfo.InvariantCulture);
-            }
+            var addressValue = shape.Address(value);
+            var prefix = shape.Prefix?.Invoke(value);
 
             if (addressValue != null)
             {
-                result = new Inet(addressValue, prefix);
+                if (prefix == null && value.ToString() is { } providerText && providerText.Contains('/'))
+                {
+                    result = Inet.Parse(providerText);
+                    return true;
+                }
+
+                result = Inet.FromProvider(addressValue, prefix);
                 return true;
             }
         }
 
         result = default!;
         return false;
-    }
-
-    private static Inet Parse(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            throw new FormatException("inet value cannot be empty.");
-        }
-
-        var parts = text.Split('/', 2);
-        var address = IPAddress.Parse(parts[0]);
-        byte? prefix = null;
-        if (parts.Length == 2 && !string.IsNullOrEmpty(parts[1]))
-        {
-            prefix = byte.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        return new Inet(address, prefix);
     }
 }

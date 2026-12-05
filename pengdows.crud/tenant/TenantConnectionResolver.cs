@@ -156,6 +156,7 @@ public class TenantConnectionResolver : ITenantConnectionResolver
             DbMode = source.DbMode,
             ReadWriteMode = source.ReadWriteMode,
             PrepareMode = source.PrepareMode,
+            ReaderPlanCacheSize = source.ReaderPlanCacheSize,
             EnableMetrics = source.EnableMetrics,
             MetricsOptions = source.MetricsOptions,
             MaxConcurrentWrites = source.MaxConcurrentWrites,
@@ -163,7 +164,14 @@ public class TenantConnectionResolver : ITenantConnectionResolver
             PoolAcquireTimeout = source.PoolAcquireTimeout,
             ModeLockTimeout = source.ModeLockTimeout,
             ApplicationName = source.ApplicationName,
-            EnableSingleWriterFairness = source.EnableSingleWriterFairness
+            EnableSingleWriterFairness = source.EnableSingleWriterFairness,
+            SessionInitializationFailureMode = source.SessionInitializationFailureMode,
+            SessionSettingsMode = source.SessionSettingsMode,
+            MaxQueuedWrites = source.MaxQueuedWrites,
+            MaxQueuedReads = source.MaxQueuedReads,
+            EnforceUniqueConnectionString = source.EnforceUniqueConnectionString,
+            ClampPoolsToServerConnectionLimit = source.ClampPoolsToServerConnectionLimit,
+            ResourceConnectionHeadroom = source.ResourceConnectionHeadroom
         };
     }
 

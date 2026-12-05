@@ -6,13 +6,15 @@
 // - BeginTransaction() overloads for starting database transactions:
 //   * With IsolationLevel - Native ADO.NET isolation level
 //   * With IsolationProfile - Portable isolation semantics
-// - Isolation level validation and resolution:
-//   * Ensures requested level is supported by the database
-//   * Degrades gracefully with logging when exact level unavailable
-// - Read-only transaction support for read replicas.
-// - IsolationProfile mapping:
-//   * SafeNonBlockingReads - Snapshot isolation where available
-//   * RepeatableReads - Serializable-lite semantics
+// - Isolation level resolution "fails up", never down:
+//   * An explicit unsupported IsolationLevel resolves to the weakest stronger supported
+//     level (IsolationResolver.ResolveAtLeast); throws if none exists
+//   * BeginTransaction(IsolationProfile) throws TransactionModeNotSupportedException
+//     rather than run below the profile's guarantee (ResolveForTransaction)
+//   * Transactions with no explicit level promised nothing: reads use SafeNonBlockingReads
+//     when the product can honor it, otherwise (like writes) the default of ReadCommitted
+//     (else Serializable, else the first supported level), silently
+// - Read-only transactions (ExecutionType.Read) require a readable context.
 // - Returns TransactionContext which pins a connection for the duration.
 // - NOT compatible with TransactionScope - uses pengdows.crud's own model.
 // =============================================================================
@@ -21,7 +23,6 @@ using System.Data;
 using Microsoft.Extensions.Logging;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
-using pengdows.crud.exceptions;
 
 namespace pengdows.crud;
 
@@ -49,14 +50,7 @@ public partial class DatabaseContext
         IsolationProfile isolationProfile,
         ExecutionType executionType = ExecutionType.Write)
     {
-        if (isolationProfile == IsolationProfile.SafeNonBlockingReads
-            && Product is SupportedDatabase.PostgreSql or SupportedDatabase.YugabyteDb)
-        {
-            throw new TransactionModeNotSupportedException(
-                "IsolationProfile.SafeNonBlockingReads requires read-committed snapshot semantics, which PostgreSQL does not provide.");
-        }
-
-        var level = _isolationResolver.Resolve(isolationProfile);
+        var level = _isolationResolver.ResolveForTransaction(isolationProfile);
         return BeginTransaction(level, executionType);
     }
 
@@ -77,14 +71,7 @@ public partial class DatabaseContext
         ExecutionType executionType = ExecutionType.Write,
         CancellationToken cancellationToken = default)
     {
-        if (isolationProfile == IsolationProfile.SafeNonBlockingReads
-            && Product is SupportedDatabase.PostgreSql or SupportedDatabase.YugabyteDb)
-        {
-            throw new TransactionModeNotSupportedException(
-                "IsolationProfile.SafeNonBlockingReads requires read-committed snapshot semantics, which PostgreSQL does not provide.");
-        }
-
-        var level = _isolationResolver.Resolve(isolationProfile);
+        var level = _isolationResolver.ResolveForTransaction(isolationProfile);
         return await BeginTransactionAsync(level, executionType, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -107,22 +94,14 @@ public partial class DatabaseContext
 
             if (isolationLevel is null)
             {
+                // No level was asked for, so nothing was promised. Use the non-blocking-read mapping when
+                // the product can honor it; otherwise the database's own default, silently.
                 var resolution = _isolationResolver.ResolveWithDetail(IsolationProfile.SafeNonBlockingReads);
-                isolationLevel = resolution.Level;
-                if (resolution.Degraded)
-                {
-                    _logger.LogWarning(
-                        "Isolation profile {Profile} degraded to {Level} for {Product}; SnapshotIsolationEnabled={SnapshotEnabled}, RCSIEnabled={RcsiEnabled}.",
-                        resolution.Profile,
-                        resolution.Level,
-                        Product,
-                        SnapshotIsolationEnabled,
-                        RCSIEnabled);
-                }
+                isolationLevel = resolution.Degraded ? DefaultIsolationLevel() : resolution.Level;
             }
             else
             {
-                _isolationResolver.Validate(isolationLevel.Value);
+                isolationLevel = _isolationResolver.ResolveAtLeast(isolationLevel.Value);
             }
         }
         else
@@ -134,26 +113,29 @@ public partial class DatabaseContext
 
             if (isolationLevel is null)
             {
-                var supported = _isolationResolver.GetSupportedLevels();
-                if (supported.Contains(IsolationLevel.ReadCommitted))
-                {
-                    isolationLevel = IsolationLevel.ReadCommitted;
-                }
-                else if (supported.Contains(IsolationLevel.Serializable))
-                {
-                    isolationLevel = IsolationLevel.Serializable;
-                }
-                else
-                {
-                    isolationLevel = supported.First();
-                }
+                isolationLevel = DefaultIsolationLevel();
             }
             else
             {
-                _isolationResolver.Validate(isolationLevel.Value);
+                isolationLevel = _isolationResolver.ResolveAtLeast(isolationLevel.Value);
             }
         }
 
         return (ro, isolationLevel.Value);
+    }
+
+    /// <summary>
+    /// The level used when the caller asks for none: ReadCommitted, else Serializable, else the
+    /// first level the product supports.
+    /// </summary>
+    private IsolationLevel DefaultIsolationLevel()
+    {
+        var supported = _isolationResolver.GetSupportedLevels();
+        if (supported.Contains(IsolationLevel.ReadCommitted))
+        {
+            return IsolationLevel.ReadCommitted;
+        }
+
+        return supported.Contains(IsolationLevel.Serializable) ? IsolationLevel.Serializable : supported.First();
     }
 }

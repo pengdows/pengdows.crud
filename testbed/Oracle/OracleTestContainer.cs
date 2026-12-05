@@ -18,25 +18,18 @@ public class OracleTestContainer : TestContainer
     private string? _connectionString;
     private readonly string _sid;
 
-    public OracleTestContainer()
+    public OracleTestContainer(string? requestedImage = null)
     {
-        var imageType = Environment.GetEnvironmentVariable("ORACLE_IMAGE_TYPE")?.ToLower() ?? "free";
-        string image;
-        string passwordEnvVar;
-
-        if (imageType == "xe")
-        {
-            image = "oracle/database:18.4.0-xe";
-            _sid = "XEPDB1";
-            passwordEnvVar = "ORACLE_PWD";
-        }
-        else
-        {
-            // Default: gvenzl/oracle-free:slim — smaller, faster startup than oracle/database:18.4.0-xe
-            image = Environment.GetEnvironmentVariable("ORACLE_IMAGE") ?? "gvenzl/oracle-free:slim";
-            _sid = "FREEPDB1";
-            passwordEnvVar = "ORACLE_PASSWORD";
-        }
+        var image = requestedImage ?? Environment.GetEnvironmentVariable("ORACLE_IMAGE") ?? TestbedImageMatrix.Latest("Oracle");
+        var isXe = image.Contains("xe", StringComparison.OrdinalIgnoreCase);
+        // Oracle's registry images (database/enterprise, e.g. 12.2.0.1 for the 12.2 floor) take DB_PASSWD
+        // and serve the PDB as ORCLPDB1.localdomain.
+        var isOracleRegistry = image.StartsWith("container-registry.oracle.com/database/enterprise", StringComparison.OrdinalIgnoreCase);
+        // Images built by Oracle's docker-images scripts (EE/SE2, e.g. a local 12.2 with AL32UTF8) serve ORCLPDB1.
+        var isOracleBuilt = image.StartsWith("oracle/database:", StringComparison.OrdinalIgnoreCase) && !isXe;
+        _sid = isOracleRegistry ? "ORCLPDB1.localdomain" : isOracleBuilt ? "ORCLPDB1" : isXe ? "XEPDB1" : "FREEPDB1";
+        var passwordEnvVar = isOracleRegistry ? "DB_PASSWD"
+            : image.StartsWith("oracle/database:", StringComparison.OrdinalIgnoreCase) ? "ORACLE_PWD" : "ORACLE_PASSWORD";
 
         Console.WriteLine($"[Oracle] Using image: {image} (SID: {_sid})");
 
@@ -62,7 +55,7 @@ public class OracleTestContainer : TestContainer
 
         // Wait for Oracle to be truly ready for connections
         await WaitForDbToStart(OracleClientFactory.Instance, _connectionString, _container,
-            300); // 300s safety margin; gvenzl/oracle-free:slim typically starts in ~30s
+            300); // 300s safety margin; the full-faststart image typically starts in about a minute
     }
 
     public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)

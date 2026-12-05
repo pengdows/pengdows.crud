@@ -6,11 +6,11 @@
 // - Converts between database spatial values and Geography value objects.
 // - Supports geodetic coordinates on Earth's surface with spherical calculations.
 // - Provider-specific:
-//   * SQL Server: GEOGRAPHY type (SqlGeography from Microsoft.SqlServer.Types)
+//   * SQL Server: GEOGRAPHY type, no Microsoft.SqlServer.Types needed (SqlServerSpatialFormat)
 //   * PostgreSQL: PostGIS GEOGRAPHY (WGS84 SRID 4326 default)
 //   * MySQL: No native geography; use GEOMETRY with SRID 4326
 //   * Oracle: SDO_GEOMETRY with geodetic coordinate system
-// - SRID defaults to 4326 (WGS84) when unspecified - standard for GPS/GeoJSON.
+// - SRID defaults to 4326 (WGS84) when a database value carries none - standard for GPS/GeoJSON.
 // - FromBinary(): Converts WKB/EWKB to Geography (defaults SRID to 4326).
 // - FromTextInternal(): Converts WKT/EWKT (defaults SRID to 4326).
 // - FromGeoJsonInternal(): Converts GeoJSON (defaults SRID to 4326).
@@ -34,7 +34,7 @@ namespace pengdows.crud.types.converters;
 /// <remarks>
 /// <para><strong>Provider-specific behavior:</strong></para>
 /// <list type="bullet">
-/// <item><description><strong>SQL Server:</strong> Maps to GEOGRAPHY type. Uses SqlGeography from Microsoft.SqlServer.Types. Always uses ellipsoidal calculations.</description></item>
+/// <item><description><strong>SQL Server:</strong> Maps to GEOGRAPHY type. Written as SRID-prefixed WKB built server-side with STGeomFromWKB, read from the stored encoding; Microsoft.SqlServer.Types is not needed (a loaded SqlGeography is still read). Always uses ellipsoidal calculations.</description></item>
 /// <item><description><strong>PostgreSQL:</strong> Maps to PostGIS GEOGRAPHY type. Uses WGS84 (SRID 4326) by default for lat/lon.</description></item>
 /// <item><description><strong>MySQL:</strong> No native geography type. Use GEOMETRY with SRID 4326 and application-level geodetic functions.</description></item>
 /// <item><description><strong>Oracle:</strong> Uses SDO_GEOMETRY with geodetic coordinate system.</description></item>
@@ -42,7 +42,7 @@ namespace pengdows.crud.types.converters;
 /// <para><strong>Geometry vs Geography:</strong> Use Geography for latitude/longitude coordinates
 /// representing locations on Earth (GPS coordinates, addresses, etc.). Measurements use geodetic
 /// distance (great circle). Use Geometry for planar/projected coordinates.</para>
-/// <para><strong>SRID default:</strong> Geography defaults to SRID 4326 (WGS84) when no SRID is specified,
+/// <para><strong>SRID default:</strong> When reading a database value that carries no SRID, the converter defaults to SRID 4326 (WGS84),
 /// since most geographic data uses this standard (GPS, GeoJSON, etc.).</para>
 /// <para><strong>Supported geography types:</strong></para>
 /// <list type="bullet">
@@ -71,8 +71,7 @@ namespace pengdows.crud.types.converters;
 /// // Create with GPS coordinates (New York City)
 /// var store = new Store
 /// {
-///     Location = Geography.FromWellKnownText("POINT(-74.0060 40.7128)") // Lon, Lat
-///     // SRID 4326 (WGS84) is applied automatically
+///     Location = Geography.FromWellKnownText("POINT(-74.0060 40.7128)", srid: 4326) // Lon, Lat
 /// };
 /// await helper.CreateAsync(store);
 ///
@@ -87,7 +86,7 @@ namespace pengdows.crud.types.converters;
 /// // Create from GeoJSON
 /// var store3 = new Store
 /// {
-///     Location = Geography.FromGeoJson(@"{""type"":""Point"",""coordinates"":[-0.1276,51.5074]}")
+///     Location = Geography.FromGeoJson(@"{""type"":""Point"",""coordinates"":[-0.1276,51.5074]}", srid: 4326)
 ///     // London - GeoJSON is [longitude, latitude]
 /// };
 /// await helper.CreateAsync(store3);
@@ -102,7 +101,7 @@ internal sealed class GeographyConverter : SpatialConverter<Geography>
 {
     protected override Geography FromBinary(ReadOnlySpan<byte> wkb, SupportedDatabase provider)
     {
-        ExtractSridFromEwkb(wkb, out var srid, out var normalizedBytes);
+        GeometryConverter.ExtractSridFromEwkb(wkb, out var srid, out var normalizedBytes);
         if (srid == 0)
         {
             srid = 4326;
@@ -113,7 +112,7 @@ internal sealed class GeographyConverter : SpatialConverter<Geography>
 
     protected override Geography FromTextInternal(string text, SupportedDatabase provider)
     {
-        var (srid, pure) = ExtractSridFromText(text);
+        var (srid, pure) = GeometryConverter.ExtractSridFromText(text);
         if (srid == 0)
         {
             srid = 4326;
@@ -124,7 +123,7 @@ internal sealed class GeographyConverter : SpatialConverter<Geography>
 
     protected override Geography FromGeoJsonInternal(string json, SupportedDatabase provider)
     {
-        var srid = ExtractSridFromGeoJson(json);
+        var srid = GeometryConverter.ExtractSridFromGeoJson(json);
         if (srid == 0)
         {
             srid = 4326;
@@ -138,96 +137,8 @@ internal sealed class GeographyConverter : SpatialConverter<Geography>
         return spatial.WithProviderValue(providerValue);
     }
 
-    private static void ExtractSridFromEwkb(ReadOnlySpan<byte> source, out int srid, out byte[] normalized)
+    protected override Geography FromBinaryWithSrid(ReadOnlySpan<byte> wkb, int srid, object providerValue)
     {
-        if (source.Length < 5)
-        {
-            srid = 0;
-            normalized = source.ToArray();
-            return;
-        }
-
-        var littleEndian = source[0] == 1;
-        var type = littleEndian
-            ? BinaryPrimitives.ReadUInt32LittleEndian(source.Slice(1, 4))
-            : BinaryPrimitives.ReadUInt32BigEndian(source.Slice(1, 4));
-
-        const uint sridFlag = 0x20000000;
-        if ((type & sridFlag) == 0 || source.Length < 9)
-        {
-            srid = 0;
-            normalized = source.ToArray();
-            return;
-        }
-
-        srid = littleEndian
-            ? BinaryPrimitives.ReadInt32LittleEndian(source.Slice(5, 4))
-            : BinaryPrimitives.ReadInt32BigEndian(source.Slice(5, 4));
-
-        normalized = source.ToArray();
-    }
-
-    private static (int srid, string text) ExtractSridFromText(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return (0, string.Empty);
-        }
-
-        if (!text.StartsWith("SRID=", StringComparison.OrdinalIgnoreCase))
-        {
-            return (0, text);
-        }
-
-        var semicolonIndex = text.IndexOf(';');
-        if (semicolonIndex < 5)
-        {
-            return (0, text);
-        }
-
-        var sridPart = text.Substring(5, semicolonIndex - 5);
-        if (int.TryParse(sridPart, out var srid))
-        {
-            var pure = text.Substring(semicolonIndex + 1);
-            return (srid, pure);
-        }
-
-        return (0, text);
-    }
-
-    private static int ExtractSridFromGeoJson(string json)
-    {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return 0;
-        }
-
-        var sridIndex = json.IndexOf("\"srid\"", StringComparison.OrdinalIgnoreCase);
-        if (sridIndex < 0)
-        {
-            return 0;
-        }
-
-        var colon = json.IndexOf(':', sridIndex);
-        if (colon < 0)
-        {
-            return 0;
-        }
-
-        var sb = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
-        for (var i = colon + 1; i < json.Length; i++)
-        {
-            var c = json[i];
-            if (char.IsDigit(c))
-            {
-                sb.Append(c);
-            }
-            else if (sb.Length > 0)
-            {
-                break;
-            }
-        }
-
-        return int.TryParse(sb.ToString(), out var srid) ? srid : 0;
+        return Geography.FromWellKnownBinary(wkb, srid, providerValue);
     }
 }

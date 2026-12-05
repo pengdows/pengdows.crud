@@ -20,9 +20,10 @@ public class ParameterCreationTests
     [Fact]
     public void CreateDbParameter_WithDecimal_SetsPrecisionToAtLeast18AndExactScale()
     {
-        // Precision is set to max(inferred, 18) so SqlClient 6.x accepts any value
-        // that fits a standard DECIMAL(18,x) column.  Scale is set to the value's
-        // natural fractional digits to avoid silent rounding.
+        // Precision is set to max(inferred, 18), the industry-convention DECIMAL(18,x) shape
+        // (see SqlDialect.CreateDbParameter's comment for why — not a confirmed SqlClient
+        // version-specific requirement, despite how this used to be worded here). Scale is set
+        // to the value's natural fractional digits to avoid silent rounding.
         var dialect = CreateDialect();
         var p = dialect.CreateDbParameter(null, DbType.Decimal, 123.45m);
         // 123.45m: inferred precision=5 (3 integer + 2 fractional), scale=2
@@ -74,13 +75,20 @@ public class ParameterCreationTests
     }
 
     [Fact]
-    public void CreateDbParameter_Positional_ClearsNameAndConverts()
+    public void CreateDbParameter_Positional_RetainsNameAndConverts()
     {
+        // Regression: confirmed live against a real Informix container that blanking the name
+        // here (the old behavior this test used to lock in) broke SqlContainer's own internal
+        // bookkeeping (dictionary key, SetParameterValue, Clone) for every positional dialect —
+        // see SqlDialect.CreateDbParameter's updated comment. The rendered SQL text still never
+        // references the name (MakeParameterName always returns "?" for a positional dialect
+        // regardless of what name is passed) — only the DbParameter object's own ParameterName
+        // property, used purely for pengdows.crud-internal lookups, is affected.
         var factory = new fakeDbFactory(SupportedDatabase.Unknown);
         var dialect = new PositionalDialect(factory);
         var p = dialect.CreateDbParameter("flag", DbType.Boolean, true);
 
-        Assert.Equal(string.Empty, p.ParameterName);
+        Assert.Equal("flag", p.ParameterName);
         Assert.Equal(DbType.Int16, p.DbType);
         Assert.Equal((short)1, p.Value);
     }

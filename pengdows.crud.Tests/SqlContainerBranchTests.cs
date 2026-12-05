@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using pengdows.crud.configuration;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 using pengdows.crud.fakeDb;
 using Xunit;
@@ -13,6 +14,14 @@ namespace pengdows.crud.Tests;
 
 public class SqlContainerBranchTests
 {
+    [Fact]
+    public void CreateForDialect_NullDialect_Throws()
+    {
+        using var ctx = CreateContext(SupportedDatabase.PostgreSql);
+
+        Assert.Throws<ArgumentNullException>(() => SqlContainer.CreateForDialect(ctx, null!));
+    }
+
     [Fact]
     public void AddParameterWithValue_OutputUnsupported_Throws()
     {
@@ -191,7 +200,7 @@ public class SqlContainerBranchTests
         using var ctx = CreateContext(SupportedDatabase.PostgreSql, null, ReadWriteMode.ReadOnly);
         var container = ctx.CreateSqlContainer("SELECT 1");
 
-        await Assert.ThrowsAsync<NotSupportedException>(async () => await container.ExecuteNonQueryAsync());
+        await Assert.ThrowsAsync<ReadOnlyContextException>(async () => await container.ExecuteNonQueryAsync());
     }
 
     [Fact]

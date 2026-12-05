@@ -6,6 +6,7 @@
 using System.Data;
 using System.Data.Common;
 using pengdows.crud.dialects;
+using pengdows.crud.exceptions;
 using pengdows.crud.@internal;
 
 namespace pengdows.crud;
@@ -25,15 +26,25 @@ public partial class PrimaryKeyTableGateway<TEntity>
         }
 
         var ctx = context ?? _context;
-        return ValueTask.FromResult(BuildUpdateByPk(objectToUpdate, ctx));
+        return DeclaredTypesPending(ctx)
+            ? BuildUpdateAfterDeclaredTypesAsync(objectToUpdate, ctx, cancellationToken)
+            : ValueTask.FromResult(BuildUpdateByPk(objectToUpdate, ctx));
+    }
+
+    // TYPE-020: the first build on a context learns the table's declared column types first.
+    private async ValueTask<ISqlContainer> BuildUpdateAfterDeclaredTypesAsync(TEntity objectToUpdate,
+        IDatabaseContext ctx, CancellationToken cancellationToken)
+    {
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false);
+        return BuildUpdateByPk(objectToUpdate, ctx);
     }
 
     /// <inheritdoc/>
     public ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
         IDatabaseContext? context = null, CancellationToken cancellationToken = default)
     {
-        // TODO: PrimaryKeyTableGateway does not support loading the original entity by row ID
-        // (there is no TRowID type parameter). The loadOriginal flag is ignored.
+        // loadOriginal exists for symmetry with ITableGateway and is deliberately ignored: every
+        // updateable column is written, keyed on the [PrimaryKey] columns.
         return BuildUpdateAsync(objectToUpdate, context, cancellationToken);
     }
 
@@ -46,19 +57,66 @@ public partial class PrimaryKeyTableGateway<TEntity>
             throw new ArgumentNullException(nameof(objectToUpdate));
         }
 
-        var ctx = context ?? _context;
-        await using var sc = await BuildUpdateAsync(objectToUpdate, ctx, cancellationToken).ConfigureAwait(false);
-        return await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
+        // BuildUpdateAsync mutates audit fields as a side effect of building the UPDATE, before
+        // anything executes. Restore them if the write never actually succeeds.
+        var auditSnapshot = SnapshotAuditFields(objectToUpdate);
+        try
+        {
+            var ctx = context ?? _context;
+            await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
+            await using var sc = await BuildUpdateAsync(objectToUpdate, ctx, cancellationToken).ConfigureAwait(false);
+            var rowsAffected = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
+            RestoreAuditFieldsIfFailed(rowsAffected != 0, objectToUpdate, auditSnapshot);
+            if (rowsAffected == 0 && _versionColumn != null)
+            {
+                throw VersionConflict(ctx);
+            }
+
+            if (rowsAffected != 0)
+            {
+                WriteBackIncrementedVersion(objectToUpdate);
+            }
+
+            return rowsAffected;
+        }
+        catch
+        {
+            RestoreAuditFields(objectToUpdate, auditSnapshot);
+            throw;
+        }
     }
 
     /// <inheritdoc/>
     public async ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IDatabaseContext? context = null,
         CancellationToken cancellationToken = default)
     {
-        var ctx = context ?? _context;
-        await using var sc =
-            await BuildUpdateAsync(objectToUpdate, loadOriginal, ctx, cancellationToken).ConfigureAwait(false);
-        return await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
+        // See the UpdateAsync overload above for why the audit snapshot exists.
+        var auditSnapshot = SnapshotAuditFields(objectToUpdate);
+        try
+        {
+            var ctx = context ?? _context;
+            await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
+            await using var sc =
+                await BuildUpdateAsync(objectToUpdate, loadOriginal, ctx, cancellationToken).ConfigureAwait(false);
+            var rowsAffected = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
+            RestoreAuditFieldsIfFailed(rowsAffected != 0, objectToUpdate, auditSnapshot);
+            if (rowsAffected == 0 && _versionColumn != null)
+            {
+                throw VersionConflict(ctx);
+            }
+
+            if (rowsAffected != 0)
+            {
+                WriteBackIncrementedVersion(objectToUpdate);
+            }
+
+            return rowsAffected;
+        }
+        catch
+        {
+            RestoreAuditFields(objectToUpdate, auditSnapshot);
+            throw;
+        }
     }
 
     // =========================================================================
@@ -82,9 +140,8 @@ public partial class PrimaryKeyTableGateway<TEntity>
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
 
-        var auditValues = _auditValueResolver != null && _hasAuditColumns
-            ? ResolveAuditValuesForBatch()
-            : null;
+        // Throws for user audit fields without a resolver, as UpdateAsync does.
+        var auditValues = _hasAuditColumns ? ResolveAuditValuesForBatch() : null;
 
         var result = new List<ISqlContainer>(entities.Count);
         foreach (var entity in entities)
@@ -94,7 +151,9 @@ public partial class PrimaryKeyTableGateway<TEntity>
                 SetAuditFields(entity, true, auditValues);
             }
 
-            result.Add(BuildUpdateByPk(entity, ctx, dialect, auditAlreadySet: true));
+            var container = BuildUpdateByPk(entity, ctx, dialect, auditAlreadySet: true);
+            TrackBatchContainer(container, [entity]);
+            result.Add(container);
         }
 
         return result;
@@ -117,21 +176,15 @@ public partial class PrimaryKeyTableGateway<TEntity>
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
         if (entities.Count == 1)
         {
             return await UpdateAsync(entities[0], ctx, cancellationToken).ConfigureAwait(false);
         }
 
-        var containers = BuildBatchUpdate(entities, ctx);
-        var total = 0;
-        foreach (var sc in containers)
-        {
-            await using var owned = sc;
-            cancellationToken.ThrowIfCancellationRequested();
-            total += await owned.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
-        }
-
-        return total;
+        var auditSnapshots = SnapshotBatchAuditFields(entities);
+        return await ExecuteBatchAsync(entities, BuildBatchUpdate(entities, ctx), auditSnapshots,
+            BatchCheck.Update, ctx, cancellationToken).ConfigureAwait(false);
     }
 
     // =========================================================================
@@ -179,17 +232,14 @@ public partial class PrimaryKeyTableGateway<TEntity>
             {
                 var pName = counters.NextSet();
                 var param = dialect.CreateDbParameter(pName, col.DbType, value);
-                if (col.IsJsonType)
-                {
-                    dialect.TryMarkJsonParameter(param, col);
-                }
+                dialect.MarkColumnParameter(param, col);
 
                 parameters.Add(param);
                 sc.Query.Append(template.UpdateColumnWrappedNames[i]);
                 sc.Query.Append(SqlFragments.EqualsOp);
-                if (col.IsJsonType)
+                if (dialect.RendersColumnArgument(col))
                 {
-                    sc.Query.Append(dialect.RenderJsonArgument(dialect.MakeParameterName(pName), col));
+                    sc.Query.Append(dialect.RenderColumnArgument(dialect.MakeParameterName(pName), col));
                 }
                 else if (dialect.SupportsNamedParameters)
                 {
@@ -229,7 +279,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
             var pkValue = pk.MakeParameterValueFromField(entity);
             var pkName = counters.NextKey();
 
-            sc.Query.Append(dialect.WrapSimpleName(pk.Name));
+            sc.Query.Append(WrapColumnReference(dialect, pk.Name));
 
             if (Utils.IsNullOrDbNull(pkValue))
             {
@@ -256,7 +306,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
         if (_versionColumn != null)
         {
             var versionValue = _versionColumn.MakeParameterValueFromField(entity);
-            var versionParam = AppendPkVersionCondition(sc, versionValue, dialect, ref counters);
+            var versionParam = AppendVersionCondition(sc, versionValue, dialect, ref counters);
             if (versionParam != null)
             {
                 parameters.Add(versionParam);
@@ -265,34 +315,5 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
         sc.AddParameters(parameters);
         return sc;
-    }
-
-    private DbParameter? AppendPkVersionCondition(ISqlContainer sc, object? versionValue, ISqlDialect dialect,
-        ref ClauseCounters counters)
-    {
-        if (versionValue == null)
-        {
-            sc.Query.Append(SqlFragments.And)
-                .Append(sc.WrapObjectName(_versionColumn!.Name))
-                .Append(" IS NULL");
-            return null;
-        }
-
-        var name = counters.NextVer();
-        var pVersion = dialect.CreateDbParameter(name, _versionColumn!.DbType, versionValue);
-        sc.Query.Append(SqlFragments.And)
-            .Append(sc.WrapObjectName(_versionColumn.Name))
-            .Append(" = ");
-        if (dialect.SupportsNamedParameters)
-        {
-            sc.Query.Append(dialect.ParameterMarker);
-            sc.Query.Append(name);
-        }
-        else
-        {
-            sc.Query.Append('?');
-        }
-
-        return pVersion;
     }
 }

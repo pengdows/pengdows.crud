@@ -11,18 +11,22 @@
 //   * Instance - Singleton for typical use
 // - Performance optimizations:
 //   * Caches execution plans per (Type, schema shape, options) tuple
-//   * Caches compiled setters per (Type, PropertyInfo) tuple
+//   * Caches compiled setters per (Type, PropertyInfo, field type, coercion, enum mode,
+//     ordinal) key
 //   * Bounded LRU caches prevent unbounded memory growth
-//   * BuildSchemaHash returns a long computed via pure arithmetic — zero string
-//     or AssemblyQualifiedName allocations on the hot path
+//   * BuildSchemaShape builds a structurally-equatable RecordsetShape (shared with
+//     BaseTableGateway's reader-plan cache) instead of a bare hash, so a hash collision
+//     can never reuse the wrong plan
 //   * LoadInternalAsync uses a direct while(ReadAsync) loop with the plan
 //     hoisted outside; per-row mapping is a simple delegate call (MapSingleRow)
 // - Column matching:
 //   * By default matches columns to properties by name (case-insensitive)
 //   * With ColumnsOnly=true, only maps [Column]-attributed properties
 // - Type coercion: Uses TypeCoercionHelper for automatic type conversion.
-// - Enum handling: Configurable via MapperOptions.EnumParseFailureMode.
-// - Null handling: Nullable properties receive null; non-nullable get defaults.
+// - Enum handling: Configurable via MapperOptions.EnumMode (EnumParseFailureMode).
+// - Null handling: DBNull leaves nullable/reference-type properties unset (null). For
+//   non-nullable value types the typed getter throws: DataMappingException when Strict,
+//   otherwise a logged warning and the property keeps its default.
 // - Thread-safe: All caches use thread-safe data structures.
 // =============================================================================
 
@@ -33,6 +37,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using pengdows.crud.attributes;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
@@ -75,62 +80,21 @@ namespace pengdows.crud;
 /// <seealso cref="IDataReaderMapper"/>
 /// <seealso cref="MapperOptions"/>
 /// <seealso cref="TypeCoercionHelper"/>
-internal sealed class DataReaderMapper : IDataReaderMapper
+public sealed class DataReaderMapper : IDataReaderMapper
 {
     public static readonly IDataReaderMapper Instance = new DataReaderMapper();
 
     // Cache capacity limits to prevent unbounded memory growth with varied query shapes.
-    // These are LRU-ish bounded caches that evict oldest entries when capacity is exceeded.
+    // These are bounded LRU caches that evict least-recently-used entries when capacity is exceeded.
     private const int MaxPlanCacheSize = 128;
-    private const int MaxSetterCacheSize = 512;
     private const int MaxPropertyLookupCacheSize = 64;
 
-    private static readonly BoundedCache<SetterCacheKey, Delegate> _setterCache = new(MaxSetterCacheSize);
     private static readonly BoundedCache<PlanCacheKey, object> _planCache = new(MaxPlanCacheSize);
 
     private static readonly BoundedCache<PropertyLookupCacheKey, IReadOnlyDictionary<string, PropertyInfo>>
         _propertyLookupCache = new(MaxPropertyLookupCacheSize);
 
-    private static readonly MethodInfo _getFieldValueGenericMethod = ResolveGetFieldValueMethod();
-
-    // Cached MethodInfo/ConstructorInfo for typed direct-read expression trees.
-    // Resolved once at class load to avoid per-plan reflection overhead.
-    // NormalizeDateTime: treats Unspecified as UTC, converts Local to UTC.
-    // Used after GetDateTime() to apply the same UTC policy that other paths use.
-    private static readonly MethodInfo _normalizeDateTimeMethod =
-        typeof(TypeCoercionHelper).GetMethod(
-            nameof(TypeCoercionHelper.NormalizeDateTime),
-            BindingFlags.NonPublic | BindingFlags.Static,
-            null,
-            new[] { typeof(DateTime) },
-            null)!;
-
-    // IDataRecord.GetDateTime(int) — called directly for string→DateTime coercion to
-    // delegate parsing to the DB driver (single parse, no intermediate string allocation).
-    private static readonly MethodInfo _getDateTimeMethod =
-        typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetDateTime), new[] { typeof(int) })!;
-
-    private static readonly MethodInfo _coerceDateTimeOffsetFromStringMethod =
-        typeof(TypeCoercionHelper).GetMethod(
-            nameof(TypeCoercionHelper.CoerceDateTimeOffsetFromString),
-            BindingFlags.NonPublic | BindingFlags.Static,
-            null,
-            new[] { typeof(string) },
-            null)!;
-
-    private static readonly MethodInfo _coerceDateTimeOffsetFromDateTimeMethod =
-        typeof(TypeCoercionHelper).GetMethod(
-            nameof(TypeCoercionHelper.CoerceDateTimeOffsetFromDateTime),
-            BindingFlags.NonPublic | BindingFlags.Static,
-            null,
-            new[] { typeof(DateTime) },
-            null)!;
-
-    private static readonly MethodInfo _guidParseMethod =
-        typeof(Guid).GetMethod(nameof(Guid.Parse), new[] { typeof(string) })!;
-
-    private static readonly ConstructorInfo _guidFromBytesConstructor =
-        typeof(Guid).GetConstructor(new[] { typeof(byte[]) })!;
+    private static readonly MethodInfo _getFieldValueGenericMethod = ReaderGetters.GetFieldValueDefinition;
 
     internal DataReaderMapper()
     {
@@ -138,9 +102,16 @@ internal sealed class DataReaderMapper : IDataReaderMapper
 
     private readonly record struct PlanCacheKey(
         Type Type,
-        long SchemaHash,
+        RecordsetShape Shape,
         bool ColumnsOnly,
-        EnumParseFailureMode EnumMode);
+        EnumParseFailureMode EnumMode,
+        TypeCoercionOptions? Coercion)
+    {
+        public PlanCacheKey(Type type, RecordsetShape shape, bool columnsOnly, EnumParseFailureMode enumMode)
+            : this(type, shape, columnsOnly, enumMode, null)
+        {
+        }
+    }
 
     public static ValueTask<List<T>> LoadObjectsFromDataReaderAsync<T>(
         ITrackedReader reader,
@@ -174,6 +145,23 @@ internal sealed class DataReaderMapper : IDataReaderMapper
         where T : class, new()
     {
         return StreamInternalAsync<T>(reader, options, cancellationToken);
+    }
+
+    /// <summary>
+    /// Resolves this reader's mapping plan once (shape inspection and plan-cache lookup) and returns the per-row
+    /// mapper it runs, so a caller that maps many rows of one result set pays that resolution once. This is the
+    /// DataReaderMapper path for arbitrary POCOs; entities mapped by a TableGateway use CompiledMapperFactory.
+    /// </summary>
+    internal static Func<DbDataReader, T> ResolveRowMapper<T>(DbDataReader reader, IMapperOptions options)
+        where T : class, new()
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        options ??= MapperOptions.Default;
+
+        var shape = BuildSchemaShape(reader, options);
+        var planKey = new PlanCacheKey(typeof(T), shape, options.ColumnsOnly, options.EnumMode);
+        var plan = GetPlan<T>(planKey, reader, options);
+        return CompileRowMapper(plan.Columns, options.Strict);
     }
 
     internal static ValueTask<List<T>> LoadObjectsFromDataReaderAsync<T>(
@@ -239,12 +227,12 @@ internal sealed class DataReaderMapper : IDataReaderMapper
         CancellationToken cancellationToken)
         where T : class, new()
     {
-        var recordReader = GetRecordReader(reader);
+        var recordReader = GetRecordReader(reader, out var unresolved, out var coercion, out var unresolvedReader);
         options ??= MapperOptions.Default;
 
-        var schemaHash = BuildSchemaHash(recordReader, options);
-        var planKey = new PlanCacheKey(typeof(T), schemaHash, options.ColumnsOnly, options.EnumMode);
-        var plan = (MapperPlan<T>)_planCache.GetOrAdd(planKey, _ => BuildPlan<T>(recordReader, options));
+        var shape = BuildSchemaShape(recordReader, options, unresolved);
+        var planKey = new PlanCacheKey(typeof(T), shape, options.ColumnsOnly, options.EnumMode, coercion);
+        var plan = GetPlan<T>(planKey, recordReader, options, unresolved, coercion, unresolvedReader);
 
         var result = new List<T>();
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -275,9 +263,9 @@ internal sealed class DataReaderMapper : IDataReaderMapper
 
         options ??= MapperOptions.Default;
 
-        var schemaHash = BuildSchemaHash(rdr, options);
-        var planKey = new PlanCacheKey(typeof(T), schemaHash, options.ColumnsOnly, options.EnumMode);
-        var plan = (MapperPlan<T>)_planCache.GetOrAdd(planKey, _ => BuildPlan<T>(rdr, options));
+        var shape = BuildSchemaShape(rdr, options);
+        var planKey = new PlanCacheKey(typeof(T), shape, options.ColumnsOnly, options.EnumMode);
+        var plan = GetPlan<T>(planKey, rdr, options);
 
         var result = new List<T>();
 
@@ -295,12 +283,12 @@ internal sealed class DataReaderMapper : IDataReaderMapper
         [EnumeratorCancellation] CancellationToken cancellationToken)
         where T : class, new()
     {
-        var recordReader = GetRecordReader(reader);
+        var recordReader = GetRecordReader(reader, out var unresolved, out var coercion, out var unresolvedReader);
         options ??= MapperOptions.Default;
 
-        var schemaHash = BuildSchemaHash(recordReader, options);
-        var planKey = new PlanCacheKey(typeof(T), schemaHash, options.ColumnsOnly, options.EnumMode);
-        var plan = (MapperPlan<T>)_planCache.GetOrAdd(planKey, _ => BuildPlan<T>(recordReader, options));
+        var shape = BuildSchemaShape(recordReader, options, unresolved);
+        var planKey = new PlanCacheKey(typeof(T), shape, options.ColumnsOnly, options.EnumMode, coercion);
+        var plan = GetPlan<T>(planKey, recordReader, options, unresolved, coercion, unresolvedReader);
 
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -332,10 +320,10 @@ internal sealed class DataReaderMapper : IDataReaderMapper
 
         options ??= MapperOptions.Default;
 
-        var schemaHash = BuildSchemaHash(rdr, options);
-        var planKey = new PlanCacheKey(typeof(T), schemaHash, options.ColumnsOnly, options.EnumMode);
+        var shape = BuildSchemaShape(rdr, options);
+        var planKey = new PlanCacheKey(typeof(T), shape, options.ColumnsOnly, options.EnumMode);
 
-        var plan = (MapperPlan<T>)_planCache.GetOrAdd(planKey, _ => BuildPlan<T>(rdr, options));
+        var plan = GetPlan<T>(planKey, rdr, options);
 
         while (await rdr.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -343,12 +331,56 @@ internal sealed class DataReaderMapper : IDataReaderMapper
         }
     }
 
-    private static DbDataReader GetRecordReader(ITrackedReader reader)
+    // A cached plan is found without allocating: GetOrAdd's factory closure (over the reader and
+    // options) was allocated on every call, hit or miss (PERF-014). The miss paths are separate
+    // methods so that closure exists only when a plan is built.
+    private static MapperPlan<T> GetPlan<T>(PlanCacheKey planKey, DbDataReader reader, IMapperOptions options,
+        Func<int, Type?>? unresolved, TypeCoercionOptions? coercion,
+        Func<IDataRecord, int, Type, object>? unresolvedReader) where T : class, new() =>
+        _planCache.TryGet(planKey, out var cached)
+            ? (MapperPlan<T>)cached
+            : AddPlan<T>(planKey, reader, options, unresolved, coercion, unresolvedReader);
+
+    private static MapperPlan<T> AddPlan<T>(PlanCacheKey planKey, DbDataReader reader, IMapperOptions options,
+        Func<int, Type?>? unresolved, TypeCoercionOptions? coercion,
+        Func<IDataRecord, int, Type, object>? unresolvedReader) where T : class, new() =>
+        (MapperPlan<T>)_planCache.GetOrAdd(planKey, _ => BuildPlan<T>(reader, planKey.Shape, options, unresolved, coercion, unresolvedReader));
+
+    private static MapperPlan<T> GetPlan<T>(PlanCacheKey planKey, DbDataReader reader, IMapperOptions options)
+        where T : class, new() =>
+        _planCache.TryGet(planKey, out var cached)
+            ? (MapperPlan<T>)cached
+            : AddPlan<T>(planKey, reader, options);
+
+    private static MapperPlan<T> AddPlan<T>(PlanCacheKey planKey, DbDataReader reader, IMapperOptions options)
+        where T : class, new() =>
+        (MapperPlan<T>)_planCache.GetOrAdd(planKey, _ => BuildPlan<T>(reader, planKey.Shape, options));
+
+    // new T() in generic code compiles to Activator.CreateInstance<T>(); a compiled constructor call
+    // per type is cheaper on the per-row path (PERF-014).
+    private static class Factory<T> where T : class, new()
+    {
+        public static readonly Func<T> Create =
+            System.Linq.Expressions.Expression.Lambda<Func<T>>(System.Linq.Expressions.Expression.New(typeof(T))).Compile();
+    }
+
+    private static DbDataReader GetRecordReader(ITrackedReader reader, out Func<int, Type?>? unresolved,
+        out TypeCoercionOptions? coercion, out Func<IDataRecord, int, Type, object>? unresolvedReader)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        unresolved = null;
+        coercion = null;
+        unresolvedReader = null;
 
         if (reader is IInternalTrackedReader internalReader)
         {
+            // TYPE-016: the tracked reader knows which columns its dialect reads although the
+            // provider reports no field type for them (hierarchyid without Microsoft.SqlServer.Types).
+            unresolved = internalReader.GetUnresolvedColumnType;
+            // TYPE-002: provider-specific coercions (e.g. MySQL's SRID-prefixed spatial format)
+            // apply here as they do through the gateway.
+            coercion = internalReader.CoercionOptions;
+            unresolvedReader = internalReader.UnresolvedColumnReadDelegate;
             return internalReader.InnerReader;
         }
 
@@ -368,49 +400,47 @@ internal sealed class DataReaderMapper : IDataReaderMapper
     private static T MapSingleRow<T>(DbDataReader rdr, MapperPlan<T> plan, IMapperOptions options)
         where T : class, new()
     {
-        var obj = new T();
-        for (var i = 0; i < plan.Ordinals.Length; i++)
-        {
-            var ordinal = plan.Ordinals[i];
-            if (!plan.SkipNullCheck[i] && rdr.IsDBNull(ordinal))
-            {
-                continue;
-            }
-
-            try
-            {
-                plan.Setters[i](obj, rdr);
-            }
-            catch (Exception ex)
-            {
-                if (options.Strict)
-                {
-                    throw new DataMappingException(
-                        $"Failed to map column '{rdr.GetName(ordinal)}' to property '{plan.Properties[i].Name}'.",
-                        SupportedDatabase.Unknown,
-                        ex);
-                }
-
-                TypeCoercionHelper.Logger.LogWarning(
-                    ex,
-                    "Failed to map column '{Column}' to property '{Property}'.",
-                    rdr.GetName(ordinal),
-                    plan.Properties[i].Name);
-            }
-        }
-
-        return obj;
+        return plan.RowMapper(rdr, options.Strict);
     }
 
-    private static MapperPlan<T> BuildPlan<T>(DbDataReader reader, IMapperOptions options)
+    // A column that fails to read or convert throws a DataMappingException naming the column and property, with the cause
+    // kept, in either mode. The lenient default used to log the failure and leave the property at its default: a value the
+    // database did not store, which is a silent wrong result (review policy Ring 1 P0). Called from the catch around each
+    // column in the compiled row body.
+    private static void HandleColumnFailure(Exception ex, bool strict, DbDataReader rdr, int ordinal,
+        PropertyInfo property)
+    {
+        // A NULL into a non-nullable value type fails the same way.
+        if (IsNullIntoNonNullableValue(rdr, ordinal, property))
+        {
+            throw new DataMappingException(
+                $"Column '{rdr.GetName(ordinal)}' is NULL, but property '{property.Name}' is a non-nullable {property.PropertyType.Name}.",
+                SupportedDatabase.Unknown,
+                ex);
+        }
+
+        throw new DataMappingException(
+            $"Failed to map column '{rdr.GetName(ordinal)}' to property '{property.Name}'.",
+            SupportedDatabase.Unknown,
+            ex);
+    }
+
+    private static bool IsNullIntoNonNullableValue(DbDataReader rdr, int ordinal, PropertyInfo property) =>
+        NullabilityRules.IsNonNullable(property) && rdr.IsDBNull(ordinal);
+
+    private static readonly MethodInfo _handleColumnFailureMethod =
+        typeof(DataReaderMapper).GetMethod(nameof(HandleColumnFailure), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    private static readonly MethodInfo _isDbNullMethod = typeof(DbDataReader).GetMethod(nameof(DbDataReader.IsDBNull))!;
+
+    private static MapperPlan<T> BuildPlan<T>(DbDataReader reader, RecordsetShape shape, IMapperOptions options,
+        Func<int, Type?>? unresolved = null, TypeCoercionOptions? coercion = null,
+        Func<IDataRecord, int, Type, object>? unresolvedReader = null)
+        where T : class, new()
     {
         var type = typeof(T);
         var propertyLookup = GetPropertyLookup(type, options);
-
-        var ordinals = new List<int>();
-        var setters = new List<Action<T, DbDataReader>>();
-        var properties = new List<PropertyInfo>();
-        var skipNullChecks = new List<bool>();
+        var columns = new List<ColumnBinding<T>>();
 
         for (var i = 0; i < reader.FieldCount; i++)
         {
@@ -423,37 +453,104 @@ internal sealed class DataReaderMapper : IDataReaderMapper
 
             if (propertyLookup.TryGetValue(name, out var prop))
             {
-                ordinals.Add(i);
-                var fieldType = ResolveFieldType(reader, i);
+                var fieldType = shape.TypeAt(i);
                 var requiresCoercion = RequiresCoercion(fieldType, prop.PropertyType);
-                setters.Add(GetOrCreateSetter<T>(prop, fieldType, requiresCoercion, options.EnumMode, i));
-                properties.Add(prop);
+                // An Npgsql inet or interval column is read as Npgsql's own type, which the schema says once, here.
+                var npgsqlTyped = ColumnQuirkReads.NpgsqlTypedFor(reader, i, prop.PropertyType);
+                // A column declared with a native type (its ColumnAttribute) reads through its dialect's rule, as a gateway's does.
+                var nativeType = prop.GetCustomAttribute<ColumnAttribute>()?.NativeType;
+                var key = new SetterCacheKey(typeof(T), prop, fieldType, requiresCoercion, options.EnumMode, i, coercion, npgsqlTyped, nativeType);
+                var isUnresolved = IsUnresolved(i, unresolved);
                 // Non-nullable value types cannot hold null at the .NET level. Skip the IsDBNull
                 // guard for these columns — if the DB returns NULL for a non-nullable property,
-                // the typed getter will throw, which is the correct loud failure.
+                // the typed getter throws (DataMappingException when Strict; otherwise logged).
                 var propType = prop.PropertyType;
-                skipNullChecks.Add(propType.IsValueType && Nullable.GetUnderlyingType(propType) == null);
+                var skipNullCheck = propType.IsValueType && Nullable.GetUnderlyingType(propType) == null;
+                columns.Add(new ColumnBinding<T>(
+                    key,
+                    isUnresolved
+                        ? CreateUnresolvedSetter<T>(prop, fieldType, options.EnumMode, i, coercion, unresolvedReader)
+                        : null,
+                    skipNullCheck));
             }
         }
 
-        return new MapperPlan<T>(
-            ordinals.ToArray(),
-            properties.ToArray(),
-            setters.ToArray(),
-            skipNullChecks.ToArray());
+        var bindings = columns.ToArray();
+        return new MapperPlan<T>(bindings, CompileRowMapper<T>(bindings));
     }
 
     /// <summary>
-    /// Computes a long hash over the reader schema and mapping options.
-    /// Pure arithmetic — no string allocations (AssemblyQualifiedName is gone).
+    /// Compiles the whole row into one body (a new instance, then each mapped column read in place), so mapping a
+    /// row makes no delegate call per column. <paramref name="fixedStrict"/> bakes Strict in; without it the
+    /// compiled delegate takes it as an argument so one cached plan serves strict and lenient callers.
     /// </summary>
-    private static long BuildSchemaHash(DbDataReader reader, IMapperOptions options)
+    private static Func<DbDataReader, bool, T> CompileRowMapper<T>(ColumnBinding<T>[] columns)
+        where T : class, new()
     {
-        var hash = reader.FieldCount * 397L;
-        hash = unchecked(hash * 31L + (options.ColumnsOnly ? 1 : 0));
-        hash = unchecked(hash * 31L + (int)options.EnumMode);
+        var reader = Expression.Parameter(typeof(DbDataReader), "reader");
+        var strict = Expression.Parameter(typeof(bool), "strict");
+        var body = BuildRowBody(columns, reader, strict);
+        return Expression.Lambda<Func<DbDataReader, bool, T>>(body, reader, strict).Compile();
+    }
 
-        for (var i = 0; i < reader.FieldCount; i++)
+    private static Func<DbDataReader, T> CompileRowMapper<T>(ColumnBinding<T>[] columns, bool strict)
+        where T : class, new()
+    {
+        var reader = Expression.Parameter(typeof(DbDataReader), "reader");
+        var body = BuildRowBody(columns, reader, Expression.Constant(strict));
+        return Expression.Lambda<Func<DbDataReader, T>>(body, reader).Compile();
+    }
+
+    private static Expression BuildRowBody<T>(ColumnBinding<T>[] columns, ParameterExpression reader,
+        Expression strict) where T : class, new()
+    {
+        var obj = Expression.Variable(typeof(T), "obj");
+        var steps = new List<Expression> { Expression.Assign(obj, Expression.New(typeof(T))) };
+
+        foreach (var column in columns)
+        {
+            var key = column.Key;
+            var handlesNull = column.UnresolvedSetter != null; // its closure checks IsDBNull itself
+            Expression set = column.UnresolvedSetter != null
+                ? Expression.Invoke(Expression.Constant(column.UnresolvedSetter), obj, reader)
+                : BuildSetterBody<T>(key, obj, reader, out handlesNull);
+            if (!column.SkipNullCheck && !handlesNull)
+            {
+                // Inside the try: a provider can fail on the null check itself (TYPE-005).
+                set = Expression.IfThen(
+                    Expression.Not(Expression.Call(reader, _isDbNullMethod, Expression.Constant(key.Ordinal))),
+                    set);
+            }
+
+            var failure = Expression.Parameter(typeof(Exception), "ex");
+            steps.Add(Expression.TryCatch(
+                Expression.Block(typeof(void), set),
+                Expression.Catch(
+                    failure,
+                    Expression.Block(
+                        typeof(void),
+                        Expression.Call(_handleColumnFailureMethod, failure, strict, reader,
+                            Expression.Constant(key.Ordinal), Expression.Constant(key.Property))))));
+        }
+
+        steps.Add(obj);
+        return Expression.Block(typeof(T), new[] { obj }, steps);
+    }
+
+    /// <summary>
+    /// Builds the structural shape (post-NamePolicy names + resolved types) of the reader's
+    /// schema for use as a plan-cache key. This used to be a bare 64-bit rolling hash, so two
+    /// schemas that hash-collided silently shared one compiled plan; RecordsetShape's Equals
+    /// lets the dictionary confirm the match instead of trusting the hash as unique.
+    /// </summary>
+    private static RecordsetShape BuildSchemaShape(DbDataReader reader, IMapperOptions options,
+        Func<int, Type?>? unresolved = null)
+    {
+        var fieldCount = reader.FieldCount;
+        var names = new string[fieldCount];
+        var types = new Type[fieldCount];
+
+        for (var i = 0; i < fieldCount; i++)
         {
             var name = reader.GetName(i);
 
@@ -462,47 +559,91 @@ internal sealed class DataReaderMapper : IDataReaderMapper
                 name = options.NamePolicy(name);
             }
 
-            hash = unchecked(hash * 31L + StringComparer.OrdinalIgnoreCase.GetHashCode(name));
-
-            var fieldType = ResolveFieldType(reader, i);
-            hash = unchecked(hash * 31L + fieldType.GetHashCode());
+            names[i] = name;
+            types[i] = ResolveFieldType(reader, i, unresolved);
         }
 
-        return hash;
+        return new RecordsetShape(names, types, fieldCount);
     }
 
-    private static Action<T, DbDataReader> GetOrCreateSetter<T>(
-        PropertyInfo prop,
-        Type fieldType,
-        bool requiresCoercion,
-        EnumParseFailureMode enumMode,
-        int ordinal)
+    // The expression that reads this column and assigns it to the property of objParam, for composing into the row body.
+    // handlesNull: the expression reads the value once and treats DBNull as "leave the property alone" itself, so the
+    // row body adds no IsDBNull call of its own.
+    internal static Expression BuildSetterBody<T>(SetterCacheKey key, ParameterExpression objParam,
+        ParameterExpression readerParam, out bool handlesNull)
     {
-        var key = new SetterCacheKey(typeof(T), prop, fieldType, requiresCoercion, enumMode, ordinal);
-        return (Action<T, DbDataReader>)_setterCache.GetOrAdd(key, static k => CompileSetter<T>(k));
-    }
-
-    private static Action<T, DbDataReader> CompileSetter<T>(SetterCacheKey key)
-    {
-        var objParam = Expression.Parameter(typeof(T), "target");
-        var readerParam = Expression.Parameter(typeof(DbDataReader), "reader");
-
+        handlesNull = false;
         var propertyAccess = Expression.Property(objParam, key.Property);
         var targetType = key.Property.PropertyType;
         var underlyingTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
 
+        // The primary rules shared with CompiledMapperFactory: the dialect's native-column rule, the statement reads, the
+        // quirk reads. The assignment they return checks NULL itself only when it says so.
+        if (ColumnReadRules.TryBuild(readerParam, key.Ordinal, key.FieldType, targetType, key.Coercion, key.NpgsqlTyped,
+                key.NativeType, propertyAccess, out var selfGuarded) is { } primary)
+        {
+            handlesNull = selfGuarded;
+            return primary;
+        }
+
         Expression valueExpression;
-        if (key.RequiresCoercion)
+        if (underlyingTarget == typeof(Stream) && typeof(Stream).IsAssignableFrom(key.FieldType))
+        {
+            // DuckDB returns BLOBs as UnmanagedMemoryStream instances backed by the active reader;
+            // copy them while the reader is valid instead of assigning the provider stream.
+            var getValueMethod = typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetValue))!;
+            var rawValue = Expression.Call(readerParam, getValueMethod, Expression.Constant(key.Ordinal));
+            var materialize = typeof(ProviderStreamMaterializer).GetMethod(nameof(ProviderStreamMaterializer.Materialize))!;
+            valueExpression = Expression.Convert(Expression.Call(materialize, rawValue), targetType);
+        }
+        else if (underlyingTarget.IsEnum && EnumFastPath.Reads(key.FieldType))
+        {
+            // An integer column into an enum: a defined member is converted with no boxing; any other value is
+            // converted by the full conversion (the same one used when the column is not an integer), so its
+            // rules and failure modes are unchanged.
+            var integer = Expression.Convert(
+                Expression.Call(readerParam, TypedGetter(key.FieldType) ??
+                                             _getFieldValueGenericMethod.MakeGenericMethod(key.FieldType),
+                    Expression.Constant(key.Ordinal)),
+                typeof(long));
+            var fullConversion = pengdows.crud.types.coercion.ConverterResolution.ResolveCoercer(key.FieldType, targetType, key.EnumMode, key.Coercion);
+            var resolve = (targetType == underlyingTarget ? EnumFastPath.ResolveMethod : EnumFastPath.ResolveNullableMethod)
+                .MakeGenericMethod(underlyingTarget);
+            valueExpression = Expression.Call(resolve, integer, Expression.Constant(fullConversion));
+        }
+        else if (key.RequiresCoercion)
         {
             if (!TryBuildDirectReadExpression(key, readerParam, targetType, underlyingTarget, out valueExpression))
             {
-                // Fallback: GetValue() returns boxed object; coercer returns boxed result; then unbox.
+                // Fallback: one GetValue (DBNull is the null check), the coercer's boxed result, then unbox.
                 var getValueMethod = typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetValue))!;
-                var rawValue = Expression.Call(readerParam, getValueMethod, Expression.Constant(key.Ordinal));
-                var coercer = TypeCoercionHelper.ResolveCoercer(key.FieldType, targetType, key.EnumMode);
-                var invokeCoercer = Expression.Invoke(Expression.Constant(coercer), rawValue);
-                valueExpression = Expression.Convert(invokeCoercer, targetType);
+                var stored = Expression.Variable(typeof(object), "value");
+                var coercer = pengdows.crud.types.coercion.ConverterResolution.ResolveCoercer(key.FieldType, targetType, key.EnumMode, key.Coercion);
+                handlesNull = true;
+                var assign = Expression.Assign(propertyAccess,
+                    Expression.Convert(Expression.Invoke(Expression.Constant(coercer), stored), targetType));
+                return Expression.Block(
+                    new[] { stored },
+                    Expression.Assign(stored, Expression.Call(readerParam, getValueMethod, Expression.Constant(key.Ordinal))),
+                    Expression.IfThenElse(
+                        Expression.TypeIs(stored, typeof(DBNull)),
+                        NullIntoNonNullable(readerParam, key, targetType),
+                        assign));
             }
+        }
+        else if (!key.FieldType.IsValueType && key.FieldType != typeof(string) && !targetType.IsValueType)
+        {
+            // A reference-type column read into a reference-type property (BitArray, char[], a spatial value): one
+            // GetValue, whose DBNull is the null check.
+            var stored = Expression.Variable(typeof(object), "value");
+            handlesNull = true;
+            return Expression.Block(
+                new[] { stored },
+                Expression.Assign(stored, Expression.Call(readerParam,
+                    typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetValue))!, Expression.Constant(key.Ordinal))),
+                Expression.IfThen(
+                    Expression.Not(Expression.TypeIs(stored, typeof(DBNull))),
+                    Expression.Assign(propertyAccess, Expression.Convert(stored, targetType))));
         }
         else
         {
@@ -512,26 +653,49 @@ internal sealed class DataReaderMapper : IDataReaderMapper
                 var getValueMethod = typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetValue))!;
                 rawValue = Expression.Call(readerParam, getValueMethod, Expression.Constant(key.Ordinal));
             }
+            else if (key.FieldType == typeof(decimal))
+            {
+                // Sap.Data.Hana's GetValue returns its own HanaDecimal, so GetFieldValue<decimal> (a cast
+                // of it) throws; GetDecimal returns the value (TYPE-002).
+                var getDecimalMethod = typeof(DbDataReader).GetMethod(nameof(DbDataReader.GetDecimal))!;
+                rawValue = Expression.Call(readerParam, getDecimalMethod, Expression.Constant(key.Ordinal));
+            }
+            else if (key.FieldType == typeof(double) || key.FieldType == typeof(float))
+            {
+                // A driver that rejects a non-finite number's text in its typed getter (Snowflake's "inf") still yields the
+                // infinity: the same read the compiled mapper makes (FloatingPointReads).
+                rawValue = Expression.Call(
+                    typeof(pengdows.crud.@internal.FloatingPointReads).GetMethod(key.FieldType == typeof(double)
+                        ? nameof(pengdows.crud.@internal.FloatingPointReads.ReadDouble)
+                        : nameof(pengdows.crud.@internal.FloatingPointReads.ReadSingle))!,
+                    Expression.Convert(readerParam, typeof(IDataRecord)), Expression.Constant(key.Ordinal));
+            }
+            else if (TypedGetter(key.FieldType) is { } typedGetter)
+            {
+                // The provider's own getter for the column's type, as the gateway reads it: several
+                // providers dispatch GetFieldValue<T> through a type switch, slow for a reference type
+                // such as string (PERF-026).
+                rawValue = Expression.Call(readerParam, typedGetter, Expression.Constant(key.Ordinal));
+            }
             else
             {
                 var getFieldValueMethod = _getFieldValueGenericMethod.MakeGenericMethod(key.FieldType);
                 rawValue = Expression.Call(readerParam, getFieldValueMethod, Expression.Constant(key.Ordinal));
             }
 
-            if (targetType == key.FieldType)
+            if (underlyingTarget == typeof(DateTime) && key.FieldType == typeof(DateTime))
+            {
+                // Unspecified reads as UTC, as on the gateway (DRY-003).
+                Expression normalized = Expression.Call(ColumnConversion.NormalizeDateTime, rawValue);
+                valueExpression = targetType != underlyingTarget ? Expression.Convert(normalized, targetType) : normalized;
+            }
+            else if (targetType == key.FieldType)
             {
                 valueExpression = rawValue;
             }
-            else if (underlyingTarget == typeof(bool) && IsNumericType(key.FieldType))
+            else if (NumericExpressions.Handles(key.FieldType, underlyingTarget))
             {
-                var nonZero = Expression.NotEqual(rawValue, Expression.Default(key.FieldType));
-                valueExpression = targetType != underlyingTarget
-                    ? Expression.Convert(nonZero, targetType)
-                    : nonZero;
-            }
-            else if (IsNumericType(key.FieldType) && IsNumericType(underlyingTarget))
-            {
-                var converted = BuildNumericConversion(rawValue, key.FieldType, underlyingTarget);
+                var converted = NumericExpressions.Convert(rawValue, key.FieldType, underlyingTarget);
                 valueExpression = targetType != underlyingTarget
                     ? Expression.Convert(converted, targetType)
                     : converted;
@@ -542,10 +706,16 @@ internal sealed class DataReaderMapper : IDataReaderMapper
             }
         }
 
-        var assignment = Expression.Assign(propertyAccess, valueExpression);
-        var lambda = Expression.Lambda<Action<T, DbDataReader>>(assignment, objParam, readerParam);
-        return lambda.Compile();
+        return Expression.Assign(propertyAccess, valueExpression);
     }
+
+    // The typed getter for the column's type, as the gateway reads it. Not Int64 (Informix.Net.Core's
+    // GetInt64 rejects BIGSERIAL, which GetFieldValue<long> reads) nor decimal (read with GetDecimal
+    // above for Sap.Data.Hana).
+    private static MethodInfo? TypedGetter(Type fieldType) =>
+        fieldType == typeof(long) || fieldType == typeof(decimal)
+            ? null
+            : ReaderGetters.TypedGetter(typeof(DbDataReader), fieldType);
 
     private static bool RequiresCoercion(Type fieldType, Type propertyType)
     {
@@ -565,12 +735,12 @@ internal sealed class DataReaderMapper : IDataReaderMapper
             return false;
         }
 
-        if (IsNumericType(fieldType) && IsNumericType(targetType))
+        if (NumericTypes.IsNumeric(fieldType) && NumericTypes.IsNumeric(targetType))
         {
             return false;
         }
 
-        if (targetType == typeof(bool) && IsNumericType(fieldType))
+        if (targetType == typeof(bool) && NumericTypes.IsNumeric(fieldType))
         {
             return false;
         }
@@ -578,118 +748,19 @@ internal sealed class DataReaderMapper : IDataReaderMapper
         return true;
     }
 
-    private static Expression BuildNumericConversion(Expression rawValue, Type sourceType, Type targetType)
-    {
-        if (sourceType == targetType)
-        {
-            return rawValue;
-        }
-
-        // Integral → integral narrowing (e.g. long → int, long → short, int → byte).
-        // Use unchecked conversion — in a DB context the schema is trusted to fit.
-        // Emits conv.i4 / conv.i2 / etc. (1 CPU instruction, no overflow branch).
-        if (IsIntegralType(sourceType) && IsIntegralType(targetType))
-        {
-            return Expression.Convert(rawValue, targetType);
-        }
-
-        // float/double/decimal → integral: use Convert.ToXxx for rounding semantics.
-        if (IsIntegralType(targetType) && !IsIntegralType(sourceType))
-        {
-            var method = ResolveConvertMethod(targetType, sourceType);
-            if (method != null)
-            {
-                return Expression.Call(method, rawValue);
-            }
-        }
-
-        if (targetType == typeof(decimal) && (sourceType == typeof(double) || sourceType == typeof(float)))
-        {
-            var method = ResolveConvertMethod(targetType, sourceType);
-            if (method != null)
-            {
-                return Expression.Call(method, rawValue);
-            }
-        }
-
-        if ((targetType == typeof(double) || targetType == typeof(float)) && sourceType == typeof(decimal))
-        {
-            var method = ResolveConvertMethod(targetType, sourceType);
-            if (method != null)
-            {
-                return Expression.Call(method, rawValue);
-            }
-        }
-
-        return Expression.ConvertChecked(rawValue, targetType);
-    }
-
-    private static MethodInfo? ResolveConvertMethod(Type targetType, Type sourceType)
-    {
-        var methodName = targetType switch
-        {
-            var t when t == typeof(byte) => nameof(Convert.ToByte),
-            var t when t == typeof(sbyte) => nameof(Convert.ToSByte),
-            var t when t == typeof(short) => nameof(Convert.ToInt16),
-            var t when t == typeof(ushort) => nameof(Convert.ToUInt16),
-            var t when t == typeof(int) => nameof(Convert.ToInt32),
-            var t when t == typeof(uint) => nameof(Convert.ToUInt32),
-            var t when t == typeof(long) => nameof(Convert.ToInt64),
-            var t when t == typeof(ulong) => nameof(Convert.ToUInt64),
-            var t when t == typeof(float) => nameof(Convert.ToSingle),
-            var t when t == typeof(double) => nameof(Convert.ToDouble),
-            var t when t == typeof(decimal) => nameof(Convert.ToDecimal),
-            _ => string.Empty
-        };
-
-        if (string.IsNullOrEmpty(methodName))
-        {
-            return null;
-        }
-
-        return typeof(Convert).GetMethod(methodName, new[] { sourceType });
-    }
-
-    private static bool IsNumericType(Type type)
-    {
-        return Type.GetTypeCode(type) switch
-        {
-            TypeCode.Byte => true,
-            TypeCode.SByte => true,
-            TypeCode.Int16 => true,
-            TypeCode.UInt16 => true,
-            TypeCode.Int32 => true,
-            TypeCode.UInt32 => true,
-            TypeCode.Int64 => true,
-            TypeCode.UInt64 => true,
-            TypeCode.Single => true,
-            TypeCode.Double => true,
-            TypeCode.Decimal => true,
-            _ => false
-        };
-    }
-
-    private static bool IsIntegralType(Type type)
-    {
-        return Type.GetTypeCode(type) switch
-        {
-            TypeCode.Byte => true,
-            TypeCode.SByte => true,
-            TypeCode.Int16 => true,
-            TypeCode.UInt16 => true,
-            TypeCode.Int32 => true,
-            TypeCode.UInt32 => true,
-            TypeCode.Int64 => true,
-            TypeCode.UInt64 => true,
-            _ => false
-        };
-    }
-
-    private static Type ResolveFieldType(DbDataReader reader, int ordinal)
+    private static Type ResolveFieldType(DbDataReader reader, int ordinal, Func<int, Type?>? unresolved = null)
     {
         try
         {
-            return reader.GetFieldType(ordinal);
+            // Null for a CLR type whose assembly isn't loaded (SqlClient on hierarchyid); the
+            // dialect may still read it (TYPE-016), otherwise GetValue reports it.
+            return reader.GetFieldType(ordinal) ?? unresolved?.Invoke(ordinal) ?? typeof(object);
+        }
+        catch (InvalidCastException)
+        {
+            // Npgsql throws for a type it has no handler for (PostGIS without NetTopologySuite);
+            // the dialect may still read it (TYPE-002).
+            return unresolved?.Invoke(ordinal) ?? typeof(object);
         }
         catch (InvalidOperationException)
         {
@@ -697,95 +768,55 @@ internal sealed class DataReaderMapper : IDataReaderMapper
         }
     }
 
-    private static object? CoerceValue(
-        object? value,
-        PropertyInfo property,
-        Type fieldType,
-        EnumParseFailureMode enumMode)
-    {
-        if (Utils.IsNullOrDbNull(value))
-        {
-            return null;
-        }
+    private static bool IsUnresolved(int ordinal, Func<int, Type?>? unresolved) =>
+        unresolved?.Invoke(ordinal) is not null;
 
-        try
+    // A column the provider reports no field type for can't use the compiled GetValue/GetFieldValue
+    // setters; it is read by type through UnresolvedColumnReader, then coerced as usual (TYPE-016).
+    private static Action<T, DbDataReader> CreateUnresolvedSetter<T>(PropertyInfo prop, Type fieldType,
+        EnumParseFailureMode enumMode, int ordinal, TypeCoercionOptions? coercion,
+        Func<IDataRecord, int, Type, object>? unresolvedReader)
+    {
+        var coercer = pengdows.crud.types.coercion.ConverterResolution.ResolveCoercer(fieldType, prop.PropertyType, enumMode, coercion);
+        var read = unresolvedReader ?? UnresolvedColumnReader.Read;
+        // A NULL leaves the property alone, as every other column path does: writing null stored a
+        // struct property's default and overwrote initializers (REV-065).
+        var nonNullableValue = prop.PropertyType.IsValueType && Nullable.GetUnderlyingType(prop.PropertyType) == null;
+        return (target, reader) =>
         {
-            return TypeCoercionHelper.Coerce(value!, fieldType, property.PropertyType);
-        }
-        catch (Exception ex) when (TryHandleEnumFailure(value!, property, enumMode, ex, out var handled))
-        {
-            return handled;
-        }
+            if (!reader.IsDBNull(ordinal))
+            {
+                prop.SetValue(target, coercer(read(reader, ordinal, fieldType)));
+            }
+            else if (nonNullableValue)
+            {
+                // Leaving it alone would keep the property's default (0, false, the empty Guid): a NULL into a
+                // non-nullable value type fails, naming the column, in either mode.
+                throw new DataMappingException(
+                    $"Column '{reader.GetName(ordinal)}' is NULL, but property '{prop.Name}' is a non-nullable {prop.PropertyType.Name}.",
+                    SupportedDatabase.Unknown);
+            }
+        };
     }
 
-    private static bool TryHandleEnumFailure(
-        object value,
-        PropertyInfo property,
-        EnumParseFailureMode enumMode,
-        Exception exception,
-        out object? result)
-    {
-        var enumType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-        if (!enumType.IsEnum)
-        {
-            result = default;
-            return false;
-        }
-
-        if (enumMode == EnumParseFailureMode.Throw)
-        {
-            result = default;
-            return false;
-        }
-
-        switch (enumMode)
-        {
-            case EnumParseFailureMode.SetNullAndLog:
-                TypeCoercionHelper.Logger.LogWarning(
-                    exception,
-                    "Failed to coerce value to enum property {Property} of type {EnumType}.",
-                    property.Name,
-                    enumType);
-                if (Nullable.GetUnderlyingType(property.PropertyType) != null)
-                {
-                    result = null;
-                    return true;
-                }
-
-                var fallback = Activator.CreateInstance(Enum.GetUnderlyingType(enumType))!;
-                result = Enum.ToObject(enumType, fallback);
-                return true;
-            case EnumParseFailureMode.SetDefaultValue:
-                if (Nullable.GetUnderlyingType(property.PropertyType) != null)
-                {
-                    result = null;
-                    return true;
-                }
-
-                var defaultValue = Activator.CreateInstance(Enum.GetUnderlyingType(enumType))!;
-                result = Enum.ToObject(enumType, defaultValue);
-                return true;
-            default:
-                result = null;
-                return false;
-        }
-    }
-
-    private readonly record struct SetterCacheKey(
+    internal readonly record struct SetterCacheKey(
         Type TargetType,
         PropertyInfo Property,
         Type FieldType,
         bool RequiresCoercion,
         EnumParseFailureMode EnumMode,
-        int Ordinal);
+        int Ordinal,
+        TypeCoercionOptions? Coercion,
+        bool NpgsqlTyped = false,
+        string? NativeType = null);
 
     private readonly record struct PropertyLookupCacheKey(Type Type, bool ColumnsOnly);
 
-    private sealed record MapperPlan<T>(
-        int[] Ordinals,
-        PropertyInfo[] Properties,
-        Action<T, DbDataReader>[] Setters,
-        bool[] SkipNullCheck);
+    // What one result-set column needs to be read into its property (and whether the dialect reads it itself).
+    private sealed record ColumnBinding<T>(SetterCacheKey Key, Action<T, DbDataReader>? UnresolvedSetter,
+        bool SkipNullCheck);
+
+    private sealed record MapperPlan<T>(ColumnBinding<T>[] Columns, Func<DbDataReader, bool, T> RowMapper);
 
     private static IReadOnlyDictionary<string, PropertyInfo> GetPropertyLookup(Type type, IMapperOptions options)
     {
@@ -845,6 +876,25 @@ internal sealed class DataReaderMapper : IDataReaderMapper
     /// <c>false</c> when the pair is not handled here and the caller should fall back to the
     /// generic coercer path.
     /// </returns>
+    // The conversions both mappers share (DRY-003): Guid bytes through the gateway's reader, and the
+    // typed date, time and Guid coercions of TypedCoercions, read from the column's typed getter.
+    // A NULL into a non-nullable value type: a fresh property keeps its default otherwise (0, false, the empty Guid), which
+    // is data the database never stored. The statement throws, naming the column, in either mode. A nullable or reference
+    // property takes NULL as "leave it alone", as before.
+    private static Expression NullIntoNonNullable(ParameterExpression readerParam, SetterCacheKey key, Type targetType)
+    {
+        if (!NullabilityRules.IsNonNullable(key.Property))
+        {
+            return Expression.Empty();
+        }
+
+        return Expression.Throw(Expression.Call(_nullIntoNonNullableMethod, readerParam,
+            Expression.Constant(key.Ordinal), Expression.Constant(key.Property.Name), Expression.Constant(targetType)));
+    }
+
+    private static readonly MethodInfo _nullIntoNonNullableMethod = typeof(NullabilityRules).GetMethod(
+        nameof(NullabilityRules.NullIntoNonNullableException), BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+
     private static bool TryBuildDirectReadExpression(
         SetterCacheKey key,
         ParameterExpression readerParam,
@@ -852,88 +902,50 @@ internal sealed class DataReaderMapper : IDataReaderMapper
         Type underlyingTarget,
         out Expression valueExpression)
     {
-        var fieldType = key.FieldType;
         var ordinalConst = Expression.Constant(key.Ordinal);
-        var isNullable = targetType != underlyingTarget; // targetType is Nullable<underlyingTarget>
-
-        // string → DateTime / DateTime?
-        // Use reader.GetDateTime(ordinal) directly rather than GetFieldValue<string>() +
-        // CoerceDateTimeFromString(). Delegating to the DB driver:
-        //   • avoids allocating an intermediate C# string
-        //   • uses a single DateTime.Parse call (no DateTimeOffset.TryParse first attempt)
-        //   • matches what Dapper emits and what CompiledMapperFactory does for drivers
-        //     that natively return typeof(DateTime) from GetFieldType()
-        // NormalizeDateTime then applies the same UTC policy as every other path.
-        if (fieldType == typeof(string) && underlyingTarget == typeof(DateTime))
+        Expression? converted = null;
+        if (key.FieldType == typeof(byte[]) && underlyingTarget == typeof(Guid))
         {
-            var rawDt = Expression.Call(readerParam, _getDateTimeMethod, ordinalConst);
-            var normalized = Expression.Call(_normalizeDateTimeMethod, rawDt);
-            valueExpression = isNullable ? Expression.Convert(normalized, targetType) : normalized;
-            return true;
+            // In the dialect's Guid byte order (SqlDialect.StoresGuidBytesBigEndian, TYPE-002); a reader
+            // with no dialect uses .NET's mixed-endian order. Exactly 16 bytes (COR-003/COR-014).
+            converted = Expression.Call(_readGuidFromBytesMethod, Expression.Convert(readerParam, typeof(IDataRecord)),
+                ordinalConst, Expression.Constant(key.Coercion?.GuidBytesBigEndian ?? false));
+        }
+        else if (key.FieldType == typeof(double) && underlyingTarget == typeof(float))
+        {
+            // Read through FloatingPointReads (a driver's typed getter can reject a non-finite number's text), then narrowed.
+            converted = Expression.Convert(
+                Expression.Call(typeof(pengdows.crud.@internal.FloatingPointReads).GetMethod(
+                    nameof(pengdows.crud.@internal.FloatingPointReads.ReadDouble))!,
+                    Expression.Convert(readerParam, typeof(IDataRecord)), ordinalConst),
+                typeof(float));
+        }
+        else if (key.FieldType == typeof(float) && underlyingTarget == typeof(double))
+        {
+            converted = Expression.Convert(
+                Expression.Call(typeof(pengdows.crud.@internal.FloatingPointReads).GetMethod(
+                    nameof(pengdows.crud.@internal.FloatingPointReads.ReadSingle))!,
+                    Expression.Convert(readerParam, typeof(IDataRecord)), ordinalConst),
+                typeof(double));
+        }
+        else if (TypedCoercions.Find(key.FieldType, underlyingTarget) is { } typedCoercion)
+        {
+            var getter = TypedGetter(key.FieldType) ?? _getFieldValueGenericMethod.MakeGenericMethod(key.FieldType);
+            converted = Expression.Call(typedCoercion, Expression.Call(readerParam, getter, ordinalConst),
+                Expression.Constant(key.Coercion ?? TypeCoercionOptions.Default, typeof(TypeCoercionOptions)));
         }
 
-        // string → DateTimeOffset / DateTimeOffset?
-        if (fieldType == typeof(string) && underlyingTarget == typeof(DateTimeOffset))
+        if (converted == null)
         {
-            var getStr = _getFieldValueGenericMethod.MakeGenericMethod(typeof(string));
-            var rawStr = Expression.Call(readerParam, getStr, ordinalConst);
-            var parsed = Expression.Call(_coerceDateTimeOffsetFromStringMethod, rawStr);
-            valueExpression = isNullable ? Expression.Convert(parsed, targetType) : parsed;
-            return true;
+            valueExpression = null!;
+            return false;
         }
 
-        // DateTime → DateTimeOffset / DateTimeOffset?
-        if (fieldType == typeof(DateTime) && underlyingTarget == typeof(DateTimeOffset))
-        {
-            var getDateTime = _getFieldValueGenericMethod.MakeGenericMethod(typeof(DateTime));
-            var rawDt = Expression.Call(readerParam, getDateTime, ordinalConst);
-            var converted = Expression.Call(_coerceDateTimeOffsetFromDateTimeMethod, rawDt);
-            valueExpression = isNullable ? Expression.Convert(converted, targetType) : converted;
-            return true;
-        }
-
-        // string → Guid / Guid?
-        if (fieldType == typeof(string) && underlyingTarget == typeof(Guid))
-        {
-            var getStr = _getFieldValueGenericMethod.MakeGenericMethod(typeof(string));
-            var rawStr = Expression.Call(readerParam, getStr, ordinalConst);
-            var parsed = Expression.Call(_guidParseMethod, rawStr);
-            valueExpression = isNullable ? Expression.Convert(parsed, targetType) : parsed;
-            return true;
-        }
-
-        // byte[] → Guid / Guid?
-        // NOTE: new Guid(byte[]) uses .NET's mixed-endian layout (Data1/2/3 little-endian).
-        // This is correct when the driver returns raw bytes from a column that was written
-        // with the base SqlDialect.SerializeGuidAsBinary (also mixed-endian).
-        // If a dialect overrides SerializeGuidAsBinary to write big-endian bytes (e.g. Firebird),
-        // its driver MUST return a native Guid for the column — not byte[] — so this path is
-        // never reached and the byte-order mismatch never occurs.
-        if (fieldType == typeof(byte[]) && underlyingTarget == typeof(Guid))
-        {
-            var getBytes = _getFieldValueGenericMethod.MakeGenericMethod(typeof(byte[]));
-            var rawBytes = Expression.Call(readerParam, getBytes, ordinalConst);
-            var newGuid = Expression.New(_guidFromBytesConstructor, rawBytes);
-            valueExpression = isNullable ? Expression.Convert(newGuid, targetType) : newGuid;
-            return true;
-        }
-
-        valueExpression = null!;
-        return false;
+        valueExpression = targetType != underlyingTarget ? Expression.Convert(converted, targetType) : converted;
+        return true;
     }
 
-    private static MethodInfo ResolveGetFieldValueMethod()
-    {
-        var methods = typeof(DbDataReader).GetMethods(BindingFlags.Instance | BindingFlags.Public);
-        for (var i = 0; i < methods.Length; i++)
-        {
-            var method = methods[i];
-            if (method.IsGenericMethodDefinition && method.Name == nameof(DbDataReader.GetFieldValue))
-            {
-                return method;
-            }
-        }
+    private static readonly MethodInfo _readGuidFromBytesMethod = typeof(pengdows.crud.types.coercion.BinaryCoercion).GetMethod(
+        nameof(pengdows.crud.types.coercion.BinaryCoercion.ReadGuidFromBytes), new[] { typeof(IDataRecord), typeof(int), typeof(bool) })!;
 
-        throw new InvalidOperationException("DbDataReader.GetFieldValue<T> method not found.");
-    }
 }

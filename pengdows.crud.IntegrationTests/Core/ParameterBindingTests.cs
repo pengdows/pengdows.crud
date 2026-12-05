@@ -2,6 +2,7 @@ using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.IntegrationTests.Infrastructure;
 using System.Data;
+using System.Linq;
 using testbed;
 using Xunit.Abstractions;
 
@@ -28,10 +29,22 @@ public class ParameterBindingTests : DatabaseTestBase
     {
         await RunTestAgainstAllProvidersAsync(async (provider, context) =>
         {
+            if (!context.Dialect.SupportsNamedParameters)
+            {
+                // Capability: positional markers ("?") bind one value each, so a single parameter
+                // cannot be referenced twice (SupportsNamedParameters = false: Informix).
+                Output.WriteLine($"Skipping for {provider}: SupportsNamedParameters is false");
+                return;
+            }
+
             // Arrange
             var helper = new TableGateway<RoundTripEntity, long>(context);
             var id = DateTime.UtcNow.Ticks;
-            await helper.CreateAsync(new RoundTripEntity { Id = id, TextValue = "DualBind" }, context);
+            // DateTimeOffsetValue is set because its CLR default (year 1) is outside Spanner's
+            // timestamp range ("P0001: timestamp out of range"); it is irrelevant to this test.
+            await helper.CreateAsync(
+                new RoundTripEntity { Id = id, TextValue = "DualBind", DateTimeOffsetValue = DateTimeOffset.UtcNow },
+                context);
 
             // Derive specific marker from MakeParameterName
             var marker = context.MakeParameterName("p").Substring(0, 1);
@@ -68,7 +81,12 @@ public class ParameterBindingTests : DatabaseTestBase
             // Arrange
             var helper = new TableGateway<RoundTripEntity, long>(context);
             var id = DateTime.UtcNow.Ticks + 1;
-            await helper.CreateAsync(new RoundTripEntity { Id = id, TextValue = "NullTest", TextNullable = null },
+            // DateTimeOffsetValue: see BindSameParameterMultipleTimes_WorksSuccessfully.
+            await helper.CreateAsync(
+                new RoundTripEntity
+                {
+                    Id = id, TextValue = "NullTest", TextNullable = null, DateTimeOffsetValue = DateTimeOffset.UtcNow
+                },
                 context);
 
             var p0 = context.MakeParameterName("p0");
@@ -102,13 +120,44 @@ public class ParameterBindingTests : DatabaseTestBase
             var pBool = context.MakeParameterName("pBool");
             var pString = context.MakeParameterName("pString");
 
-            var sql = provider == SupportedDatabase.Firebird
-                ? $"SELECT CAST({pInt} AS INTEGER), CAST({pLong} AS BIGINT), CAST({pDecimal} AS DECIMAL(18,4)), CAST({pBool} AS SMALLINT), CAST({pString} AS VARCHAR(100)) FROM RDB$DATABASE"
-                : $"SELECT {pInt}, {pLong}, {pDecimal}, {pBool}, {pString}";
+            var sql = provider switch
+            {
+                SupportedDatabase.Firebird =>
+                    $"SELECT CAST({pInt} AS INTEGER), CAST({pLong} AS BIGINT), CAST({pDecimal} AS DECIMAL(18,4)), CAST({pBool} AS SMALLINT), CAST({pString} AS VARCHAR(100)) FROM RDB$DATABASE",
+                // InterBase: same as Firebird, but NUMERIC(18,0) is its 64-bit integer (no BIGINT) (HARN-011).
+                SupportedDatabase.InterBase =>
+                    $"SELECT CAST({pInt} AS INTEGER), CAST({pLong} AS NUMERIC(18,0)), CAST({pDecimal} AS DECIMAL(18,4)), CAST({pBool} AS SMALLINT), CAST({pString} AS VARCHAR(100)) FROM RDB$DATABASE",
+                // SAP HANA needs a FROM clause (DUMMY) and a type for each positional "?" (HARN-011).
+                SupportedDatabase.SapHana =>
+                    $"SELECT CAST({pInt} AS INTEGER), CAST({pLong} AS BIGINT), CAST({pDecimal} AS DECIMAL(18,4)), CAST({pBool} AS BOOLEAN), CAST({pString} AS NVARCHAR(100)) FROM DUMMY",
+                // Db2 needs a FROM clause and rejects an untyped "?" in a SELECT list (SQL0418N).
+                SupportedDatabase.Db2 =>
+                    $"SELECT CAST({pInt} AS INTEGER), CAST({pLong} AS BIGINT), CAST({pDecimal} AS DECIMAL(18,4)), CAST({pBool} AS SMALLINT), CAST({pString} AS VARCHAR(100)) FROM SYSIBM.SYSDUMMY1",
+                // Informix needs a FROM clause (sysmaster:sysdual has exactly one row) and a type
+                // for each positional "?" in a SELECT list.
+                SupportedDatabase.Informix =>
+                    $"SELECT CAST({pInt} AS INTEGER), CAST({pLong} AS BIGINT), CAST({pDecimal} AS DECIMAL(18,4)), CAST({pBool} AS SMALLINT), CAST({pString} AS VARCHAR(100)) FROM sysmaster:sysdual",
+                // Spanner's PostgreSQL interface reports the wrong result type for a bare parameter
+                // echo of int/long/decimal/bool (Npgsql then misreads the payload), so those need a
+                // CAST for type context.
+                SupportedDatabase.Spanner =>
+                    $"SELECT CAST({pInt} AS INTEGER), CAST({pLong} AS BIGINT), CAST({pDecimal} AS NUMERIC), CAST({pBool} AS BOOLEAN), {pString}",
+                // Access needs a FROM clause (it has no dual table) and a conversion function around
+                // each "?" for type context - an untyped "?" in a select list crashes the ACE engine
+                // outright (it killed the test host). A long is read through CDbl: CLng is 32-bit.
+                SupportedDatabase.Access =>
+                    $"SELECT CLng({pInt}), CDbl({pLong}), CDbl({pDecimal}), CBool({pBool}), CStr({pString}) FROM {context.WrapObjectName("dual_one")}",
+                _ => $"SELECT {pInt}, {pLong}, {pDecimal}, {pBool}, {pString}"
+            };
 
             if (provider == SupportedDatabase.Oracle)
             {
                 sql += " FROM DUAL";
+            }
+
+            if (provider == SupportedDatabase.Access)
+            {
+                await CreateSingleRowTableAsync(context);
             }
 
             await using var container = context.CreateSqlContainer(sql);
@@ -127,6 +176,30 @@ public class ParameterBindingTests : DatabaseTestBase
             Assert.NotNull(reader.GetValue(2));
             Assert.NotNull(reader.GetValue(3));
             Assert.NotNull(reader.GetValue(4));
+        });
+    }
+
+    /// <summary>
+    /// The detected database's dialect renders the parameter marker its provider binds (ported
+    /// from the testbed's VerifyParameterMarker). Positional providers render a bare "?".
+    /// </summary>
+    [SkippableFact]
+    public async Task MakeParameterName_UsesTheDetectedDatabasesMarker()
+    {
+        await RunTestAgainstAllProvidersAsync((provider, context) =>
+        {
+            var expected = provider switch
+            {
+                SupportedDatabase.Snowflake or SupportedDatabase.Oracle or SupportedDatabase.FlatFile => ":",
+                SupportedDatabase.DuckDB => "$",
+                // Informix, SAP HANA and Access drivers bind positionally only.
+                SupportedDatabase.Informix or SupportedDatabase.SapHana or SupportedDatabase.Access => "?",
+                _ => "@"
+            };
+
+            var rendered = context.MakeParameterName("p0");
+            Assert.StartsWith(expected, rendered, StringComparison.Ordinal);
+            return Task.CompletedTask;
         });
     }
 }

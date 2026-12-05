@@ -25,10 +25,14 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
 using pengdows.crud.@internal;
 using pengdows.crud.attributes;
+using pengdows.crud.configuration;
 using pengdows.crud.dialects;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions;
+using pengdows.crud.fakeDb;
 using pengdows.crud.infrastructure;
 using pengdows.crud.metrics;
 using pengdows.crud.threading;
@@ -47,6 +51,7 @@ public class TableGatewayBatchTests : IAsyncLifetime
     private readonly IDatabaseContext _mysqlContext;
     private readonly IDatabaseContext _sqlServerContext;
     private readonly IDatabaseContext _snowflakeContext;
+    private readonly IDatabaseContext _oracleContext;
     private readonly TypeMapRegistry _typeMap;
     private readonly IAuditValueResolver _audit;
 
@@ -76,18 +81,27 @@ public class TableGatewayBatchTests : IAsyncLifetime
         snowflakeFactory.EnableDataPersistence = true;
         _snowflakeContext =
             new DatabaseContext("Account=xyz;EmulatedProduct=Snowflake", snowflakeFactory, _typeMap);
+
+        var oracleFactory = new fakeDbFactory(SupportedDatabase.Oracle);
+        oracleFactory.EnableDataPersistence = true;
+        _oracleContext =
+            new DatabaseContext("Data Source=localhost;EmulatedProduct=Oracle", oracleFactory, _typeMap);
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()
     {
-        foreach (var ctx in new[] { _sqliteContext, _pgContext, _mysqlContext, _sqlServerContext, _snowflakeContext })
+        foreach (var ctx in new[] { _sqliteContext, _pgContext, _mysqlContext, _sqlServerContext, _snowflakeContext, _oracleContext })
         {
             if (ctx is IAsyncDisposable asyncDisp)
+            {
                 await asyncDisp.DisposeAsync();
+            }
             else if (ctx is IDisposable disp)
+            {
                 disp.Dispose();
+            }
         }
     }
 
@@ -336,6 +350,15 @@ public class TableGatewayBatchTests : IAsyncLifetime
         Assert.Contains("ON CONFLICT", sql);
         Assert.Contains("DO UPDATE SET", sql);
         Assert.Contains("VALUES", sql);
+
+        // Regression: fakeDb's canned Postgres version (15.0) makes PostgreSqlDialect.SupportsMerge
+        // true. The batch dispatch (TableGateway.Batch.cs) always prefers ON CONFLICT over MERGE for
+        // batches — there is no batch-MERGE implementation — but the cached SET-clause fragment was
+        // built using the SAME precedence as the single-entity dispatch (SupportsMerge first), so it
+        // wrongly used the MERGE convention's "s." incoming-row alias, which doesn't exist in an
+        // ON CONFLICT statement. Must use EXCLUDED.<col>, never "= s.".
+        Assert.Contains("EXCLUDED.", sql);
+        Assert.DoesNotContain(" = s.", sql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -392,6 +415,98 @@ public class TableGatewayBatchTests : IAsyncLifetime
         Assert.Contains("MERGE INTO", sql);
         Assert.Contains("USING (VALUES", sql);
         Assert.Contains("WHEN MATCHED THEN UPDATE", sql);
+    }
+
+    [Fact]
+    public void BuildBatchUpdate_Oracle_UsesMergeWithUnionAllSource()
+    {
+        var helper = new TableGateway<TestEntitySimple, int>(_oracleContext);
+        var entities = new List<TestEntitySimple>
+        {
+            new() { Id = 1, Name = "updated1" },
+            new() { Id = 2, Name = "updated2" }
+        };
+
+        var containers = helper.BuildBatchUpdate(entities);
+        var sql = containers[0].Query.ToString();
+
+        Assert.Contains("MERGE INTO", sql);
+        Assert.DoesNotContain(" AS t", sql);
+        Assert.Contains("UNION ALL SELECT", sql);
+        Assert.Contains("FROM DUAL", sql);
+        Assert.Contains("WHEN MATCHED THEN UPDATE", sql);
+        Assert.False(sql.TrimEnd().EndsWith(";", StringComparison.Ordinal));
+    }
+
+    // Regression: BuildBatchUpdate's native multi-row path never mirrored the single-row
+    // UpdateAsync contract (TableGateway.Sql.cs) — WHERE keyed on [PrimaryKey] preferentially
+    // over [Id], and the SET-clause column filter excluded [PrimaryKey] columns but never
+    // excluded [CreatedBy]/[CreatedOn]. TestEntity has [Id(false)] and [PrimaryKey(1)] on
+    // different columns (Id, Name) plus [CreatedBy]/[CreatedOn] — exactly the shape that
+    // exposes both bugs at once. On 2.0.x a [Version] column routes BuildBatchUpdate to the
+    // per-row fallback, so these tests use IdAndPkBatchEntity (same shape, no [Version]) to
+    // exercise the native multi-row path.
+
+    [Fact]
+    public void BuildBatchUpdate_PostgreSql_ExcludesCreatedByAndCreatedOnFromSetClause()
+    {
+        var helper = new TableGateway<IdAndPkBatchEntity, int>(_pgContext, _audit);
+        var entities = new List<IdAndPkBatchEntity>
+        {
+            new() { Id = 1, Name = "a" },
+            new() { Id = 2, Name = "b" }
+        };
+
+        var containers = helper.BuildBatchUpdate(entities);
+        var sql = containers[0].Query.ToString();
+        var setClause = sql.Substring(0, sql.IndexOf(" FROM (VALUES", StringComparison.Ordinal));
+
+        // CreatedBy/CreatedOn must never be touched by an UPDATE — only set once, on CREATE.
+        Assert.DoesNotContain("\"CreatedBy\"", setClause);
+        Assert.DoesNotContain("\"CreatedOn\"", setClause);
+        // LastUpdatedBy/LastUpdatedOn ARE expected to be set on every UPDATE.
+        Assert.Contains("\"LastUpdatedBy\" = s.\"LastUpdatedBy\"", setClause);
+    }
+
+    [Fact]
+    public void BuildBatchUpdate_PostgreSql_KeysOnId_NotPrimaryKey_WhenBothPresent()
+    {
+        // Single-row UpdateAsync always keys WHERE on [Id] and treats [PrimaryKey] columns as
+        // normal, updateable SET columns (TableGateway.Sql.cs ~line 197-198). Batch must match.
+        var helper = new TableGateway<IdAndPkBatchEntity, int>(_pgContext, _audit);
+        var entities = new List<IdAndPkBatchEntity>
+        {
+            new() { Id = 1, Name = "a" },
+            new() { Id = 2, Name = "b" }
+        };
+
+        var containers = helper.BuildBatchUpdate(entities);
+        var sql = containers[0].Query.ToString();
+        var setClause = sql.Substring(0, sql.IndexOf(" FROM (VALUES", StringComparison.Ordinal));
+
+        // WHERE/USING must key on Id, not Name (the [PrimaryKey] column).
+        Assert.Contains("t.\"Id\" = s.\"Id\"", sql);
+        Assert.DoesNotContain("t.\"Name\" = s.\"Name\"", sql);
+        // Name (the PK column) remains a normal, updateable SET column.
+        Assert.Contains("\"Name\" = s.\"Name\"", setClause);
+    }
+
+    [Fact]
+    public void BuildBatchUpdate_PkOnlyEntityWithNoId_Throws()
+    {
+        // A [PrimaryKey]-only entity (no [Id]) is not a valid TableGateway<T,TId> update target
+        // — single-row UpdateAsync already refuses this (TableGateway.Update.cs: "Single-ID
+        // operations require a designated Id column; use composite-key helpers."). Batch must
+        // refuse it too instead of silently falling back to keying on [PrimaryKey].
+        var helper = new TableGateway<PkOnlyBatchEntity, int>(_pgContext);
+        var entities = new List<PkOnlyBatchEntity>
+        {
+            new() { Code = "a", Name = "one" },
+            new() { Code = "b", Name = "two" }
+        };
+
+        var ex = Assert.Throws<NotSupportedException>(() => helper.BuildBatchUpdate(entities));
+        Assert.Contains("designated Id column", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -537,6 +652,102 @@ public class TableGatewayBatchTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BatchUpsertAsync_SqlServer_OneEntityHasStaleVersion_ThrowsConcurrencyConflictExceptionAndRestoresAudit()
+    {
+        // Regression: like BatchUpdateAsync, BatchUpsertAsync's loop only ever accumulated
+        // totalAffected. For SQL Server (MERGE, per-entity fallback bucket — see BuildBatchUpsert),
+        // the WHEN MATCHED AND version guard is always present, so 0-rows-from-MERGE reliably means
+        // a real conflict, exactly like single-entity UpsertAsync's own already-correct check
+        // (UpsertAsyncTests.UpsertAsync_SqlServer_StaleVersion_ThrowsConcurrencyConflictException).
+        var typeMap = new TypeMapRegistry();
+        typeMap.Register<VersionedUpsertBatchEntity>();
+        var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+        var connection = new fakeDbConnection();
+        connection.EnqueueNonQueryResult(1); // entity a: MERGE matches, succeeds
+        connection.EnqueueNonQueryResult(0); // entity b: version mismatch → 0 rows from MERGE
+        factory.Connections.Add(connection);
+        var audit = new StubAuditValueResolver("batch-upsert-conflict-user");
+        await using var context = new DatabaseContext(
+            new DatabaseContextConfiguration
+            {
+                ConnectionString = "Data Source=test;EmulatedProduct=SqlServer", DbMode = DbMode.SingleConnection
+            },
+            factory, NullLoggerFactory.Instance, typeMap);
+        var helper = new TableGateway<VersionedUpsertBatchEntity, int>(context, audit);
+
+        var a = new VersionedUpsertBatchEntity { Id = 1, Name = "a", Version = 1 };
+        var b = new VersionedUpsertBatchEntity { Id = 2, Name = "b", Version = 999 };
+        var bLastUpdatedByBeforeCall = b.LastUpdatedBy;
+
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => helper.BatchUpsertAsync(new[] { a, b }, context).AsTask());
+
+        Assert.Equal(bLastUpdatedByBeforeCall, b.LastUpdatedBy);
+    }
+
+    [Fact]
+    public async Task BatchUpsertAsync_MySql_ZeroAffectedRow_DoesNotThrow()
+    {
+        // MySQL's ON DUPLICATE KEY UPDATE has no version-guard WHERE clause, and the driver
+        // reports 0-affected for a row whose column values didn't actually change (a routine
+        // no-op upsert) — not a conflict. The conflict-detection fix for BatchUpsertAsync must not
+        // treat this as ConcurrencyConflictException.
+        var typeMap = new TypeMapRegistry();
+        typeMap.Register<VersionedUpsertBatchEntity>();
+        var factory = new fakeDbFactory(SupportedDatabase.MySql);
+        var connection = new fakeDbConnection();
+        connection.EnqueueNonQueryResult(1); // entity a: inserted/changed
+        connection.EnqueueNonQueryResult(0); // entity b: no-op update (values unchanged), not a conflict
+        factory.Connections.Add(connection);
+        await using var context = new DatabaseContext(
+            new DatabaseContextConfiguration
+            {
+                ConnectionString = "Server=localhost;EmulatedProduct=MySql", DbMode = DbMode.SingleConnection
+            },
+            factory, NullLoggerFactory.Instance, typeMap);
+        var helper = new TableGateway<VersionedUpsertBatchEntity, int>(context, new StubAuditValueResolver("batch-upsert-user"));
+
+        var a = new VersionedUpsertBatchEntity { Id = 1, Name = "a", Version = 1 };
+        var b = new VersionedUpsertBatchEntity { Id = 2, Name = "b", Version = 1 };
+
+        var ex = await Record.ExceptionAsync(() => helper.BatchUpsertAsync(new[] { a, b }, context).AsTask());
+
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public async Task BatchUpsertAsync_Firebird_ZeroAffectedRow_DoesNotThrow_MatchingSingleEntityUpsertAsync()
+    {
+        // Firebird's UPDATE OR INSERT ... MATCHING never emits a version-guard predicate
+        // (EmitsAnsiMergeSyntax is false for Firebird), so a 0-affected row there can't reliably
+        // mean "version mismatch" - single-entity UpsertAsync already excludes Firebird from this
+        // detection (TableGateway.Upsert.cs's canDetect check requires SupportsOnConflictWhere OR
+        // (SupportsMerge AND EmitsAnsiMergeSyntax)). The batch path must agree with the
+        // single-entity path for the same dialect, not disagree.
+        var typeMap = new TypeMapRegistry();
+        typeMap.Register<VersionedUpsertBatchEntity>();
+        var factory = new fakeDbFactory(SupportedDatabase.Firebird);
+        var connection = new fakeDbConnection();
+        connection.EnqueueNonQueryResult(1); // entity a: succeeds
+        connection.EnqueueNonQueryResult(0); // entity b: e.g. a BEFORE trigger silently skipped it
+        factory.Connections.Add(connection);
+        await using var context = new DatabaseContext(
+            new DatabaseContextConfiguration
+            {
+                ConnectionString = "Data Source=test;EmulatedProduct=Firebird", DbMode = DbMode.SingleConnection
+            },
+            factory, NullLoggerFactory.Instance, typeMap);
+        var helper = new TableGateway<VersionedUpsertBatchEntity, int>(context, new StubAuditValueResolver("batch-upsert-user"));
+
+        var a = new VersionedUpsertBatchEntity { Id = 1, Name = "a", Version = 1 };
+        var b = new VersionedUpsertBatchEntity { Id = 2, Name = "b", Version = 1 };
+
+        var ex = await Record.ExceptionAsync(() => helper.BatchUpsertAsync(new[] { a, b }, context).AsTask());
+
+        Assert.Null(ex);
+    }
+
+    [Fact]
     public async Task BatchUpsertAsync_MultipleEntities_DisposesBuiltContainers()
     {
         await using var recordingContext = new RecordingBatchContext((DatabaseContext)_pgContext);
@@ -633,6 +844,48 @@ public class TableGatewayBatchTests : IAsyncLifetime
             Assert.Contains("UPDATE", container.LastCommandText);
             Assert.DoesNotContain("INSERT INTO", container.LastCommandText);
         });
+    }
+
+    [Fact]
+    public async Task BatchUpdateAsync_Success_WritesIncrementedVersionBackToEveryEntity()
+    {
+        // Regression: only single-entity UpdateAsync called WriteBackIncrementedVersion
+        // (TableGateway.Core.cs). After a successful BatchUpdateAsync, entities kept their
+        // pre-update in-memory Version — a later single UpdateAsync on the same entity would then
+        // build its WHERE clause from the stale value and throw a spurious ConcurrencyConflictException.
+        var typeMap = new TypeMapRegistry();
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        factory.EnableDataPersistence = true;
+        await using var context =
+            new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory, typeMap);
+        var audit = new StubAuditValueResolver("batch-writeback-user");
+        typeMap.Register<VersionedBatchEntity>();
+
+        var qp = context.QuotePrefix;
+        var qs = context.QuoteSuffix;
+        await context.CreateSqlContainer($@"CREATE TABLE IF NOT EXISTS {qp}versioned_batch{qs}(
+            {qp}id{qs} INTEGER PRIMARY KEY AUTOINCREMENT,
+            {qp}name{qs} TEXT NOT NULL,
+            {qp}version{qs} INTEGER NOT NULL DEFAULT 0,
+            {qp}last_updated_by{qs} TEXT
+        )").ExecuteNonQueryAsync();
+
+        var helper = new TableGateway<VersionedBatchEntity, int>(context, audit);
+        var a = new VersionedBatchEntity { Name = "a" };
+        var b = new VersionedBatchEntity { Name = "b" };
+        await helper.CreateAsync(a, context);
+        await helper.CreateAsync(b, context);
+        Assert.Equal(1, a.Version);
+        Assert.Equal(1, b.Version);
+
+        a.Name = "a-updated";
+        b.Name = "b-updated";
+
+        var affected = await helper.BatchUpdateAsync(new[] { a, b }, context);
+
+        Assert.Equal(2, affected);
+        Assert.Equal(2, a.Version);
+        Assert.Equal(2, b.Version);
     }
 
     // =========================================================================
@@ -813,6 +1066,44 @@ public class TableGatewayBatchTests : IAsyncLifetime
     // Test Entities for batch-specific scenarios
     // =========================================================================
 
+    [Table("id_and_pk_batch")]
+    public class IdAndPkBatchEntity
+    {
+        [Id(false)]
+        [Column("Id", DbType.Int32)]
+        public int Id { get; set; }
+
+        [PrimaryKey(1)]
+        [Column("Name", DbType.String)]
+        public string Name { get; set; } = string.Empty;
+
+        [CreatedOn]
+        [Column("CreatedOn", DbType.DateTime)]
+        public DateTime CreatedOn { get; set; }
+
+        [CreatedBy]
+        [Column("CreatedBy", DbType.String)]
+        public string CreatedBy { get; set; } = string.Empty;
+
+        [LastUpdatedOn]
+        [Column("LastUpdatedOn", DbType.DateTime)]
+        public DateTime LastUpdatedOn { get; set; }
+
+        [LastUpdatedBy]
+        [Column("LastUpdatedBy", DbType.String)]
+        public string LastUpdatedBy { get; set; } = string.Empty;
+    }
+
+    [Table("pk_only_batch")]
+    public class PkOnlyBatchEntity
+    {
+        [PrimaryKey(1)]
+        [Column("code", DbType.String)]
+        public string Code { get; set; } = string.Empty;
+
+        [Column("name", DbType.String)] public string Name { get; set; } = string.Empty;
+    }
+
     [Table("nullable_test")]
     public class NullableTestEntity
     {
@@ -835,6 +1126,56 @@ public class TableGatewayBatchTests : IAsyncLifetime
         [Column("value", DbType.String)] public string Value { get; set; } = string.Empty;
     }
 
+    [Table("versioned_batch")]
+    public class VersionedBatchEntity
+    {
+        [Id(false)]
+        [Column("id", DbType.Int32)]
+        public int Id { get; set; }
+
+        [Column("name", DbType.String)] public string Name { get; set; } = string.Empty;
+
+        [Version]
+        [Column("version", DbType.Int32)]
+        public int Version { get; set; }
+
+        [LastUpdatedBy]
+        [Column("last_updated_by", DbType.String)]
+        public string LastUpdatedBy { get; set; } = string.Empty;
+    }
+
+    [Table("opaque_versioned_batch")]
+    public class OpaqueVersionedBatchEntity
+    {
+        [Id(false)]
+        [Column("id", DbType.Int32)]
+        public int Id { get; set; }
+
+        [Column("name", DbType.String)] public string Name { get; set; } = string.Empty;
+
+        [Version]
+        [Column("version", DbType.Binary)]
+        public byte[] Version { get; set; } = Array.Empty<byte>();
+    }
+
+    [Table("versioned_upsert_batch")]
+    public class VersionedUpsertBatchEntity
+    {
+        [Id]
+        [Column("id", DbType.Int32)]
+        public int Id { get; set; }
+
+        [Column("name", DbType.String)] public string Name { get; set; } = string.Empty;
+
+        [Version]
+        [Column("version", DbType.Int32)]
+        public int Version { get; set; }
+
+        [LastUpdatedBy]
+        [Column("last_updated_by", DbType.String)]
+        public string LastUpdatedBy { get; set; } = string.Empty;
+    }
+
     private sealed class RecordingBatchContext : IDatabaseContext, IInternalConnectionProvider, ITypeMapAccessor
     {
         private readonly DatabaseContext _context;
@@ -849,11 +1190,11 @@ public class TableGatewayBatchTests : IAsyncLifetime
         public DbMode ConnectionMode => _context.ConnectionMode;
         public Guid RootId => _context.RootId;
         public ReadWriteMode ReadWriteMode => _context.ReadWriteMode;
+        public DbDataSource? DataSource => _context.DataSource;
         public string ConnectionString => _context.ConnectionString;
 
         public string Name => _context.Name;
 
-        public DbDataSource? DataSource => _context.DataSource;
         public IDataSourceInformation DataSourceInfo => _context.DataSourceInfo;
         public TimeSpan? ModeLockTimeout => _context.ModeLockTimeout;
         public ProcWrappingStyle ProcWrappingStyle => _context.ProcWrappingStyle;
@@ -996,6 +1337,12 @@ public class TableGatewayBatchTests : IAsyncLifetime
         ITrackedConnection IInternalConnectionProvider.GetConnection(ExecutionType executionType, bool isShared)
         {
             return _context.GetConnection(executionType, isShared);
+        }
+
+        ValueTask<ITrackedConnection> IInternalConnectionProvider.GetConnectionAsync(ExecutionType executionType,
+            bool isShared, CancellationToken cancellationToken)
+        {
+            return _context.GetConnectionAsync(executionType, isShared, cancellationToken);
         }
     }
 

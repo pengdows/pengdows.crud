@@ -52,7 +52,8 @@ public class TableGatewayConverterTests : SqlLiteContextTestBase
         };
         using var reader = new FakeTrackedReader(rows);
         reader.Read();
-        Assert.Throws<ArgumentException>(() => helper.MapReaderToObject(reader));
+        // Reported as DataMappingException naming the column (REV-071).
+        Assert.IsAssignableFrom<ArgumentException>(Assert.Throws<pengdows.crud.exceptions.DataMappingException>(() => helper.MapReaderToObject(reader)).InnerException);
     }
 
     [Fact]
@@ -76,7 +77,7 @@ public class TableGatewayConverterTests : SqlLiteContextTestBase
     }
 
     [Fact]
-    public void MapReaderToObject_InvalidJson_ReturnsNull()
+    public void MapReaderToObject_InvalidJson_ThrowsDataMappingExceptionNamingTheColumn()
     {
         var helper = new TableGateway<JsonEntity, int>(Context);
         var rows = new[]
@@ -89,12 +90,14 @@ public class TableGatewayConverterTests : SqlLiteContextTestBase
         };
         using var reader = new FakeTrackedReader(rows);
         reader.Read();
-        var entity = helper.MapReaderToObject(reader);
-        Assert.Null(entity.Data);
+        // DEC-008: invalid JSON is a stored value the property can't hold, so it fails loudly
+        // (TYPE-008) instead of reading as null.
+        var ex = Assert.Throws<pengdows.crud.exceptions.DataMappingException>(() => helper.MapReaderToObject(reader));
+        Assert.Contains("Data", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void MapReaderToObject_ByteArray_UsesGetBytes()
+    public void MapReaderToObject_ByteArray_ReadsTheValueInOneCall_WithoutGetBytes()
     {
         var helper = new TableGateway<ByteArrayEntity, int>(Context);
         var bytes = new byte[] { 1, 2, 3, 4 };
@@ -104,17 +107,49 @@ public class TableGatewayConverterTests : SqlLiteContextTestBase
         var entity = helper.MapReaderToObject(reader);
 
         Assert.Equal(bytes, entity.Data);
-        Assert.True(reader.BytesReadCount > 0);
+        // One GetValue, converted by the registry's byte[] coercion; no length query and copy through GetBytes.
+        Assert.Equal(0, reader.BytesReadCount);
     }
 
+    // COR-004: the byte[] branch caught every exception and replaced it with an InvalidValueException
+    // carrying no inner exception; a provider failure now surfaces as itself, as for every other column.
     [Fact]
-    public void MapReaderToObject_ByteArray_GetBytesFailure_Throws()
+    public void MapReaderToObject_ByteArray_ReadFailure_SurfacesTheProviderError()
     {
         var helper = new TableGateway<ByteArrayEntity, int>(Context);
         using var reader = CreateThrowingReader(new byte[] { 1, 2, 3 });
         reader.Read();
 
-        Assert.Throws<InvalidValueException>(() => helper.MapReaderToObject(reader));
+        var ex = Assert.Throws<InvalidOperationException>(() => helper.MapReaderToObject(reader));
+        Assert.Equal("GetValue failed.", ex.Message);
+    }
+
+    // ...and a binary value that isn't a Guid is a mapping failure naming the column, with the cause kept.
+    [Fact]
+    public void MapReaderToObject_BinaryGuidOfWrongLength_ThrowsDataMappingExceptionNamingTheColumn()
+    {
+        var helper = new TableGateway<GuidBytesEntity, int>(Context);
+        var table = new DataTable();
+        table.Columns.Add("Id", typeof(int));
+        table.Columns.Add("Key", typeof(byte[]));
+        table.Rows.Add(1, new byte[20]);
+        using var reader = new NonDbTrackedReader(new DataTableReader(table));
+        reader.Read();
+
+        var ex = Assert.Throws<pengdows.crud.exceptions.DataMappingException>(() => helper.MapReaderToObject(reader));
+        Assert.Contains("'Key'", ex.Message, StringComparison.Ordinal);
+        Assert.IsType<InvalidValueException>(ex.InnerException);
+    }
+
+    [Table("GuidBytes")]
+    private class GuidBytesEntity
+    {
+        [Id(false)]
+        [Column("Id", DbType.Int32)]
+        public int Id { get; set; }
+
+        [Column("Key", DbType.Binary)]
+        public Guid Key { get; set; }
     }
 
     [Table("EnumEntity")]
@@ -355,7 +390,7 @@ public class TableGatewayConverterTests : SqlLiteContextTestBase
             return _inner.GetString(i);
         }
 
-        public object GetValue(int i)
+        public virtual object GetValue(int i)
         {
             return _inner.GetValue(i);
         }
@@ -395,6 +430,16 @@ public class TableGatewayConverterTests : SqlLiteContextTestBase
     {
         public ThrowingTrackedReader(IDataReader inner) : base(inner)
         {
+        }
+
+        public override object GetValue(int i)
+        {
+            if (i == 1)
+            {
+                throw new InvalidOperationException("GetValue failed.");
+            }
+
+            return base.GetValue(i);
         }
 
         public override long GetBytes(int i, long fieldOffset, byte[]? buffer, int bufferoffset, int length)

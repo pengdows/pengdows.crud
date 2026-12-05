@@ -81,8 +81,9 @@ public class DataReaderMapperTests
     }
 
     [Fact]
-    public async Task LoadObjectsFromDataReaderAsync_HandlesDbNullsGracefully()
+    public async Task LoadObjectsFromDataReaderAsync_NullIntoANonNullableValue_Throws_NotADefault()
     {
+        // Age is a non-nullable int: a NULL is refused, naming the column, rather than becoming 0 (TYPE-008).
         var reader = new fakeDbDataReader(new[]
         {
             new Dictionary<string, object>
@@ -93,12 +94,24 @@ public class DataReaderMapperTests
             }
         });
 
+        var ex = await Assert.ThrowsAsync<pengdows.crud.exceptions.DataMappingException>(async () =>
+            await DataReaderMapper.LoadObjectsFromDataReaderAsync<SampleEntity>(reader));
+
+        Assert.Contains("'Age'", ex.Message);
+    }
+
+    [Fact]
+    public async Task LoadObjectsFromDataReaderAsync_NullIntoANullableOrReferenceProperty_IsNull()
+    {
+        var reader = new fakeDbDataReader(new[]
+        {
+            new Dictionary<string, object> { ["Name"] = DBNull.Value, ["Age"] = 3, ["IsActive"] = true }
+        });
+
         var result = await DataReaderMapper.LoadObjectsFromDataReaderAsync<SampleEntity>(reader);
 
-        Assert.Single(result);
         Assert.Null(result[0].Name);
-        Assert.Equal(0, result[0].Age); // default(int)
-        Assert.False(result[0].IsActive); // default(bool)
+        Assert.Equal(3, result[0].Age);
     }
 
     [Fact]
@@ -319,7 +332,7 @@ public class DataReaderMapperTests
     }
 
     [Fact]
-    public async Task LoadObjectsFromDataReaderAsync_DirectAssignment_UsesGetFieldValue()
+    public async Task LoadObjectsFromDataReaderAsync_DirectAssignment_UsesATypedRead()
     {
         var reader = new TrackingFieldAccessReader(new[]
         {
@@ -333,10 +346,11 @@ public class DataReaderMapperTests
 
         Assert.Single(result);
         Assert.Equal(37, result[0].Age);
-        // IsDBNull is no longer called for non-nullable value types (int), so GetValueCallCount
-        // is 1 (BuildSchemaHash → GetFieldType → GetValue), not 2.
-        Assert.Equal(1, reader.GetValueCallCount);
-        Assert.Equal(1, reader.GetFieldValueCallCount);
+        // IsDBNull is not called for non-nullable value types (int), and GetFieldType is column
+        // metadata (fakeDb no longer reads it through GetValue, like a real provider), so the typed
+        // path never calls GetValue.
+        Assert.Equal(0, reader.GetValueCallCount);
+        Assert.Equal(1, reader.TypedReadCount);
     }
 
     [Fact]
@@ -354,10 +368,10 @@ public class DataReaderMapperTests
 
         Assert.Single(result);
         Assert.Equal(58, result[0].Age);
-        // IsDBNull is no longer called for non-nullable value types (int), so the minimum
-        // is 2 (BuildSchemaHash → GetFieldType → GetValue, coercion setter → GetValue).
-        Assert.True(reader.GetValueCallCount >= 2);
-        Assert.Equal(0, reader.GetFieldValueCallCount);
+        // IsDBNull is not called for non-nullable value types (int); the coercion setter reads
+        // through GetValue (GetFieldType is metadata and no longer counted).
+        Assert.True(reader.GetValueCallCount >= 1);
+        Assert.Equal(0, reader.TypedReadCount);
     }
 
     [Fact]
@@ -387,9 +401,9 @@ public class DataReaderMapperTests
         Assert.Single(secondResult);
         Assert.Equal(65, secondResult[0].Age);
         Assert.Equal(0, firstReader.GetFieldValueFailures);
-        Assert.True(firstReader.GetFieldValueCallCount >= 1);
+        Assert.True(firstReader.TypedReadCount >= 1);
         Assert.Equal(0, secondReader.GetFieldValueFailures);
-        Assert.True(secondReader.GetFieldValueCallCount >= 1);
+        Assert.True(secondReader.TypedReadCount >= 1);
     }
 
     [Fact]
@@ -415,13 +429,13 @@ public class DataReaderMapperTests
         Assert.Single(firstResult);
         Assert.Equal(70, firstResult[0].Age);
         Assert.Equal(0, firstReader.GetFieldValueFailures);
-        Assert.True(firstReader.GetFieldValueCallCount >= 1);
+        Assert.True(firstReader.TypedReadCount >= 1);
 
         var secondResult = await DataReaderMapper.LoadObjectsFromDataReaderAsync<DirectEntity>(secondReader);
 
         Assert.Single(secondResult);
         Assert.Equal(71, secondResult[0].Age);
-        Assert.Equal(0, secondReader.GetFieldValueCallCount);
+        Assert.Equal(0, secondReader.TypedReadCount);
         // GetFieldType is suppressed in StrictTrackingFieldAccessReader, and IsDBNull is
         // no longer called for non-nullable int. Only the coercion setter calls GetValue.
         Assert.True(secondReader.GetValueCallCount >= 1);
@@ -550,17 +564,23 @@ public class DataReaderMapperTests
         });
 
         await DataReaderMapper.LoadAsync<SnakeEntity>(readerFactory(), snakeToPascal);
-        var afterFirstLoad = GetPlanCacheCount();
+        var afterFirstLoad = GetPlanCacheCount(typeof(SnakeEntity));
+
+        // An unrelated load in between adds a plan of its own; it must not count against this entity's reuse.
+        await DataReaderMapper.LoadAsync<NoisePlanEntity>(new fakeDbDataReader(new[]
+        {
+            new Dictionary<string, object> { ["id"] = 1 }
+        }), new MapperOptions());
 
         // Second load with same policy - should reuse
         await DataReaderMapper.LoadAsync<SnakeEntity>(readerFactory(), snakeToPascal);
-        var afterFirstReuse = GetPlanCacheCount();
+        var afterFirstReuse = GetPlanCacheCount(typeof(SnakeEntity));
         Assert.Equal(afterFirstLoad, afterFirstReuse); // Same policy reuses plan
 
         // Third load with different policy - should NOT reuse (creates new plan)
         var underscoreStrip = new MapperOptions(NamePolicy: name => name.Replace("_", string.Empty));
         await DataReaderMapper.LoadAsync<SnakeEntity>(readerFactory(), underscoreStrip);
-        var afterSecondPolicy = GetPlanCacheCount();
+        var afterSecondPolicy = GetPlanCacheCount(typeof(SnakeEntity));
 
         // Different policies should produce different schema hashes
         // Note: With bounded cache, count may stay same due to eviction, or increase by 1
@@ -608,27 +628,35 @@ public class DataReaderMapperTests
         Assert.False(weakOptions!.IsAlive);
     }
 
-    private static int GetPlanCacheCount()
+    // Counts the cached plans built for one entity type. The cache is process-wide and other tests add plans in
+    // parallel, so a whole-cache count would move with them; the entity's own plans are the only thing this measures.
+    private static int GetPlanCacheCount(Type entity)
     {
-        var cacheField = typeof(DataReaderMapper).GetField("_planCache", BindingFlags.Static | BindingFlags.NonPublic);
-        var cache = cacheField!.GetValue(null)!;
+        var cache = typeof(DataReaderMapper).GetField("_planCache", BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        var map = cache.GetType().GetField("_map", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cache)!;
 
-        var mapField = cache.GetType().GetField("_map", BindingFlags.Instance | BindingFlags.NonPublic)
-                       ?? throw new InvalidOperationException("_map field not found on BoundedCache");
-        var map = mapField.GetValue(cache)!;
-        var countProp = map.GetType().GetProperty("Count")
-                        ?? throw new InvalidOperationException("Count property not found on _map");
-        return (int)countProp.GetValue(map)!;
+        var count = 0;
+        foreach (var entry in (System.Collections.IEnumerable)map)
+        {
+            var key = entry.GetType().GetProperty("Key")!.GetValue(entry)!;
+            if (key.GetType().GetProperty("Type")!.GetValue(key) as Type == entity)
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private static object BuildPlanCacheKey<T>(DbDataReader templateReader, MapperOptions options)
     {
-        var schemaHashMethod = typeof(DataReaderMapper).GetMethod(
-                                   "BuildSchemaHash",
-                                   BindingFlags.NonPublic | BindingFlags.Static)
-                               ?? throw new InvalidOperationException("BuildSchemaHash not found");
+        var schemaShapeMethod = typeof(DataReaderMapper).GetMethod(
+                                     "BuildSchemaShape",
+                                     BindingFlags.NonPublic | BindingFlags.Static)
+                                 ?? throw new InvalidOperationException("BuildSchemaShape not found");
 
-        var schemaHash = (long)schemaHashMethod.Invoke(null, new object[] { templateReader, options })!;
+        var shape = schemaShapeMethod.Invoke(null, new object?[] { templateReader, options, null })!;
 
         var planKeyType = typeof(DataReaderMapper)
                               .GetNestedType("PlanCacheKey", BindingFlags.NonPublic)
@@ -636,7 +664,7 @@ public class DataReaderMapperTests
 
         return Activator.CreateInstance(
             planKeyType,
-            new object[] { typeof(T), schemaHash, options.ColumnsOnly, options.EnumMode })!;
+            new object[] { typeof(T), shape, options.ColumnsOnly, options.EnumMode })!;
     }
 
     private static object? GetPlanEntry(object planCacheKey)
@@ -674,6 +702,11 @@ public class DataReaderMapperTests
     private class SnakeEntity
     {
         public string? FirstName { get; set; }
+    }
+
+    private class NoisePlanEntity
+    {
+        public int Id { get; set; }
     }
 
     private class ColumnsOnlyEntity
@@ -732,6 +765,11 @@ public class DataReaderMapperTests
 
     private sealed class TrackingFieldAccessReader : fakeDbDataReader
     {
+        // A typed getter is a typed read, as on a real provider (PERF-026: the mapper uses them).
+        public override int GetInt32(int ordinal) => GetFieldValue<int>(ordinal);
+        public override string GetString(int ordinal) => GetFieldValue<string>(ordinal);
+        public override double GetDouble(int ordinal) => GetFieldValue<double>(ordinal);
+
         public TrackingFieldAccessReader(IEnumerable<Dictionary<string, object>> rows)
             : base(rows)
         {
@@ -739,7 +777,7 @@ public class DataReaderMapperTests
 
         public int GetValueCallCount { get; private set; }
 
-        public int GetFieldValueCallCount { get; private set; }
+        public int TypedReadCount { get; private set; }
 
         public override object GetValue(int i)
         {
@@ -749,7 +787,7 @@ public class DataReaderMapperTests
 
         public override T GetFieldValue<T>(int ordinal)
         {
-            GetFieldValueCallCount++;
+            TypedReadCount++;
             var value = base.GetValue(ordinal);
             if (value is T typed)
             {
@@ -762,6 +800,11 @@ public class DataReaderMapperTests
 
     private sealed class StrictTrackingFieldAccessReader : fakeDbDataReader
     {
+        // A typed getter is a typed read, as on a real provider (PERF-026: the mapper uses them).
+        public override int GetInt32(int ordinal) => GetFieldValue<int>(ordinal);
+        public override string GetString(int ordinal) => GetFieldValue<string>(ordinal);
+        public override double GetDouble(int ordinal) => GetFieldValue<double>(ordinal);
+
         private bool _suppressValueCount;
 
         public StrictTrackingFieldAccessReader(IEnumerable<Dictionary<string, object>> rows)
@@ -771,7 +814,7 @@ public class DataReaderMapperTests
 
         public int GetValueCallCount { get; private set; }
 
-        public int GetFieldValueCallCount { get; private set; }
+        public int TypedReadCount { get; private set; }
 
         public int GetFieldValueFailures { get; private set; }
 
@@ -800,7 +843,7 @@ public class DataReaderMapperTests
 
         public override T GetFieldValue<T>(int ordinal)
         {
-            GetFieldValueCallCount++;
+            TypedReadCount++;
             var value = base.GetValue(ordinal);
             if (value is T typed)
             {

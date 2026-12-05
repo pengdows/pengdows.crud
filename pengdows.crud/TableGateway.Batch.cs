@@ -1,16 +1,22 @@
 // =============================================================================
 // FILE: TableGateway.Batch.cs
-// PURPOSE: Batch INSERT and UPSERT operations with multi-row VALUES syntax.
+// PURPOSE: Batch INSERT, UPDATE, and UPSERT operations with multi-row VALUES syntax.
 //
 // AI SUMMARY:
 // - BuildBatchCreate() - Generates multi-row INSERT INTO t (cols) VALUES (...), (...)
 // - BatchCreateAsync() - Executes batch insert, returns total affected rows
-// - BuildBatchUpsert() - Generates dialect-specific batch upsert:
-//   * PostgreSQL/CockroachDB: multi-row INSERT ... ON CONFLICT DO UPDATE [WHERE ver = EXCLUDED.ver]
+// - BuildBatchUpdate() - Dialect-built multi-row UPDATE, or per-entity BuildUpdate fallback
+//   (always per-entity for [Version] entities, so each row increments and checks its version)
+// - BuildBatchUpsert() - Generates dialect-specific batch upsert (ON CONFLICT preferred over MERGE):
+//   * ON CONFLICT dialects (e.g. PostgreSQL/CockroachDB/SQLite): multi-row INSERT ... ON CONFLICT
+//     DO UPDATE [WHERE ver = EXCLUDED.ver when supported]
 //   * MySQL/MariaDB: multi-row INSERT ... ON DUPLICATE KEY UPDATE
 //   * SQL Server/Oracle/Firebird: falls back to individual BuildUpsert per entity
 // - Optimistic concurrency: ON CONFLICT batch path appends CachedSqlTemplates.UpsertOnConflictVersionWhere
 //   when entity has [Version] column and dialect.SupportsOnConflictWhere — prevents stale-version writes
+// - BatchUpsertAsync throws ConcurrencyConflictException when a version-guarded container affects
+//   fewer rows than it holds entities (BatchUpsertCanDetectVersionConflict); ON DUPLICATE KEY
+//   (MySQL family) and Firebird carry no guard and cannot detect a stale [Version]
 // - Auto-chunks based on dialect's MaxParameterLimit (with 10% headroom)
 // - Sequential parameter naming via ClauseCounters.NextBatch() (b0, b1, b2, ...)
 // - NULL values are inlined as NULL literal (no parameter consumed)
@@ -19,7 +25,9 @@
 
 using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using pengdows.crud.dialects;
+using pengdows.crud.exceptions;
 using pengdows.crud.@internal;
 
 namespace pengdows.crud;
@@ -45,14 +53,18 @@ public partial class TableGateway<TEntity, TRowID>
 
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
+        var arrayBound = dialect is SqlDialect concreteDialectForArrayBinding &&
+                          concreteDialectForArrayBinding.SupportsArrayBinding;
 
         // Fallback for dialects that cannot execute EXECUTE BLOCK / multi-row INSERT with ADO.NET parameters
-        if (!dialect.SupportsBatchInsert)
+        if (!arrayBound && !dialect.SupportsBatchInsert)
         {
             var fallback = new List<ISqlContainer>(entities.Count);
             foreach (var entity in entities)
             {
-                fallback.Add(BuildCreate(entity, ctx));
+                var container = BuildCreate(entity, ctx);
+                TrackBatchContainer(container, [entity]);
+                fallback.Add(container);
             }
 
             return fallback;
@@ -72,15 +84,23 @@ public partial class TableGateway<TEntity, TRowID>
                 SetAuditFields(entity, false, auditValues);
             }
 
-            PrepareVersionForCreate(entity);
+            InitializeVersion(entity);
         }
 
-        var chunks = ChunkList(entities, insertableColumns.Count, ctx.MaxParameterLimit, dialect.MaxRowsPerBatch);
+        // Array binding uses exactly one parameter per column regardless of row count (the array
+        // IS the multi-row payload), so the per-cell parameter-count limit that constrains the
+        // multi-row-VALUES/INSERT-ALL chunking below doesn't apply — chunk by MaxRowsPerBatch alone
+        // (paramsPerRow=1 makes ChunkList's parameter-limit math a no-op).
+        var chunks = arrayBound
+            ? ChunkList(entities, 1, ctx.MaxParameterLimit, dialect.MaxRowsPerBatch)
+            : ChunkList(entities, insertableColumns.Count, ctx.MaxParameterLimit, dialect.MaxRowsPerBatch);
         var result = new List<ISqlContainer>(chunks.Count);
 
         foreach (var chunk in chunks)
         {
-            var sc = BuildBatchInsertContainer(chunk, insertableColumns, ctx, dialect);
+            var sc = arrayBound
+                ? BuildArrayBoundInsertContainer(chunk, insertableColumns, ctx, dialect)
+                : BuildBatchInsertContainer(chunk, insertableColumns, ctx, dialect);
             result.Add(sc);
         }
 
@@ -105,6 +125,7 @@ public partial class TableGateway<TEntity, TRowID>
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
         // Single entity fast path
         if (entities.Count == 1)
         {
@@ -112,18 +133,9 @@ public partial class TableGateway<TEntity, TRowID>
             return success ? 1 : 0;
         }
 
-        var containers = BuildBatchCreate(entities, ctx);
-        var totalAffected = 0;
-
-        foreach (var sc in containers)
-        {
-            await using var owned = sc;
-            cancellationToken.ThrowIfCancellationRequested();
-            totalAffected += await owned.ExecuteNonQueryAsync(CommandType.Text, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        return totalAffected;
+        var auditSnapshots = SnapshotBatchAuditFields(entities);
+        return await ExecuteBatchAsync(entities, BuildBatchCreate(entities, ctx), auditSnapshots,
+            BatchCheck.None, ctx, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -158,24 +170,31 @@ public partial class TableGateway<TEntity, TRowID>
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
         // Single entity fast path
         if (entities.Count == 1)
         {
             return await UpdateAsync(entities[0], ctx, cancellationToken).ConfigureAwait(false);
         }
 
-        var containers = BuildBatchUpdate(entities, ctx);
-        var totalAffected = 0;
-
-        foreach (var sc in containers)
+        // A multi-row UPDATE can neither increment nor check a [Version] per row, so versioned
+        // entities are updated one by one: each increments its version, checks it, and throws
+        // ConcurrencyConflictException on a mismatch (without re-reading the row first).
+        if (_versionColumn != null)
         {
-            await using var owned = sc;
-            cancellationToken.ThrowIfCancellationRequested();
-            totalAffected += await owned.ExecuteNonQueryAsync(CommandType.Text, cancellationToken)
-                .ConfigureAwait(false);
+            var affected = 0;
+            foreach (var entity in entities)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                affected += await UpdateAsync(entity, false, ctx, cancellationToken).ConfigureAwait(false);
+            }
+
+            return affected;
         }
 
-        return totalAffected;
+        var auditSnapshots = SnapshotBatchAuditFields(entities);
+        return await ExecuteBatchAsync(entities, BuildBatchUpdate(entities, ctx), auditSnapshots,
+            BatchCheck.None, ctx, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -195,26 +214,35 @@ public partial class TableGateway<TEntity, TRowID>
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
 
-        if (!dialect.SupportsBatchUpdate)
+        // Versioned entities always use the per-row UPDATE, which increments the version and checks
+        // it in the WHERE clause; the multi-row form can do neither.
+        if (!dialect.SupportsBatchUpdate || _versionColumn != null)
         {
             // Fallback: one-by-one BuildUpdate per entity
             var fallback = new List<ISqlContainer>(entities.Count);
             foreach (var entity in entities)
             {
                 // We assume sequential strategy here for fallback, skip original load (no change tracking)
-                fallback.Add(BuildUpdate(entity, ctx));
+                var container = BuildUpdate(entity, ctx);
+                TrackBatchContainer(container, [entity]);
+                fallback.Add(container);
             }
 
             return fallback;
         }
 
         var updateableColumns = GetCachedUpdateableColumns();
-        var keyColumns = _tableInfo.PrimaryKeys.Count > 0 ? _tableInfo.PrimaryKeys : (_idColumn != null ? new List<IColumnInfo> { _idColumn } : throw new InvalidOperationException("Batch update requires an [Id] or [PrimaryKey]."));
+        // Matches single-row UpdateAsync's contract exactly (TableGateway.Update.cs /
+        // TableGateway.Sql.cs): WHERE always keys on [Id], never on [PrimaryKey] — a
+        // [PrimaryKey]-only entity (no [Id]) is not a valid update target for this gateway.
+        var keyColumns = _idColumn != null
+            ? new List<IColumnInfo> { _idColumn }
+            : throw new NotSupportedException(
+                "Single-ID operations require a designated Id column; use composite-key helpers.");
 
         // Resolve audit values once for the whole batch
-        var auditValues = _auditValueResolver != null && _hasAuditColumns
-            ? ResolveAuditValuesForBatch()
-            : null;
+        // Throws for user audit fields without a resolver, as UpdateAsync does.
+        var auditValues = _hasAuditColumns ? ResolveAuditValuesForBatch() : null;
 
         // Prepare all entities
         foreach (var entity in entities)
@@ -241,50 +269,34 @@ public partial class TableGateway<TEntity, TRowID>
             var wrappedColNames = updateableColumns.Select(c => dialect.WrapSimpleName(c.Name)).ToList();
             var wrappedKeyNames = keyColumns.Select(c => dialect.WrapSimpleName(c.Name)).ToList();
 
+            // Keys first, then updateable columns: the column order the dialect's getValue uses.
+            var allColumns = keyColumns.Concat(updateableColumns).ToList();
+            var columnCount = allColumns.Count;
+            var cells = ExtractBatchCells(chunk, allColumns);
+
             // Delegate structure to dialect
             dialect.BuildBatchUpdateSql(wrappedTableName, wrappedColNames, wrappedKeyNames, chunk.Count, sc.Query,
-                (row, col) =>
-                {
-                    var entity = chunk[row];
-                    IColumnInfo colInfo;
-                    if (col < keyColumns.Count)
-                    {
-                        colInfo = keyColumns[col];
-                    }
-                    else
-                    {
-                        colInfo = updateableColumns[col - keyColumns.Count];
-                    }
-
-                    return colInfo.MakeParameterValueFromField(entity);
-                });
+                (row, col) => cells[row * columnCount + col], allColumns);
 
             // Value binding
             for (var row = 0; row < chunk.Count; row++)
             {
-                var entity = chunk[row];
-                // Bind Keys first, then Updateable columns (matching the getValue order above)
-                foreach (var col in keyColumns)
+                for (var c = 0; c < columnCount; c++)
                 {
-                    var val = col.MakeParameterValueFromField(entity);
+                    var val = cells[row * columnCount + c];
                     if (val == null || val == DBNull.Value)
                     {
                         continue;
                     }
-                    sc.AddParameter(dialect.CreateDbParameter(counters.NextBatch(), col.DbType, val));
-                }
 
-                foreach (var col in updateableColumns)
-                {
-                    var val = col.MakeParameterValueFromField(entity);
-                    if (val == null || val == DBNull.Value)
-                    {
-                        continue;
-                    }
-                    sc.AddParameter(dialect.CreateDbParameter(counters.NextBatch(), col.DbType, val));
+                    var col = allColumns[c];
+                    var batchParam = dialect.CreateDbParameter(counters.NextBatch(), col.DbType, val);
+                    dialect.MarkColumnParameter(batchParam, col);
+                    sc.AddParameter(batchParam);
                 }
             }
 
+            TrackBatchContainer(sc, chunk);
             result.Add(sc);
         }
 
@@ -301,7 +313,11 @@ public partial class TableGateway<TEntity, TRowID>
         var updateable = new List<IColumnInfo>(_tableInfo.OrderedColumns.Count);
         foreach (var c in _tableInfo.OrderedColumns)
         {
-            if (!c.IsNonUpdateable && !c.IsId && !_tableInfo.PrimaryKeys.Contains(c))
+            // Creation audit and the version are never rewritten by a batch UPDATE (the single-row
+            // UPDATE excludes them the same way). [PrimaryKey] columns ARE updateable here, as in
+            // the single-row template — WHERE keys exclusively on [Id], never on [PrimaryKey].
+            if (!c.IsNonUpdateable && !c.IsId
+                && !c.IsVersion && !c.IsCreatedBy && !c.IsCreatedOn)
             {
                 updateable.Add(c);
             }
@@ -326,26 +342,38 @@ public partial class TableGateway<TEntity, TRowID>
 
         var ctx = context ?? _context;
 
-        // Validate upsert key exists and is usable (PK preferred, writable Id fallback).
-        _ = ResolveUpsertKey();
+        // Validate upsert key exists and is usable (PK preferred, writable Id fallback), and that no entity's key has a NULL.
+        var upsertKey = ResolveUpsertKey();
+        foreach (var entity in entities)
+        {
+            RejectNullUpsertKey(entity, upsertKey);
+        }
 
         // For databases that support multi-row upsert via ON CONFLICT or ON DUPLICATE KEY
-        if (ctx.DataSourceInfo.SupportsInsertOnConflict)
+        var dialect = GetDialect(ctx);
+        var template = GetTemplatesForDialect(dialect);
+        var shape = SelectBatchUpsertShape(ctx,
+            !UpsertFragmentHasUnreliableIncoming(dialect, template.UpsertUpdateFragmentOnConflict, _tableInfo.Columns.Values));
+        if (shape == BatchUpsertShape.OnConflict)
         {
-            return BuildBatchUpsertOnConflict(entities, ctx);
+            return BuildBatchUpsertOnConflict(entities, ctx, ResolveUpsertKey(), template.UpsertUpdateFragmentOnConflict,
+                template.UpsertOnConflictVersionWhere, OverridesSystemIdentity(dialect));
         }
 
-        if (ctx.DataSourceInfo.SupportsOnDuplicateKey)
+        if (shape == BatchUpsertShape.OnDuplicate)
         {
-            return BuildBatchUpsertOnDuplicate(entities, ctx);
+            return BuildBatchUpsertOnDuplicate(entities, ctx, template.UpsertUpdateFragmentOnConflict);
         }
 
-        // Fallback: databases with MERGE (SQL Server, Oracle, Firebird) or unknown
+        // Fallback: databases with MERGE (SQL Server, Oracle, Firebird), unknown, or a batch whose
+        // ON DUPLICATE KEY form would read an untrustworthy incoming value (DEC-012)
         // Use individual BuildUpsert per entity
         var result = new List<ISqlContainer>(entities.Count);
         foreach (var entity in entities)
         {
-            result.Add(BuildUpsert(entity, ctx));
+            var container = BuildUpsert(entity, ctx);
+            TrackBatchContainer(container, [entity]);
+            result.Add(container);
         }
 
         return result;
@@ -369,51 +397,53 @@ public partial class TableGateway<TEntity, TRowID>
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
         // Single entity fast path
         if (entities.Count == 1)
         {
             return await UpsertAsync(entities[0], ctx, cancellationToken).ConfigureAwait(false);
         }
 
-        var containers = BuildBatchUpsert(entities, ctx);
-        var totalAffected = 0;
-
-        foreach (var sc in containers)
-        {
-            await using var owned = sc;
-            cancellationToken.ThrowIfCancellationRequested();
-            totalAffected += await owned.ExecuteNonQueryAsync(CommandType.Text, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        return totalAffected;
+        // MERGE-family dialects use one container per entity. Preserve successful entities'
+        // prepared audit state while restoring only the first container that did not execute and
+        // every container after it if execution aborts partway through the batch.
+        var auditSnapshots = SnapshotBatchAuditFields(entities);
+        return await ExecuteBatchAsync(entities, BuildBatchUpsert(entities, ctx), auditSnapshots,
+            BatchUpsertCanDetectVersionConflict(ctx) ? BatchCheck.UpsertGuard : BatchCheck.None, ctx, cancellationToken,
+            isUpsert: true).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Builds the message for a batch version conflict. A single-entity container names the entity
+    /// by its key. A multi-row chunk can't attribute the conflict: no RETURNING/OUTPUT is used for
+    /// batch operations (by design, for cross-dialect portability), so the affected-row count alone
+    /// can't identify which entities were stale.
+    /// </summary>
+    // The [Id] where there is one, else the [PrimaryKey] columns.
+    private protected override string DescribeConflictKey(TEntity entity) =>
+        _idColumn != null
+            ? $"{_idColumn.Name}={_idColumn.MakeParameterValueFromField(entity)}"
+            : base.DescribeConflictKey(entity);
 
     // =========================================================================
     // Private helpers
     // =========================================================================
 
-    private void PrepareVersionForCreate(TEntity entity)
-    {
-        if (_versionColumn == null)
-        {
-            return;
-        }
+    // A writable [Id] upserted into a GENERATED ALWAYS identity column needs OVERRIDING SYSTEM
+    // VALUE on dialects that support it; single-row and batch upsert share this rule (BP-117).
+    private bool OverridesSystemIdentity(ISqlDialect dialect) =>
+        dialect is SqlDialect { SupportsOverridingSystemValue: true } && _idColumn?.IsIdWritable == true;
 
-        var current = _versionColumn.MakeParameterValueFromField(entity);
-        if (current == null || Utils.IsZeroNumeric(current))
-        {
-            var target = Nullable.GetUnderlyingType(_versionColumn.PropertyInfo.PropertyType) ??
-                         _versionColumn.PropertyInfo.PropertyType;
-            if (Utils.IsZeroNumeric(TypeCoercionHelper.ConvertWithCache(0, target)))
-            {
-                var one = TypeCoercionHelper.ConvertWithCache(1, target);
-                _versionColumn.PropertyInfo.SetValue(entity, one);
-            }
-        }
-    }
-
-    private ISqlContainer BuildBatchInsertContainer(
+    /// <summary>
+    /// FEAT-005: builds a single-row-shaped INSERT (one parameter per column, not per cell) whose
+    /// parameters are bound to arrays of per-row values, for dialects where
+    /// <see cref="SqlDialect.SupportsArrayBinding"/> is true (currently only Oracle, via
+    /// <see cref="SqlDialect.ConfigureArrayBinding"/>'s ArrayBindCount reflection hook — see
+    /// docs/planning/bulk-loading-design.md's Part 2). Entities must already be fully prepared
+    /// (audit/version/writable-ID) by the caller — this method only reads column values, it never
+    /// mutates entities, unlike <see cref="PrepareInsertContainer"/>'s single-row path.
+    /// </summary>
+    private ISqlContainer BuildArrayBoundInsertContainer(
         IReadOnlyList<TEntity> chunk,
         IReadOnlyList<IColumnInfo> insertableColumns,
         IDatabaseContext ctx,
@@ -423,138 +453,69 @@ public partial class TableGateway<TEntity, TRowID>
         var counters = new ClauseCounters();
 
         var wrappedTableName = BuildWrappedTableName(dialect);
-        var wrappedColumnNames = new string[insertableColumns.Count];
-        for (var i = 0; i < insertableColumns.Count; i++)
+
+        sc.Query.Append("INSERT INTO ");
+        sc.Query.Append(wrappedTableName);
+        sc.Query.Append(" (");
+        for (var c = 0; c < insertableColumns.Count; c++)
         {
-            wrappedColumnNames[i] = dialect.WrapSimpleName(insertableColumns[i].Name);
-        }
-
-        // Delegate structure to dialect (ANSI VALUES, Oracle INSERT ALL, etc.)
-        dialect.BuildBatchInsertSql(wrappedTableName, wrappedColumnNames, chunk.Count, sc.Query,
-            (row, col) => insertableColumns[col].MakeParameterValueFromField(chunk[row]));
-
-        // Value binding for each entity
-        for (var row = 0; row < chunk.Count; row++)
-        {
-            var entity = chunk[row];
-
-            for (var c = 0; c < insertableColumns.Count; c++)
+            if (c > 0)
             {
-                var column = insertableColumns[c];
-                var value = column.MakeParameterValueFromField(entity);
-
-                // Skip parameter creation if it was inlined as NULL literal
-                if (value == null || value == DBNull.Value)
-                {
-                    continue;
-                }
-
-                var name = counters.NextBatch();
-                var p = dialect.CreateDbParameter(name, column.DbType, value);
-                if (column.IsJsonType)
-                {
-                    dialect.TryMarkJsonParameter(p, column);
-                }
-
-                sc.AddParameter(p);
+                sc.Query.Append(", ");
             }
+
+            sc.Query.Append(dialect.WrapSimpleName(insertableColumns[c].Name));
         }
 
+        sc.Query.Append(") VALUES (");
+
+        for (var c = 0; c < insertableColumns.Count; c++)
+        {
+            var column = insertableColumns[c];
+            var name = counters.NextIns();
+
+            // Row 0's own prepared value becomes the parameter "shell" (Precision/Scale/any
+            // reflection-based provider-specific configuration CreateDbParameter already applied
+            // for this exact column/value combination), then its scalar .Value is replaced with
+            // the full per-row array below — reuses all of CreateDbParameter's existing
+            // type-coercion logic (Guid formatting, enum storage, DateTimeOffset-to-UTC, etc.)
+            // instead of duplicating it for array binding specifically.
+            var firstValue = column.MakeParameterValueFromField(chunk[0]);
+            var p = dialect.CreateDbParameter(name, column.DbType, firstValue);
+            dialect.MarkColumnParameter(p, column);
+
+            var values = new object[chunk.Count];
+            values[0] = p.Value ?? DBNull.Value;
+            for (var row = 1; row < chunk.Count; row++)
+            {
+                var rowValue = column.MakeParameterValueFromField(chunk[row]);
+                var rowShell = dialect.CreateDbParameter($"{name}_row{row}", column.DbType, rowValue);
+                // Each row is marked for its column like row 0 (DRY-028 truncation, DRY-029 UTC instant).
+                dialect.MarkColumnParameter(rowShell, column);
+                values[row] = rowShell.Value ?? DBNull.Value;
+            }
+
+            p.Value = values;
+            sc.AddParameter(p);
+
+            if (c > 0)
+            {
+                sc.Query.Append(", ");
+            }
+
+            var marker = sc.MakeParameterName(p);
+            sc.Query.Append(dialect.RendersColumnArgument(column) ? dialect.RenderColumnArgument(marker, column) : marker);
+        }
+
+        sc.Query.Append(')');
+
+        if (sc is SqlContainer concreteContainer)
+        {
+            concreteContainer.ArrayBindRowCount = chunk.Count;
+        }
+
+        TrackBatchContainer(sc, chunk);
         return sc;
     }
 
-    private IReadOnlyList<ISqlContainer> BuildBatchUpsertOnConflict(
-        IReadOnlyList<TEntity> entities, IDatabaseContext context)
-    {
-        var ctx = context ?? _context;
-        var dialect = GetDialect(ctx);
-        var insertableColumns = GetCachedInsertableColumns();
-        var template = GetTemplatesForDialect(dialect);
-
-        // Resolve audit values once for the whole batch (not once per entity)
-        var auditValues = _auditValueResolver != null && _hasAuditColumns
-            ? ResolveAuditValuesForBatch()
-            : null;
-
-        // Prepare all entities
-        foreach (var entity in entities)
-        {
-            PrepareForInsertOrUpsert(entity, auditValues);
-        }
-
-        // Resolve conflict key once for all chunks.
-        var conflictCols = ResolveUpsertKey();
-
-        var chunks = ChunkList(entities, insertableColumns.Count, ctx.MaxParameterLimit, dialect.MaxRowsPerBatch);
-        var result = new List<ISqlContainer>(chunks.Count);
-
-        foreach (var chunk in chunks)
-        {
-            var sc = BuildBatchInsertContainer(chunk, insertableColumns, ctx, dialect);
-
-            // Append ON CONFLICT clause
-            sc.Query.Append(" ON CONFLICT (");
-            for (var i = 0; i < conflictCols.Count; i++)
-            {
-                if (i > 0)
-                {
-                    sc.Query.Append(", ");
-                }
-
-                sc.Query.Append(dialect.WrapSimpleName(conflictCols[i].Name));
-            }
-
-            sc.Query.Append(") DO UPDATE SET ").Append(template.UpsertUpdateFragment);
-
-            if (template.UpsertOnConflictVersionWhere != null)
-            {
-                sc.Query.Append(" ").Append(template.UpsertOnConflictVersionWhere);
-            }
-
-            result.Add(sc);
-        }
-
-        return result;
-    }
-
-    private IReadOnlyList<ISqlContainer> BuildBatchUpsertOnDuplicate(
-        IReadOnlyList<TEntity> entities, IDatabaseContext context)
-    {
-        var ctx = context ?? _context;
-        var dialect = GetDialect(ctx);
-        var insertableColumns = GetCachedInsertableColumns();
-        var template = GetTemplatesForDialect(dialect);
-
-        // Resolve audit values once for the whole batch (not once per entity)
-        var auditValues = _auditValueResolver != null && _hasAuditColumns
-            ? ResolveAuditValuesForBatch()
-            : null;
-
-        // Prepare all entities
-        foreach (var entity in entities)
-        {
-            PrepareForInsertOrUpsert(entity, auditValues);
-        }
-
-        var chunks = ChunkList(entities, insertableColumns.Count, ctx.MaxParameterLimit, dialect.MaxRowsPerBatch);
-        var result = new List<ISqlContainer>(chunks.Count);
-
-        foreach (var chunk in chunks)
-        {
-            var sc = BuildBatchInsertContainer(chunk, insertableColumns, ctx, dialect);
-
-            // MySQL 8.0.20+: declare the row alias (AS `incoming`) between VALUES and ON DUPLICATE KEY UPDATE
-            var incomingAlias = dialect.UpsertIncomingAlias;
-            if (!string.IsNullOrEmpty(incomingAlias))
-            {
-                sc.Query.Append(" AS ").Append(dialect.WrapSimpleName(incomingAlias));
-            }
-
-            // Append ON DUPLICATE KEY UPDATE clause
-            sc.Query.Append(" ON DUPLICATE KEY UPDATE ").Append(template.UpsertUpdateFragment);
-            result.Add(sc);
-        }
-
-        return result;
-    }
 }

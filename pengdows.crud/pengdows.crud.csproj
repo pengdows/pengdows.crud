@@ -13,12 +13,21 @@
         <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <RepositoryType>git</RepositoryType>
-        <WarningsAsErrors>true</WarningsAsErrors>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <NoWarn>$(NoWarn);CS0618</NoWarn>
     </PropertyGroup>
     <PropertyGroup Condition=" '$(SNK_PATH)' != '' ">
         <SignAssembly>true</SignAssembly>
         <PublicSign>true</PublicSign>
         <AssemblyOriginatorKeyFile>$(SNK_PATH)</AssemblyOriginatorKeyFile>
+    </PropertyGroup>
+    <!-- Hooks used only to force deterministic races in the unit suite. The hooked build is a second build of this project
+         (the test project references it with the flag), so it gets its own output and intermediate folders; otherwise a solution
+         build and the hooked build write the same files, and whichever finishes last decides which members exist (2.0.6 CI). -->
+    <PropertyGroup Condition="'$(PENGDOWS_CRUD_TEST_HOOKS)' == 'true'">
+        <DefineConstants>$(DefineConstants);PENGDOWS_CRUD_TEST_HOOKS</DefineConstants>
+        <OutputPath>bin\$(Configuration)\testhooks\</OutputPath>
+        <IntermediateOutputPath>obj\$(Configuration)\testhooks\$(TargetFramework)\</IntermediateOutputPath>
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\tools\pengdows.crud.analyzers\pengdows.crud.analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
@@ -36,9 +45,6 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\pengdows.crud.abstractions\pengdows.crud.abstractions.csproj"/>
-    </ItemGroup>
-    <ItemGroup>
-        <EmbeddedResource Include="xml\Sqlite.schema.xml"/>
     </ItemGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="pengdows.crud.Tests"/>

@@ -52,8 +52,11 @@ public class DbModeCoercionLoggingTests
     }
 
     [Fact]
-    public void DuckDbFile_StandardMode_CoercesToSingleWriter_WithWarning()
+    public void DuckDbFile_StandardMode_IsHonored_WithUnsafeWarning()
     {
+        // DuckDB documents support for concurrent connections, so an explicit Standard request is
+        // honored (Best still defaults to SingleWriter), with a dialect-specific risk warning
+        // (WarnOnModeMismatch Pattern 2) instead of a coercion. Ported from 3.0 b356af1.
         var provider = new ListLoggerProvider();
         using var lf = new LoggerFactory(new[] { provider });
         var cfg = new DatabaseContextConfiguration
@@ -63,8 +66,11 @@ public class DbModeCoercionLoggingTests
             DbMode = DbMode.Standard
         };
         using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.DuckDB), lf);
-        Assert.Equal(DbMode.SingleWriter, ctx.ConnectionMode);
-        Assert.Contains(provider.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
+        Assert.Equal(DbMode.Standard, ctx.ConnectionMode);
+        Assert.DoesNotContain(provider.Entries,
+            e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
+        Assert.Contains(provider.Entries,
+            e => e.Level == LogLevel.Warning && e.Message.Contains("Standard mode used with file-based"));
     }
 
     [Fact]
@@ -122,6 +128,31 @@ public class DbModeCoercionLoggingTests
     }
 
     [Fact]
+    public void TiDb_BestMode_AutoSelectsStandard_WithFullServerReason()
+    {
+        // Regression: TiDb (and every other distributed/cloud variant not on the old hardcoded
+        // "full server" case list) used to fall to CoerceMode's `default` branch and get the
+        // misleading "Unknown provider: Best defaults to Standard" info message even though it's
+        // a fully-supported client-server database. Now that the default branch asks the dialect
+        // (ISqlDialect.IsClientServerDatabase), it reports "Full server" instead — same fix
+        // already applied for Db2, generalized so it doesn't need a per-database case anymore.
+        var provider = new ListLoggerProvider();
+        using var lf = new LoggerFactory(new[] { provider });
+        var cfg = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Data Source=test;EmulatedProduct=TiDb",
+            ProviderName = SupportedDatabase.TiDb.ToString(),
+            DbMode = DbMode.Best
+        };
+        using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.TiDb), lf);
+        Assert.Equal(DbMode.Standard, ctx.ConnectionMode);
+        Assert.Contains(provider.Entries,
+            e => e.Level == LogLevel.Information && e.Message.Contains("Full server: Best selects Standard"));
+        Assert.DoesNotContain(provider.Entries,
+            e => e.Level == LogLevel.Information && e.Message.Contains("Unknown provider"));
+    }
+
+    [Fact]
     public void SqliteFile_StandardMode_CoercesToSingleWriter_WithWarning()
     {
         var provider = new ListLoggerProvider();
@@ -157,8 +188,11 @@ public class DbModeCoercionLoggingTests
     }
 
     [Fact]
-    public void SqlServerLocalDb_StandardMode_CoercesToKeepAlive_WithWarning()
+    public void SqlServerLocalDb_StandardMode_IsHonored_WithPerformanceWarning()
     {
+        // Best selects PreventDatabaseUnload for LocalDB, but a caller whose workload stays busy
+        // may explicitly choose Standard; it is honored with a performance-only warning
+        // (WarnOnModeMismatch Pattern 3). Ported from 3.0 b356af1.
         var provider = new ListLoggerProvider();
         using var lf = new LoggerFactory(new[] { provider });
         var cfg = new DatabaseContextConfiguration
@@ -168,8 +202,11 @@ public class DbModeCoercionLoggingTests
             DbMode = DbMode.Standard
         };
         using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.SqlServer), lf);
-        Assert.Equal(DbMode.KeepAlive, ctx.ConnectionMode);
-        Assert.Contains(provider.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
+        Assert.Equal(DbMode.Standard, ctx.ConnectionMode);
+        Assert.DoesNotContain(provider.Entries,
+            e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
+        Assert.Contains(provider.Entries,
+            e => e.Level == LogLevel.Warning && e.Message.Contains("Standard mode used with SQL Server LocalDB"));
     }
 
     [Fact]
@@ -193,39 +230,26 @@ public class DbModeCoercionLoggingTests
             e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
     }
 
+
     [Fact]
-    public void FirebirdEmbedded_BestMode_AutoSelectsSingleConnection_WithInfo()
+    public void FirebirdClientServer_BestMode_SelectsPreventDatabaseUnload_SameAsEmbedded()
     {
+        // CoerceMode makes no embedded-vs-client-server distinction for Firebird: Best selects
+        // PreventDatabaseUnload for both (see FirebirdEmbedded_BestMode_AutoSelectsPreventDatabaseUnload_WithInfo).
         var provider = new ListLoggerProvider();
         using var lf = new LoggerFactory(new[] { provider });
         var cfg = new DatabaseContextConfiguration
         {
-            ConnectionString = "Database=C:/data/test.fdb;ServerType=Embedded;EmulatedProduct=Firebird",
+            ConnectionString = "Server=localhost;Database=test;EmulatedProduct=Firebird",
             ProviderName = SupportedDatabase.Firebird.ToString(),
             DbMode = DbMode.Best
         };
         using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Firebird), lf);
-        Assert.Equal(DbMode.SingleConnection, ctx.ConnectionMode);
+        Assert.Equal(DbMode.PreventDatabaseUnload, ctx.ConnectionMode);
         Assert.Contains(provider.Entries,
-            e => e.Level == LogLevel.Information && e.Message.Contains("DbMode auto-selection"));
+            e => e.Level == LogLevel.Information && e.Message.Contains("Best selects PreventDatabaseUnload"));
         Assert.DoesNotContain(provider.Entries,
             e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
-    }
-
-    [Fact]
-    public void FirebirdEmbedded_StandardMode_CoercesToSingleConnection_WithWarning()
-    {
-        var provider = new ListLoggerProvider();
-        using var lf = new LoggerFactory(new[] { provider });
-        var cfg = new DatabaseContextConfiguration
-        {
-            ConnectionString = "Database=C:/data/test.fdb;ServerType=Embedded;EmulatedProduct=Firebird",
-            ProviderName = SupportedDatabase.Firebird.ToString(),
-            DbMode = DbMode.Standard
-        };
-        using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Firebird), lf);
-        Assert.Equal(DbMode.SingleConnection, ctx.ConnectionMode);
-        Assert.Contains(provider.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
     }
 
     [Fact]
@@ -242,5 +266,45 @@ public class DbModeCoercionLoggingTests
         using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Sqlite), lf);
         Assert.Equal(DbMode.SingleConnection, ctx.ConnectionMode);
         Assert.Contains(provider.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
+    }
+
+    [Fact]
+    public void FirebirdEmbedded_BestMode_AutoSelectsPreventDatabaseUnload_WithInfo()
+    {
+        // Firebird's idle-unload reconnect cost is real (measured live), so Best selects
+        // PreventDatabaseUnload; explicit modes stay honored (see FirebirdDialect.cs).
+        var provider = new ListLoggerProvider();
+        using var lf = new LoggerFactory(new[] { provider });
+        var cfg = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Database=C:/data/test.fdb;ServerType=Embedded;EmulatedProduct=Firebird",
+            ProviderName = SupportedDatabase.Firebird.ToString(),
+            DbMode = DbMode.Best
+        };
+        using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Firebird), lf);
+        Assert.Equal(DbMode.PreventDatabaseUnload, ctx.ConnectionMode);
+        Assert.Contains(provider.Entries,
+            e => e.Level == LogLevel.Information && e.Message.Contains("Best selects PreventDatabaseUnload"));
+        Assert.DoesNotContain(provider.Entries,
+            e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
+    }
+
+    [Fact]
+    public void FirebirdEmbedded_StandardMode_IsHonoredAsIs_NoWarning()
+    {
+        // Bug fix: an explicit Standard request for embedded Firebird used to be forcibly coerced
+        // to SingleConnection with a warning. Now that Firebird is treated as an ordinary
+        // full-server database, any explicit mode is honored as-is — same as PostgreSQL/MySQL/etc.
+        var provider = new ListLoggerProvider();
+        using var lf = new LoggerFactory(new[] { provider });
+        var cfg = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Database=C:/data/test.fdb;ServerType=Embedded;EmulatedProduct=Firebird",
+            ProviderName = SupportedDatabase.Firebird.ToString(),
+            DbMode = DbMode.Standard
+        };
+        using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Firebird), lf);
+        Assert.Equal(DbMode.Standard, ctx.ConnectionMode);
+        Assert.DoesNotContain(provider.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("DbMode override"));
     }
 }

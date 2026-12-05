@@ -88,7 +88,6 @@ public class SqlContainerConnectionSharingTests
             throw new InvalidOperationException("IDatabaseContext must expose an internal TypeMapRegistry.");
 
         public IDataSourceInformation DataSourceInfo => _context.DataSourceInfo;
-        public string SessionSettingsPreamble => _context.GetSessionSettingsPreamble();
         public string GetBaseSessionSettings() => _context.GetBaseSessionSettings();
         public string GetReadOnlySessionSettings() => _context.GetReadOnlySessionSettings();
         public ProcWrappingStyle ProcWrappingStyle => _context.ProcWrappingStyle;
@@ -165,6 +164,13 @@ public class SqlContainerConnectionSharingTests
         ITrackedConnection IInternalConnectionProvider.GetConnection(ExecutionType executionType, bool isShared)
         {
             return GetConnection(executionType, isShared);
+        }
+
+        public ValueTask<ITrackedConnection> GetConnectionAsync(ExecutionType executionType, bool isShared = false,
+            CancellationToken cancellationToken = default)
+        {
+            LastIsShared = isShared;
+            return _context.GetConnectionAsync(executionType, isShared, cancellationToken);
         }
 
         public ITransactionContext BeginTransaction(IsolationLevel? isolationLevel = null,

@@ -6,8 +6,8 @@
 // - Abstract base for GeometryConverter and GeographyConverter.
 // - Supports WKB/EWKB, WKT/EWKT, and GeoJSON formats with SRID handling.
 // - ConvertToProvider(): Creates provider-specific spatial objects:
-//   * SQL Server: SqlGeometry/SqlGeography via reflection
-//   * PostgreSQL: byte[] (EWKB) or string (WKT/GeoJSON)
+//   * SQL Server: big-endian SRID + WKB, built into the instance server-side (SqlServerSpatialFormat)
+//   * PostgreSQL/CockroachDB/YugabyteDB: byte[] (stored WKB/EWKB bytes) or string (WKT/GeoJSON)
 //   * MySQL: byte[] (WKB) or UTF-8 encoded WKT
 //   * Oracle: Requires ProviderValue to be set with SDO_GEOMETRY
 // - TryConvertFromProvider(): Converts database values back to TSpatial:
@@ -19,7 +19,12 @@
 // - Thread-safe: Converter instances and spatial value objects are immutable.
 // =============================================================================
 
+using System.Buffers.Binary;
+using System.Linq;
+using System.Data.SqlTypes;
 using System.Text;
+using System.Text.Json.Nodes;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.valueobjects;
@@ -34,7 +39,7 @@ namespace pengdows.crud.types.converters;
 /// <remarks>
 /// <para><strong>Provider-specific behavior:</strong></para>
 /// <list type="bullet">
-/// <item><description><strong>SQL Server:</strong> Uses Microsoft.SqlServer.Types (SqlGeometry/SqlGeography). Supports WKB, WKT, SRID.</description></item>
+/// <item><description><strong>SQL Server:</strong> No Microsoft.SqlServer.Types needed: written as a big-endian SRID + WKB that the gateway SQL turns into the instance with STGeomFromWKB, read from SQL Server's stored encoding. Supports WKB, WKT, SRID.</description></item>
 /// <item><description><strong>PostgreSQL:</strong> Uses PostGIS extension. Supports EWKB (Extended WKB with SRID), EWKT, WKB, WKT. Requires PostGIS installed.</description></item>
 /// <item><description><strong>CockroachDB:</strong> PostGIS-compatible spatial types.</description></item>
 /// <item><description><strong>MySQL:</strong> Uses native spatial types (GEOMETRY, POINT, etc.) with WKB format.</description></item>
@@ -47,9 +52,9 @@ namespace pengdows.crud.types.converters;
 /// <item><description>Provider-specific types → Automatic detection and conversion (SqlGeometry, PostGIS types, etc.)</description></item>
 /// </list>
 /// <para><strong>Output formats to database:</strong> Automatically selects optimal format per provider
-/// (EWKB for PostgreSQL, provider types for SQL Server/Oracle, WKB for MySQL).</para>
+/// (stored WKB bytes for PostgreSQL, SRID-prefixed WKB for SQL Server and MySQL, provider types for Oracle).</para>
 /// <para><strong>SRID handling:</strong> Spatial Reference System Identifier specifies coordinate system.
-/// Default is 0 (unspecified). Common: 4326 (WGS84 lat/lon for GPS), 3857 (Web Mercator).</para>
+/// Default is 0 (unspecified) for Geometry; GeographyConverter defaults to 4326 on read. Common: 4326 (WGS84 lat/lon for GPS), 3857 (Web Mercator).</para>
 /// <para><strong>Thread safety:</strong> Converter instances are thread-safe. Spatial value objects are immutable and thread-safe.</para>
 /// </remarks>
 internal abstract class SpatialConverter<TSpatial> : AdvancedTypeConverter<TSpatial>
@@ -57,137 +62,134 @@ internal abstract class SpatialConverter<TSpatial> : AdvancedTypeConverter<TSpat
 {
     protected override object? ConvertToProvider(TSpatial value, SupportedDatabase provider)
     {
+        // SQL Server builds the instance itself from a big-endian SRID + WKB
+        // (SqlServerDialect.RenderColumnArgument), including from a SqlGeometry/SqlGeography read
+        // with Microsoft.SqlServer.Types loaded, whose WKB and SRID the value already carries.
+        var format = DatabaseTraits.For(provider).SpatialFormat;
+        if (format == SpatialWireFormat.SridPrefixedWkbForConstructor)
+        {
+            return SqlServerSpatialFormat.ToConstructorArgument(value);
+        }
+
+        if (format == SpatialWireFormat.WellKnownTextWithoutSrid && value.Srid != 0)
+        {
+            throw new NotSupportedException(
+                $"{provider} stores geometry without an SRID, so a value with SRID {value.Srid} would lose it. Write SRID 0.");
+        }
+
         if (value.ProviderValue != null)
         {
             return value.ProviderValue;
         }
 
-        return provider switch
+        // The format is declared by the dialect (DatabaseTraits, REV-039); the error texts name the
+        // one database that declares each format today.
+        return format switch
         {
-            SupportedDatabase.SqlServer => CreateSqlServerSpatial(value),
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb => CreatePostgresSpatial(value),
-            SupportedDatabase.MySql or SupportedDatabase.MariaDb => CreateMySqlSpatial(value),
-            SupportedDatabase.Oracle => value.ProviderValue ?? throw new InvalidOperationException(
-                "Oracle spatial parameters require provider-specific objects. Use WithProviderValue to supply SDO_GEOMETRY."),
+            SpatialWireFormat.ExtendedWkb => CreatePostgresSpatial(value),
+            SpatialWireFormat.LittleEndianSridPrefixedWkb => CreateMySqlSpatial(value),
+            // Plain WKT, a value built from WKB decoded to it.
+            SpatialWireFormat.WellKnownText => ExtendedWellKnownText.WellKnownTextOf(value),
+            SpatialWireFormat.WellKnownTextWithoutSrid => ExtendedWellKnownText.WellKnownTextOf(value),
+            SpatialWireFormat.ExtendedTextOrHex => CreateSnowflakeSpatial(value),
+            SpatialWireFormat.SridFlaggedExtendedWkb => CreateSridFlaggedWkb(value, "SAP HANA"),
+            // EWKT text, always with its SRID: OracleDialect builds SDO_GEOMETRY from it (TYPE-021).
+            SpatialWireFormat.ExtendedWellKnownText => ExtendedWellKnownText.From(value),
             _ => ExtractDefaultSpatial(value)
         };
     }
 
     public override bool TryConvertFromProvider(object value, SupportedDatabase provider, out TSpatial result)
     {
-        try
+        // Malformed WKB or WKT for this converter's type is an error that carries the decoder's reason; only a value of
+        // another type returns false.
+        switch (value)
         {
-            switch (value)
-            {
-                case byte[] bytes:
-                    result = FromWellKnownBinary(bytes, provider);
-                    return true;
-                case ReadOnlyMemory<byte> memory:
-                    result = FromWellKnownBinary(memory.ToArray(), provider);
-                    return true;
-                case ArraySegment<byte> segment:
-                    result = FromWellKnownBinary(segment.ToArray(), provider);
-                    return true;
-                case string text:
-                    result = FromText(text, provider);
-                    return true;
-                default:
-                    var specific = FromProviderSpecific(value, provider);
-                    if (specific != null)
-                    {
-                        result = specific;
-                        return true;
-                    }
-
+            case TSpatial spatial:
+                result = spatial;
+                return true;
+            case byte[] bytes:
+                result = FromWellKnownBinary(bytes, provider);
+                return true;
+            case ReadOnlyMemory<byte> memory:
+                result = FromWellKnownBinary(memory.ToArray(), provider);
+                return true;
+            case ArraySegment<byte> segment:
+                result = FromWellKnownBinary(segment.ToArray(), provider);
+                return true;
+            case string text:
+                // Blank text is no value (as for the other converters): a plain false, not an empty geometry or an error.
+                if (string.IsNullOrWhiteSpace(text))
+                {
                     result = default!;
                     return false;
-            }
-        }
-        catch
-        {
-            result = default!;
-            return false;
+                }
+
+                result = FromText(text, provider);
+                return true;
+            default:
+                var specific = FromProviderSpecific(value, provider);
+                if (specific != null)
+                {
+                    result = specific;
+                    return true;
+                }
+
+                result = default!;
+                return false;
         }
     }
 
     protected abstract TSpatial FromBinary(ReadOnlySpan<byte> wkb, SupportedDatabase provider);
+
+    /// <summary>Builds the value from WKB with an explicit SRID (e.g. read from a provider type).</summary>
+    protected abstract TSpatial FromBinaryWithSrid(ReadOnlySpan<byte> wkb, int srid, object providerValue);
     protected abstract TSpatial FromTextInternal(string text, SupportedDatabase provider);
     protected abstract TSpatial FromGeoJsonInternal(string json, SupportedDatabase provider);
     protected abstract TSpatial WrapWithProvider(TSpatial spatial, object providerValue);
 
-    private object? CreateSqlServerSpatial(SpatialValue value)
+    // Snowflake parses WKT, EWKT, (E)WKB hex and GeoJSON text into GEOGRAPHY/GEOMETRY (TYPE-002);
+    // EWKT and EWKB keep the SRID.
+    private static string CreateSnowflakeSpatial(SpatialValue value)
     {
-        var sqlGeometryType = Type.GetType("Microsoft.SqlServer.Types.SqlGeometry, Microsoft.SqlServer.Types");
-        var sqlGeographyType = Type.GetType("Microsoft.SqlServer.Types.SqlGeography, Microsoft.SqlServer.Types");
-
-        var targetType = typeof(Geometry).IsAssignableFrom(value.GetType()) ? sqlGeometryType : sqlGeographyType;
-        if (targetType == null)
+        if (!string.IsNullOrEmpty(value.WellKnownText))
         {
-            throw new InvalidOperationException(
-                "Microsoft.SqlServer.Types is required for SQL Server spatial parameters. Reference the package or provide a provider-specific instance.");
-        }
-
-        var methodName = !value.WellKnownBinary.IsEmpty ? "STGeomFromWKB" : "STGeomFromText";
-        if (targetType == sqlGeographyType)
-        {
-            methodName = !value.WellKnownBinary.IsEmpty ? "STGeomFromWKB" : "STGeomFromText";
-        }
-
-        var sqlBytesType = Type.GetType("Microsoft.SqlServer.Types.SqlBytes, Microsoft.SqlServer.Types");
-        var sqlCharsType = Type.GetType("Microsoft.SqlServer.Types.SqlChars, Microsoft.SqlServer.Types");
-        var sqlStringType = Type.GetType("System.Data.SqlTypes.SqlString, System.Data");
-        var sqlIntType = Type.GetType("System.Data.SqlTypes.SqlInt32, System.Data");
-
-        if (sqlBytesType == null || sqlCharsType == null || sqlStringType == null || sqlIntType == null)
-        {
-            throw new InvalidOperationException(
-                "SQL Server spatial conversion requires System.Data.SqlTypes and Microsoft.SqlServer.Types assemblies.");
+            return value.WellKnownText.StartsWith("SRID=", StringComparison.OrdinalIgnoreCase)
+                ? value.WellKnownText
+                : string.Concat("SRID=", value.Srid.ToString(System.Globalization.CultureInfo.InvariantCulture), ";",
+                    value.WellKnownText);
         }
 
         if (!value.WellKnownBinary.IsEmpty)
         {
-            var ctor = sqlBytesType.GetConstructor(new[] { typeof(byte[]) });
-            var sqlBytes = ctor?.Invoke(new object[] { value.WellKnownBinary.ToArray() });
-            var srid = Activator.CreateInstance(sqlIntType, value.Srid);
-            return targetType.GetMethod(methodName, new[] { sqlBytesType, sqlIntType })
-                ?.Invoke(null, new[] { sqlBytes!, srid! });
+            return Convert.ToHexString(AddSridToWkb(value.WellKnownBinary.Span, value.Srid));
         }
 
-        var text = value.WellKnownText ?? value.GeoJson;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            throw new InvalidOperationException("Spatial value must contain WKB or WKT to build SQL Server UDT.");
-        }
-
-        var sqlCharsCtor = sqlCharsType.GetConstructor(new[] { typeof(char[]) });
-        var sqlChars = sqlCharsCtor?.Invoke(new object[] { text.ToCharArray() });
-        var sridValue = Activator.CreateInstance(sqlIntType, value.Srid);
-
-        return targetType.GetMethod(methodName, new[] { sqlCharsType, sqlIntType })
-            ?.Invoke(null, new[] { sqlChars!, sridValue! });
+        return value.GeoJson ?? throw new NotSupportedException("The spatial value has no WKT, WKB or GeoJSON.");
     }
 
     private object? CreatePostgresSpatial(SpatialValue value)
     {
         if (!value.WellKnownBinary.IsEmpty)
         {
-            return value.WellKnownBinary.ToArray();
+            return AddSridToWkb(value.WellKnownBinary.Span, value.Srid);
         }
 
+        // The PostgreSQL family binds spatial values as bytea (EWKB); EWKT or GeoJSON text sent there
+        // could never be read as a geometry (TYPE-002). WKT is encoded to WKB.
         if (!string.IsNullOrEmpty(value.WellKnownText))
         {
-            return value.WellKnownText;
+            return AddSridToWkb(WellKnownTextEncoder.Encode(value.WellKnownText), value.Srid);
         }
 
-        if (!string.IsNullOrEmpty(value.GeoJson))
-        {
-            return value.GeoJson;
-        }
-
-        throw new InvalidOperationException("Spatial value did not contain WKB, WKT, or GeoJSON data.");
+        throw new NotSupportedException(
+            "PostgreSQL-family spatial values need WKB or WKT; a GeoJSON-only value cannot be written. " +
+            "Create it with FromWellKnownText or FromWellKnownBinary.");
     }
 
-    private object? CreateMySqlSpatial(SpatialValue value)
+    // SAP HANA's ST_GEOMETRY takes plain WKB as VARBINARY (it refuses WKT text) and stores the
+    // column's SRID (TYPE-002). WKT is encoded to WKB.
+    private static byte[] CreateWkb(SpatialValue value, string database)
     {
         if (!value.WellKnownBinary.IsEmpty)
         {
@@ -196,11 +198,102 @@ internal abstract class SpatialConverter<TSpatial> : AdvancedTypeConverter<TSpat
 
         if (!string.IsNullOrEmpty(value.WellKnownText))
         {
-            return Encoding.UTF8.GetBytes(value.WellKnownText);
+            return WellKnownTextEncoder.Encode(value.WellKnownText);
         }
 
-        throw new InvalidOperationException("MySQL spatial values require WKB or WKT data.");
+        throw new NotSupportedException(
+            database + " spatial values need WKB or WKT; a GeoJSON-only value cannot be written. " +
+            "Create it with FromWellKnownText or FromWellKnownBinary.");
     }
+
+    // The value's own SRID, flagged even when 0 (DRY-023); WKB already carrying one is re-flagged
+    // with the value's, never flagged twice.
+    private static byte[] CreateSridFlaggedWkb(SpatialValue value, string database)
+    {
+        GeometryConverter.ExtractSridFromEwkb(CreateWkb(value, database), out _, out var wkb);
+        return AddSridToWkb(wkb, value.Srid, flagSridZero: true);
+    }
+
+    internal static byte[] AddSridToWkb(ReadOnlySpan<byte> wkb, int srid, bool flagSridZero = false)
+    {
+        if (srid == 0 && !flagSridZero)
+        {
+            return wkb.ToArray();
+        }
+
+        // A value that cannot carry an SRID, or that already names a different one, fails here rather than being
+        // written with the wrong or no SRID.
+        if (wkb.Length < 5)
+        {
+            throw new ArgumentException("WKB is too short to carry an SRID header.", nameof(wkb));
+        }
+
+        var result = new byte[wkb.Length + 4];
+        wkb[..5].CopyTo(result);
+        var littleEndian = wkb[0] == 1;
+        var type = littleEndian
+            ? BinaryPrimitives.ReadUInt32LittleEndian(wkb[1..5])
+            : BinaryPrimitives.ReadUInt32BigEndian(wkb[1..5]);
+        if ((type & 0x20000000) != 0)
+        {
+            var existing = wkb.Length >= 9
+                ? (littleEndian
+                    ? BinaryPrimitives.ReadInt32LittleEndian(wkb[5..9])
+                    : BinaryPrimitives.ReadInt32BigEndian(wkb[5..9]))
+                : 0;
+            if (existing != srid)
+            {
+                throw new ArgumentException(
+                    $"WKB already carries SRID {existing}, which does not match the requested SRID {srid}.", nameof(wkb));
+            }
+
+            return wkb.ToArray();
+        }
+        type |= 0x20000000;
+        if (littleEndian)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(1, 4), type);
+            BinaryPrimitives.WriteInt32LittleEndian(result.AsSpan(5, 4), srid);
+        }
+        else
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(1, 4), type);
+            BinaryPrimitives.WriteInt32BigEndian(result.AsSpan(5, 4), srid);
+        }
+
+        wkb[5..].CopyTo(result.AsSpan(9));
+        return result;
+    }
+
+    internal static string AddSridToWkt(string wkt, int srid)
+    {
+        return srid == 0 || wkt.StartsWith("SRID=", StringComparison.OrdinalIgnoreCase)
+            ? wkt
+            : $"SRID={srid};{wkt}";
+    }
+
+    private static string AddSridToGeoJson(string geoJson, int srid)
+    {
+        if (srid == 0)
+        {
+            return geoJson;
+        }
+
+        var node = JsonNode.Parse(geoJson) as JsonObject
+            ?? throw new FormatException("Spatial GeoJSON must be a JSON object.");
+        node["crs"] = new JsonObject
+        {
+            ["type"] = "name",
+            ["properties"] = new JsonObject { ["name"] = $"EPSG:{srid}" }
+        };
+        return node.ToJsonString();
+    }
+
+    // MySQL/MariaDB store a geometry in their internal format: a 4-byte little-endian SRID
+    // followed by standard WKB. Raw WKT bytes or bare WKB are rejected ("Cannot get geometry
+    // object from data you send to the GEOMETRY field").
+    private static object? CreateMySqlSpatial(SpatialValue value) =>
+        pengdows.crud.types.coercion.MySqlSpatialFormat.Join(value);
 
     private object? ExtractDefaultSpatial(SpatialValue value)
     {
@@ -219,6 +312,14 @@ internal abstract class SpatialConverter<TSpatial> : AdvancedTypeConverter<TSpat
 
     private TSpatial FromWellKnownBinary(byte[] bytes, SupportedDatabase provider)
     {
+        // MySQL/MariaDB return their internal format: a 4-byte little-endian SRID, then WKB.
+        if (DatabaseTraits.For(provider).SpatialFormat == SpatialWireFormat.LittleEndianSridPrefixedWkb
+            && bytes.Length > 4)
+        {
+            var srid = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(bytes);
+            return FromBinaryWithSrid(bytes.AsSpan(4), srid, bytes);
+        }
+
         return FromBinary(bytes, provider);
     }
 
@@ -229,7 +330,23 @@ internal abstract class SpatialConverter<TSpatial> : AdvancedTypeConverter<TSpat
             return FromGeoJsonInternal(text, provider);
         }
 
+        // EWKB as hex (a database that stores the value's WKB, SRID flag included) is binary, not WKT text.
+        if (IsHexWkb(text))
+        {
+            return FromBinary(Convert.FromHexString(text.Trim()), provider);
+        }
+
         return FromTextInternal(text, provider);
+    }
+
+    // Hex of a WKB: an even run of hex digits starting with the byte-order byte (00 or 01). WKT starts with a letter (POINT,
+    // LINESTRING, ...) or an SRID= prefix, never with a hex digit pair, so it is not taken for hex.
+    private static bool IsHexWkb(string text)
+    {
+        var trimmed = text.Trim();
+        return trimmed.Length >= 10 && trimmed.Length % 2 == 0 &&
+               (trimmed.StartsWith("00", StringComparison.Ordinal) || trimmed.StartsWith("01", StringComparison.Ordinal)) &&
+               trimmed.All(Uri.IsHexDigit);
     }
 
     private TSpatial? FromProviderSpecific(object value, SupportedDatabase provider)
@@ -237,22 +354,23 @@ internal abstract class SpatialConverter<TSpatial> : AdvancedTypeConverter<TSpat
         var type = value.GetType();
         var typeName = type.FullName ?? string.Empty;
 
-        if (typeName.Contains("SqlGeometry", StringComparison.OrdinalIgnoreCase) ||
-            typeName.Contains("SqlGeography", StringComparison.OrdinalIgnoreCase))
+        if (pengdows.crud.@internal.ProviderTypeNames.IsSqlSpatial(type))
         {
-            var method = type.GetMethod("STAsBinary", Type.EmptyTypes);
-            if (method != null)
+            // STAsBinary() returns SqlBytes and STSrid is a SqlInt32 (Microsoft.SqlServer.Types).
+            var binary = type.GetMethod("STAsBinary", Type.EmptyTypes)?.Invoke(value, Array.Empty<object>());
+            var bytes = binary switch
             {
-                if (method.Invoke(value, Array.Empty<object>()) is byte[] bytes)
-                {
-                    var sridProp = type.GetProperty("STSrid");
-                    var sridValue = sridProp?.GetValue(value);
-                    var srid = sridValue != null
-                        ? Convert.ToInt32(sridValue, System.Globalization.CultureInfo.InvariantCulture)
-                        : 4326;
-                    var spatial = FromBinary(bytes, provider);
-                    return WrapWithProvider(spatial, value);
-                }
+                SqlBytes { IsNull: false } sqlBytes => sqlBytes.Value,
+                byte[] raw => raw,
+                _ => null
+            };
+
+            if (bytes != null)
+            {
+                var srid = type.GetProperty("STSrid")?.GetValue(value) is SqlInt32 { IsNull: false } sqlSrid
+                    ? sqlSrid.Value
+                    : 0;
+                return FromBinaryWithSrid(bytes, srid, value);
             }
         }
 
@@ -271,6 +389,8 @@ internal abstract class SpatialConverter<TSpatial> : AdvancedTypeConverter<TSpat
             return FromBinary(memory.ToArray(), provider);
         }
 
-        throw new NotSupportedException($"Unsupported spatial provider type: {type.FullName}");
+        // Not a provider type this converter knows: null means "not my type" (the caller returns false). A known provider
+        // type that fails to decode throws from above with its own reason.
+        return null;
     }
 }

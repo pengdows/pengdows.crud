@@ -8,13 +8,14 @@
 //   * ConnectionString, ProviderName: Required for connection
 //   * ApplicationName: Added to connection string for monitoring
 // - Connection mode:
-//   * DbMode: Best (auto-detect), Standard, KeepAlive, SingleWriter, SingleConnection
+//   * DbMode: Best (auto-detect), Standard, PreventDatabaseUnload, SingleWriter, SingleConnection
 //   * ReadWriteMode: ReadWrite, ReadOnly (WriteOnly converted to ReadWrite)
 // - Statement preparation:
-//   * ForceManualPrepare, DisablePrepare: Override provider defaults
+//   * PrepareMode (CommandPrepareMode Auto/Always/Never): Override provider defaults
 // - Connection governor (admission control — NOT ADO.NET pool sizing):
 //   * MaxConcurrentWrites: Governor slot limit for write connections
 //   * MaxConcurrentReads: Governor slot limit for read connections
+//   * MaxQueuedWrites / MaxQueuedReads: Bound on callers waiting for a governor slot
 //   * PoolAcquireTimeout: How long to wait for a governor slot
 //   NOTE: These do NOT set ADO.NET Max Pool Size. Configure ADO.NET pool size
 //         in the connection string and keep these values aligned with it.
@@ -71,7 +72,7 @@ public class DatabaseContextConfiguration : IDatabaseContextConfiguration
     /// For example:
     /// <list type="bullet">
     ///   <item><description><see cref="enums.DbMode.Standard"/> - Force connection-per-operation (client-server DBs)</description></item>
-    ///   <item><description><see cref="enums.DbMode.KeepAlive"/> - Standard Mode with an unused connection to keep the database from unloading.</description></item>
+    ///   <item><description><see cref="enums.DbMode.PreventDatabaseUnload"/> - Standard Mode with an unused connection to keep the database from unloading.</description></item>
     ///   <item><description><see cref="enums.DbMode.SingleWriter"/> - Force single writer mode (file-based DBs)</description></item>
     ///   <item><description><see cref="enums.DbMode.SingleConnection"/> - Force single connection (testing, :memory:)</description></item>
     /// </list>
@@ -138,6 +139,43 @@ public class DatabaseContextConfiguration : IDatabaseContextConfiguration
         }
     }
 
+    private int? _maxQueuedWrites;
+    private int? _maxQueuedReads;
+
+    /// <inheritdoc/>
+    public int? MaxQueuedWrites
+    {
+        get => _maxQueuedWrites;
+        set
+        {
+            if (value is < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value),
+                    $"MaxQueuedWrites must be >= 0 (got {value}). " +
+                    "Use 0 to disable queueing entirely; use null for no cap (wait up to PoolAcquireTimeout).");
+            }
+
+            _maxQueuedWrites = value;
+        }
+    }
+
+    /// <inheritdoc/>
+    public int? MaxQueuedReads
+    {
+        get => _maxQueuedReads;
+        set
+        {
+            if (value is < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value),
+                    $"MaxQueuedReads must be >= 0 (got {value}). " +
+                    "Use 0 to disable queueing entirely; use null for no cap (wait up to PoolAcquireTimeout).");
+            }
+
+            _maxQueuedReads = value;
+        }
+    }
+
     /// <inheritdoc/>
     public bool EnableSingleWriterFairness { get; set; } = true;
 
@@ -148,4 +186,35 @@ public class DatabaseContextConfiguration : IDatabaseContextConfiguration
     public TimeSpan? ModeLockTimeout { get; set; } = TimeSpan.FromSeconds(DefaultModeLockSeconds);
 
     public string ApplicationName { get; set; } = string.Empty;
+
+    /// <inheritdoc/>
+    public SessionInitializationFailureMode? SessionInitializationFailureMode { get; set; }
+
+    /// <inheritdoc/>
+    public enums.SessionSettingsMode? SessionSettingsMode { get; set; }
+
+    /// <inheritdoc/>
+    public bool EnforceUniqueConnectionString { get; set; }
+
+    /// <inheritdoc/>
+    public bool ClampPoolsToServerConnectionLimit { get; set; }
+
+    private int _resourceConnectionHeadroom;
+
+    /// <inheritdoc/>
+    public int ResourceConnectionHeadroom
+    {
+        get => _resourceConnectionHeadroom;
+        set
+        {
+            if (value < 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(ResourceConnectionHeadroom), value,
+                    $"ResourceConnectionHeadroom must be >= 0 (got {value}).");
+            }
+
+            _resourceConnectionHeadroom = value;
+        }
+    }
 }

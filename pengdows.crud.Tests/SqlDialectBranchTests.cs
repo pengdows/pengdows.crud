@@ -18,6 +18,7 @@ public class SqlDialectBranchTests
     [InlineData(SupportedDatabase.MariaDb, true)]
     [InlineData(SupportedDatabase.Sqlite, true)]
     [InlineData(SupportedDatabase.SqlServer, true)]
+    [InlineData(SupportedDatabase.SybaseASE, true)]
     [InlineData(SupportedDatabase.PostgreSql, false)]
     [InlineData(SupportedDatabase.DuckDB, false)]
     [InlineData(SupportedDatabase.Oracle, false)]
@@ -47,8 +48,12 @@ public class SqlDialectBranchTests
     [Theory]
     [InlineData(SupportedDatabase.PostgreSql, " RETURNING \"id\"")]
     [InlineData(SupportedDatabase.SqlServer, " OUTPUT INSERTED.\"id\"")]
-    [InlineData(SupportedDatabase.Sqlite, " RETURNING \"id\"")]
-    [InlineData(SupportedDatabase.Oracle, " RETURNING \"id\" INTO :1")]
+    // SQLite before version detection: RETURNING needs 3.35, so no clause (the gateway only asks
+    // for one when SupportsInsertReturning is true). The 3.35 case is in
+    // RenderInsertReturningClauseCharacterizationTests.
+    [InlineData(SupportedDatabase.Sqlite, "")]
+    // Named, so it binds whether or not the command uses BindByName; the gateway reads "o0".
+    [InlineData(SupportedDatabase.Oracle, " RETURNING \"id\" INTO :o0")]
     [InlineData(SupportedDatabase.Firebird, " RETURNING \"id\"")]
     [InlineData(SupportedDatabase.DuckDB, " RETURNING \"id\"")]
     public void RenderInsertReturningClause_UsesProviderSyntax(SupportedDatabase db, string expected)
@@ -61,6 +66,12 @@ public class SqlDialectBranchTests
     [Theory]
     [InlineData(SupportedDatabase.SqlServer, "USING (VALUES (@i0, @i1)) AS s (\"id\", \"name\")")]
     [InlineData(SupportedDatabase.Oracle, "USING (SELECT :i0 AS \"id\", :i1 AS \"name\" FROM DUAL) s")]
+    // CONFIRMED live (Informix 15.0.1.0.3, Informix.Net.Core): a one-row SELECT from
+    // sysmaster:sysdual is the MERGE source Informix accepts (the base "USING (VALUES ...)" derived
+    // table is a syntax error), and each placeholder must be typed: a bare "? AS col" in the
+    // select list is a syntax error, "CAST(? AS type) AS col" works.
+    [InlineData(SupportedDatabase.Informix,
+        "USING (SELECT CAST(? AS INT) AS \"id\", CAST(? AS LVARCHAR(32739)) AS \"name\" FROM sysmaster:sysdual) s")]
     public void RenderMergeSource_UsesProviderSyntax(SupportedDatabase db, string expected)
     {
         var dialect = CreateDialect(db);

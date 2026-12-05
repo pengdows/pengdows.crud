@@ -6,14 +6,12 @@
 // - Contains cached SQL template classes:
 //   * CachedSqlTemplates - Pre-built INSERT, UPDATE, DELETE SQL strings + upsert fragments
 //     Fields include: InsertSql, UpsertColumns, UpsertParameterNames, UpsertUpdateFragment,
-//     UpsertOnConflictVersionWhere (PostgreSQL/CockroachDB ON CONFLICT WHERE predicate),
-//     UpsertMergeVersionCondition (MERGE WHEN MATCHED AND condition), VersionIncrementClause,
+//     UpsertOnConflictVersionWhere (ON CONFLICT WHERE version predicate), VersionIncrementClause,
 //     UpdateSqlPrefix/Suffix, IdEqualityWhereBody/Nullable, UpdateColumns/WrappedNames.
 //   * CachedContainerTemplates - Pre-configured SqlContainer instances
-// - SQL templates are cached per dialect (SQL Server, PostgreSQL, etc.).
+// - SQL templates are cached per dialect instance.
 // - Template building methods:
-//   * BuildWrappedTableName() - Schema.Table with proper quoting
-//   * GetOrBuildTemplates() - Lazy template initialization
+//   * GetTemplatesForDialect() / GetContainerTemplatesForDialect() - Lazy template initialization
 // - Helper methods for column lists and parameter naming.
 // - CreateTemplateRowId() - Creates placeholder ID for template building.
 // - Performance: Templates built once per dialect, then cloned for use.
@@ -48,9 +46,17 @@ public partial class TableGateway<TEntity, TRowID>
         // Pre-built version increment fragment (", vercol = vercol + 1") or null when not applicable.
         public string? VersionIncrementClause;
 
-        // Pre-built upsert UPDATE SET fragment, e.g. "col = EXCLUDED.col, col2 = EXCLUDED.col2".
+        // Pre-built upsert UPDATE SET fragment: the MERGE form ("col = s.col") when the dialect
+        // supports MERGE, otherwise the same text as UpsertUpdateFragmentOnConflict.
         // Null for dialects that don't support upsert or where it could not be pre-built.
         public string? UpsertUpdateFragment;
+
+        // The columns UpsertUpdateFragment's MERGE form sets, for MergeBindsValuesDirectly (WRT-004).
+        public List<IColumnInfo>? UpsertMergeUpdateColumns;
+
+        // Pre-built SET fragment for ON CONFLICT / ON DUPLICATE KEY statements (single-row and
+        // batch), e.g. "col = EXCLUDED.col". Null when the dialect supports neither.
+        public string? UpsertUpdateFragmentOnConflict;
 
         public List<IColumnInfo> UpdateColumns = null!;
 
@@ -59,7 +65,7 @@ public partial class TableGateway<TEntity, TRowID>
         public string[] UpdateColumnWrappedNames = null!;
 
         // Pre-built single-ID WHERE body for equality retrieval: e.g., "\"Id\" = @p0"
-        // Dialect-specific — eliminates per-call _queryCache lookup and cross-dialect collision.
+        // Dialect-specific — eliminates a per-call _queryCache lookup.
         // Null when entity has no [Id] column.
         public string? IdEqualityWhereBody;
 
@@ -78,6 +84,8 @@ public partial class TableGateway<TEntity, TRowID>
         public ISqlContainer? GetByIdTemplate;
         public ISqlContainer? GetByIdsTemplate;
         public ISqlContainer InsertTemplate = null!;
+        // The INSERT ... RETURNING (or dialect equivalent) for a database-generated [Id] (PERF-016).
+        public ISqlContainer? InsertReturningTemplate;
         public ISqlContainer? DeleteByIdTemplate;
 
         public ISqlContainer BaseRetrieveTemplate = null!;
@@ -153,16 +161,17 @@ public partial class TableGateway<TEntity, TRowID>
             var name = $"i{i}";
             paramNames.Add(name);
             var placeholder = dialect.MakeParameterName(name);
-            if (insertColumns[i].IsJsonType)
+            if (dialect.RendersColumnArgument(insertColumns[i]))
             {
-                placeholder = dialect.RenderJsonArgument(placeholder, insertColumns[i]);
+                placeholder = dialect.RenderColumnArgument(placeholder, insertColumns[i]);
             }
 
             valuePlaceholders.Add(placeholder);
         }
 
-        var insertSql =
-            $"INSERT INTO {BuildWrappedTableName(dialect)} ({string.Join(", ", wrappedCols)}) VALUES ({string.Join(", ", valuePlaceholders)})";
+        var insertSql = dialect.InsertsFromSelect(insertColumns)
+            ? $"INSERT INTO {BuildWrappedTableName(dialect)} ({string.Join(", ", wrappedCols)}) SELECT {string.Join(", ", valuePlaceholders)}"
+            : $"INSERT INTO {BuildWrappedTableName(dialect)} ({string.Join(", ", wrappedCols)}) VALUES ({string.Join(", ", valuePlaceholders)})";
 
         // Upsert columns: align with insertable columns (exclude non-insertable, non-writable Id, audit rules)
         var upsertColumns = insertColumns;
@@ -181,7 +190,7 @@ public partial class TableGateway<TEntity, TRowID>
         if (idCol != null)
         {
             deleteSql =
-                $"DELETE FROM {BuildWrappedTableName(dialect)} WHERE {dialect.WrapSimpleName(idCol.Name)} = {{0}}";
+                $"DELETE FROM {BuildWrappedTableName(dialect)} WHERE {WrapColumnReference(dialect, idCol.Name)} = {{0}}";
 
             updateColumns = _tableInfo.Columns.Values
                 .Where(c => !c.IsId && !c.IsVersion && !c.IsNonUpdateable && !c.IsCreatedBy && !c.IsCreatedOn)
@@ -190,11 +199,10 @@ public partial class TableGateway<TEntity, TRowID>
 
             // Split into prefix/suffix for direct StringBuilder appends — eliminates string.Format per call
             updateSqlPrefix = $"UPDATE {BuildWrappedTableName(dialect)} SET ";
-            updateSqlSuffix = $" WHERE {dialect.WrapSimpleName(idCol.Name)} = ";
+            updateSqlSuffix = $" WHERE {WrapColumnReference(dialect, idCol.Name)} = ";
         }
 
-        // Pre-build single-ID equality WHERE body — dialect-specific, stored in CachedSqlTemplates
-        // to avoid cross-dialect collision that would occur with a shared _queryCache key.
+        // Pre-build single-ID equality WHERE body — dialect-specific, stored in CachedSqlTemplates.
         string? idEqualityWhereBody = null;
         string? idEqualityNullableWhereBody = null;
         if (idCol != null)
@@ -208,7 +216,7 @@ public partial class TableGateway<TEntity, TRowID>
 
         // Pre-build ON CONFLICT WHERE version predicate for PostgreSQL/CockroachDB batch upsert.
         string? upsertOnConflictVersionWhere = null;
-        if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[])
+        if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn()
             && dialect.SupportsOnConflictWhere)
         {
             var wrappedVer = dialect.WrapSimpleName(_versionColumn.Name);
@@ -218,10 +226,10 @@ public partial class TableGateway<TEntity, TRowID>
 
         // Cache version increment clause; null for byte[] (rowversion/timestamp — DB handles increment)
         string? versionIncrementClause = null;
-        if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
+        if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
         {
             versionIncrementClause =
-                $", {dialect.WrapSimpleName(_versionColumn.Name)} = {dialect.WrapSimpleName(_versionColumn.Name)} + 1";
+                $", {dialect.WrapSimpleName(_versionColumn.Name)} = {WrapColumnReference(dialect, _versionColumn.Name)} + 1";
         }
 
         // Upsert should never update conflict key columns (e.g., Oracle MERGE forbids it).
@@ -236,13 +244,17 @@ public partial class TableGateway<TEntity, TRowID>
 
         // Pre-build the upsert UPDATE SET fragment (deterministic per dialect+entity+auditResolver config).
         // Eliminates the per-call SbLite loop in BuildUpsertOnConflict/OnDuplicate/Merge.
+        // Two fragments, because one dialect can need both: PostgreSQL 15+ uses MERGE for a single
+        // row (source alias "s", target alias "t") and ON CONFLICT for batches (EXCLUDED, no alias).
         string? upsertUpdateFragment = null;
+        string? upsertUpdateFragmentOnConflict = null;
+        List<IColumnInfo>? upsertMergeUpdateColumns = null;
         if (updateColumns != null)
         {
-            var frag = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
-            try
+            if (dialect.SupportsMerge)
             {
-                if (dialect.SupportsMerge)
+                var frag = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
+                try
                 {
                     var tp = dialect.MergeUpdateRequiresTargetAlias ? "t." : "";
                     foreach (var col in updateColumns)
@@ -263,23 +275,39 @@ public partial class TableGateway<TEntity, TRowID>
                         frag.Append(dialect.WrapSimpleName(col.Name));
                         frag.Append(" = s.");
                         frag.Append(dialect.WrapSimpleName(col.Name));
+                        (upsertMergeUpdateColumns ??= new List<IColumnInfo>()).Add(col);
                     }
 
-                    if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
+                    if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
                     {
                         var wrappedVersion = dialect.WrapSimpleName(_versionColumn.Name);
                         frag.Append(", ");
                         frag.Append(tp);
                         frag.Append(wrappedVersion);
-                        frag.Append(" = ");
-                        frag.Append(tp);
+                        // The right-hand side always reads the target row: unqualified, it is
+                        // ambiguous on engines that expose the source's column too (PostgreSQL).
+                        frag.Append(" = t.");
                         frag.Append(wrappedVersion);
                         frag.Append(" + 1");
                     }
+
+                    if (frag.Length > 0)
+                    {
+                        upsertUpdateFragment = frag.ToString();
+                    }
                 }
-                else
+                finally
                 {
-                    // ON CONFLICT (PostgreSQL/CockroachDB) or ON DUPLICATE KEY UPDATE (MySQL/MariaDB)
+                    frag.Dispose();
+                }
+            }
+
+            if (dialect.SupportsInsertOnConflict || dialect.SupportsOnDuplicateKey)
+            {
+                // ON CONFLICT (e.g. PostgreSQL/CockroachDB/SQLite) or ON DUPLICATE KEY UPDATE (MySQL/MariaDB)
+                var frag = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
+                try
+                {
                     try
                     {
                         foreach (var col in updateColumns)
@@ -301,12 +329,22 @@ public partial class TableGateway<TEntity, TRowID>
                             frag.Append(dialect.UpsertIncomingColumn(col.Name));
                         }
 
-                        if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
+                        if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
                         {
+                            var wrappedVersion = dialect.WrapSimpleName(_versionColumn.Name);
                             frag.Append(", ");
-                            frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
+                            frag.Append(wrappedVersion);
                             frag.Append(" = ");
-                            frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
+                            if (dialect.SupportsInsertOnConflict ||
+                                !string.IsNullOrEmpty(dialect.UpsertIncomingAlias))
+                            {
+                                // EXCLUDED (ON CONFLICT) and MySQL 8.0.19+'s "AS incoming" row alias
+                                // both carry the same column, so an unqualified reference is
+                                // rejected as ambiguous.
+                                frag.Append(BuildWrappedTableName(dialect));
+                                frag.Append(".");
+                            }
+                            frag.Append(wrappedVersion);
                             frag.Append(" + 1");
                         }
                     }
@@ -315,17 +353,19 @@ public partial class TableGateway<TEntity, TRowID>
                         // Dialect doesn't support upsert (e.g., FakeDb default dialect)
                         frag.Clear();
                     }
-                }
 
-                if (frag.Length > 0)
+                    if (frag.Length > 0)
+                    {
+                        upsertUpdateFragmentOnConflict = frag.ToString();
+                    }
+                }
+                finally
                 {
-                    upsertUpdateFragment = frag.ToString();
+                    frag.Dispose();
                 }
             }
-            finally
-            {
-                frag.Dispose();
-            }
+
+            upsertUpdateFragment ??= upsertUpdateFragmentOnConflict;
         }
 
         // Pre-wrap UpdateColumn names to eliminate per-call ConcurrentDictionary lookups in BuildSetClause.
@@ -355,6 +395,8 @@ public partial class TableGateway<TEntity, TRowID>
             UpdateSqlSuffix = updateSqlSuffix!,
             VersionIncrementClause = versionIncrementClause,
             UpsertUpdateFragment = upsertUpdateFragment,
+            UpsertMergeUpdateColumns = upsertMergeUpdateColumns,
+            UpsertUpdateFragmentOnConflict = upsertUpdateFragmentOnConflict,
             UpdateColumns = updateColumns!,
             UpdateColumnWrappedNames = updateColumnWrappedNames,
             IdEqualityWhereBody = idEqualityWhereBody,
@@ -365,8 +407,20 @@ public partial class TableGateway<TEntity, TRowID>
 
     private CachedSqlTemplates GetTemplatesForDialect(ISqlDialect dialect)
     {
+        // Fast path first: GetValue allocates its factory delegate (and closure) even on a hit.
+        if (_templatesByDialect.TryGetValue(dialect, out var cached))
+        {
+            return cached.Value;
+        }
+
+        return AddTemplatesForDialect(dialect);
+    }
+
+    // Separate from GetTemplatesForDialect so its closure isn't allocated on a cache hit.
+    private CachedSqlTemplates AddTemplatesForDialect(ISqlDialect dialect)
+    {
         return _templatesByDialect
-            .GetOrAdd(dialect.DatabaseType, _ => new Lazy<CachedSqlTemplates>(() =>
+            .GetValue(dialect, _ => new Lazy<CachedSqlTemplates>(() =>
                 BuildCachedSqlTemplatesForDialect(dialect)))
             .Value;
     }
@@ -383,11 +437,16 @@ public partial class TableGateway<TEntity, TRowID>
             // GetById - always use single-parameter equality for minimal per-call overhead
             templates.GetByIdTemplate = BuildRetrieveInternal(CreateTemplateRowIds(1), "", context, false);
 
-            // GetByIds - array parameter (will be updated with actual IDs)
+            // GetByIds - two-ID template (reused for exactly two IDs on non-set-valued dialects)
             templates.GetByIdsTemplate = BuildRetrieveInternal(CreateTemplateRowIds(2), "", context, false);
 
             // Delete by ID - build directly to avoid circular dependency with BuildDelete fast path
             templates.DeleteByIdTemplate = BuildDeleteDirect(CreateTemplateRowId(), context);
+
+            // Rendered once here, so every clone shares the text (PERF-019, PERF-031).
+            ((SqlContainer)templates.GetByIdTemplate).RenderTemplateText();
+            ((SqlContainer)templates.GetByIdsTemplate).RenderTemplateText();
+            ((SqlContainer)templates.DeleteByIdTemplate).RenderTemplateText();
         }
 
         // BaseRetrieve - build directly to avoid circular dependency with BuildBaseRetrieve fast path
@@ -399,24 +458,47 @@ public partial class TableGateway<TEntity, TRowID>
         var sampleEntity = new TEntity();
         var sqlTemplate = GetTemplatesForDialect(dialect);
         var (insertContainer, _) = BuildInsertContainerDirect(sampleEntity, context, dialect, sqlTemplate);
+        insertContainer.Query.Replace(PrefixClausePlaceholder, string.Empty);
         insertContainer.Query.Replace(OutputClausePlaceholder, string.Empty);
         insertContainer.Query.Replace(ReturningClausePlaceholder, string.Empty);
+        ((SqlContainer)insertContainer).RenderTemplateText();
         templates.InsertTemplate = insertContainer;
+
+        if (UsesReturningTemplate(dialect))
+        {
+            var (returningContainer, _) = BuildInsertContainerDirect(new TEntity(), context, dialect, sqlTemplate);
+            ApplyReturningClauses(returningContainer, dialect, withReturning: true);
+            ((SqlContainer)returningContainer).RenderTemplateText();
+            templates.InsertReturningTemplate = returningContainer;
+        }
 
         return templates;
     }
 
     private CachedContainerTemplates GetContainerTemplatesForDialect(ISqlDialect dialect, IDatabaseContext context)
     {
+        // Fast path first: GetValue allocates its factory delegate (and closure) even on a hit.
+        if (_containersByDialect.TryGetValue(dialect, out var cached) && cached.IsValueCreated)
+        {
+            return cached.Value;
+        }
+
+        return AddContainerTemplatesForDialect(dialect, context);
+    }
+
+    // Separate from GetContainerTemplatesForDialect so its closure isn't allocated on a cache hit.
+    private CachedContainerTemplates AddContainerTemplatesForDialect(ISqlDialect dialect, IDatabaseContext context)
+    {
         try
         {
             return _containersByDialect
-                .GetOrAdd(dialect.DatabaseType, _ => new Lazy<CachedContainerTemplates>(() =>
+                .GetValue(dialect, _ => new Lazy<CachedContainerTemplates>(() =>
                     BuildCachedContainerTemplatesForDialect(dialect, context)))
                 .Value;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ObjectDisposedException)
         {
+            // A disposed context is reported as such, not as a template failure.
             throw new exceptions.TemplateInitializationException(
                 $"Failed to build SQL container templates for {dialect.DatabaseType}.", ex);
         }

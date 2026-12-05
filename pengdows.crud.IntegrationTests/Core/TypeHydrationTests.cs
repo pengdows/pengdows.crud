@@ -1,3 +1,6 @@
+using System.Data;
+using pengdows.crud.attributes;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.IntegrationTests.Infrastructure;
@@ -49,6 +52,37 @@ public class TypeHydrationTests : DatabaseTestBase
         await creator.CreateTableAsync();
     }
 
+    // DRY-021: a DateTime declared DbType.DateTimeOffset was bound as NULL on Db2, Informix and Access
+    // and given the host's local offset on SQL Server, Oracle, DuckDB and Snowflake. It binds as the
+    // DateTimeOffset of its instant (Unspecified is UTC) on every database.
+    [SkippableFact]
+    public async Task TypeHydration_DateTimeDeclaredDateTimeOffset_StoresItsUtcInstant()
+    {
+        await RunTestAgainstAllProvidersAsync(async (provider, context) =>
+        {
+            var full = new TableGateway<TypeHydrationEntity, long>(context);
+            await full.CreateAsync(MakeTypicalRow(1_010L), context);
+
+            var at = new DateTime(2024, 6, 1, 12, 34, 56, DateTimeKind.Unspecified);
+            var declared = new TableGateway<DateTimeDeclaredOffsetRow, long>(context);
+            Assert.Equal(1, await declared.UpdateAsync(new DateTimeDeclaredOffsetRow { Id = 1_010L, At = at }, context));
+
+            var stored = await full.RetrieveOneAsync(1_010L, context);
+            Assert.NotNull(stored);
+            Assert.Equal(DateTime.SpecifyKind(at, DateTimeKind.Utc), stored!.ColDateTimeOffset.UtcDateTime);
+
+            var readBack = await declared.RetrieveOneAsync(1_010L, context);
+            Assert.Equal(DateTime.SpecifyKind(at, DateTimeKind.Utc), readBack!.At.ToUniversalTime());
+        });
+    }
+
+    [Table("type_hydration")]
+    public class DateTimeDeclaredOffsetRow
+    {
+        [Id][Column("id", DbType.Int64)] public long Id { get; set; }
+        [Column("col_datetimeoffset", DbType.DateTimeOffset)] public DateTime At { get; set; }
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Test 1: Typical values
     // ─────────────────────────────────────────────────────────────────────────
@@ -85,7 +119,7 @@ public class TypeHydrationTests : DatabaseTestBase
             var retrieved = await gateway.RetrieveOneAsync(row.Id, context);
 
             Assert.NotNull(retrieved);
-            AssertZeroRow(retrieved!, provider);
+            AssertZeroRow(retrieved!, provider, context.Dialect.PreservesTrailingWhitespace());
         });
     }
 
@@ -105,7 +139,7 @@ public class TypeHydrationTests : DatabaseTestBase
             var retrieved = await gateway.RetrieveOneAsync(row.Id, context);
 
             Assert.NotNull(retrieved);
-            AssertBoundaryRow(retrieved!, provider);
+            AssertBoundaryRow(retrieved!, provider, context.Dialect.PreservesTrailingWhitespace());
         });
     }
 
@@ -196,9 +230,13 @@ public class TypeHydrationTests : DatabaseTestBase
 
         // SQLite stores decimal as REAL (double) — assert with tolerance
         if (provider == SupportedDatabase.Sqlite)
+        {
             Assert.Equal((double)9_876.54321m, (double)r.ColDecimal, 6);
+        }
         else
+        {
             Assert.Equal(9_876.54321m, r.ColDecimal);
+        }
 
         Assert.True(r.ColBool);
         Assert.True(r.ColBoolNull);
@@ -210,20 +248,29 @@ public class TypeHydrationTests : DatabaseTestBase
 
         Assert.NotNull(r.ColBinary);
         var expectedBinary = new byte[] { 0x01, 0x23, 0x45, 0x67 };
-        var normalizedBinary = NormalizeBinaryForProvider(provider, r.ColBinary!, expectedBinary);
-        Assert.Equal<byte>(expectedBinary, normalizedBinary);
+        Assert.Equal<byte>(expectedBinary, r.ColBinary!);
 
         Assert.Equal(TypeHydrationEnum.Alpha, r.ColEnumInt);
         Assert.Equal(TypeHydrationEnum.Alpha, r.ColEnumStr);
     }
 
-    private static void AssertZeroRow(TypeHydrationEntity r, SupportedDatabase provider)
+    private static void AssertZeroRow(TypeHydrationEntity r, SupportedDatabase provider,
+        bool preservesTrailingWhitespace)
     {
         // Oracle coerces empty string '' to NULL for VARCHAR2/NVARCHAR2 columns
         if (provider == SupportedDatabase.Oracle)
+        {
             Assert.True(string.IsNullOrEmpty(r.ColString));
+        }
+        // Capability: Sybase ASE stores '' as a single blank (PreservesTrailingWhitespace = false).
+        else if (!preservesTrailingWhitespace)
+        {
+            Assert.Equal("", r.ColString?.TrimEnd());
+        }
         else
+        {
             Assert.Equal("", r.ColString);
+        }
 
         Assert.Null(r.ColStringNull);
         Assert.Equal((short)0, r.ColShort);
@@ -246,9 +293,13 @@ public class TypeHydrationTests : DatabaseTestBase
         Assert.Equal(TypeHydrationEnum.Zero, r.ColEnumStr);
     }
 
-    private static void AssertBoundaryRow(TypeHydrationEntity r, SupportedDatabase provider)
+    private static void AssertBoundaryRow(TypeHydrationEntity r, SupportedDatabase provider,
+        bool preservesTrailingWhitespace)
     {
-        Assert.Equal("  whitespace preserved  ", r.ColString);
+        // Capability: trailing blanks are dropped where PreservesTrailingWhitespace is false; the
+        // leading ones must survive.
+        Assert.Equal(preservesTrailingWhitespace ? "  whitespace preserved  " : "  whitespace preserved",
+            r.ColString);
         Assert.Equal("explicit value", r.ColStringNull);
         Assert.Equal(short.MaxValue, r.ColShort);
         Assert.Equal(int.MaxValue, r.ColInt);
@@ -259,9 +310,13 @@ public class TypeHydrationTests : DatabaseTestBase
 
         // SQLite stores decimal as REAL (double) — assert with tolerance
         if (provider == SupportedDatabase.Sqlite)
+        {
             Assert.Equal((double)(-99_999_999.99999999m), (double)r.ColDecimal, 6);
+        }
         else
+        {
             Assert.Equal(-99_999_999.99999999m, r.ColDecimal);
+        }
 
         Assert.True(r.ColBool);
         Assert.False(r.ColBoolNull);
@@ -273,176 +328,9 @@ public class TypeHydrationTests : DatabaseTestBase
 
         Assert.NotNull(r.ColBinary);
         var expectedBinary = new byte[] { 0x00, 0xFF, 0x7F, 0x80 };
-        var normalizedBinary = NormalizeBinaryForProvider(provider, r.ColBinary!, expectedBinary);
-        Assert.Equal<byte>(expectedBinary, normalizedBinary);
+        Assert.Equal<byte>(expectedBinary, r.ColBinary!);
 
         Assert.Equal(TypeHydrationEnum.Beta, r.ColEnumInt);
         Assert.Equal(TypeHydrationEnum.Beta, r.ColEnumStr);
-    }
-
-    private static byte[] NormalizeBinaryForProvider(SupportedDatabase provider, byte[] actual, byte[] expected)
-    {
-        if (provider is not (SupportedDatabase.MySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb))
-        {
-            return actual;
-        }
-
-        if (actual.AsSpan().SequenceEqual(expected))
-        {
-            return actual;
-        }
-
-        if (TryDecodeMySqlEscapedBinary(actual, expected, out var normalized))
-        {
-            return normalized;
-        }
-
-        if (TryRemoveSingleExtraByte(actual, expected, out normalized))
-        {
-            return normalized;
-        }
-
-        return actual;
-    }
-
-    private static bool TryDecodeMySqlEscapedBinary(byte[] actual, byte[] expected, out byte[] normalized)
-    {
-        normalized = actual;
-
-        if (actual.Length <= expected.Length)
-        {
-            return false;
-        }
-
-        var decoded = new byte[expected.Length];
-        var actualIndex = 0;
-        var expectedIndex = 0;
-        var usedEscape = false;
-
-        while (actualIndex < actual.Length && expectedIndex < expected.Length)
-        {
-            if (actual[actualIndex] == expected[expectedIndex])
-            {
-                decoded[expectedIndex] = expected[expectedIndex];
-                actualIndex++;
-                expectedIndex++;
-                continue;
-            }
-
-            if (actual[actualIndex] == (byte)'\\'
-                && actualIndex + 1 < actual.Length
-                && TryTranslateMySqlEscape(actual[actualIndex + 1], out var unescaped)
-                && unescaped == expected[expectedIndex])
-            {
-                decoded[expectedIndex] = unescaped;
-                actualIndex += 2;
-                expectedIndex++;
-                usedEscape = true;
-                continue;
-            }
-
-            return false;
-        }
-
-        if (actualIndex != actual.Length || expectedIndex != expected.Length || !usedEscape)
-        {
-            return false;
-        }
-
-        normalized = decoded;
-        return true;
-    }
-
-    private static bool TryTranslateMySqlEscape(byte escapeByte, out byte unescaped)
-    {
-        switch (escapeByte)
-        {
-            case (byte)'0':
-                unescaped = 0x00;
-                return true;
-            case (byte)'b':
-                unescaped = 0x08;
-                return true;
-            case (byte)'n':
-                unescaped = 0x0A;
-                return true;
-            case (byte)'r':
-                unescaped = 0x0D;
-                return true;
-            case (byte)'t':
-                unescaped = 0x09;
-                return true;
-            case (byte)'Z':
-                unescaped = 0x1A;
-                return true;
-            case (byte)'\\':
-                unescaped = 0x5C;
-                return true;
-            case (byte)'\'':
-                unescaped = 0x27;
-                return true;
-            case (byte)'"':
-                unescaped = 0x22;
-                return true;
-            default:
-                unescaped = 0;
-                return false;
-        }
-    }
-
-    private static bool TryRemoveSingleExtraByte(byte[] actual, byte[] expected, out byte[] normalized)
-    {
-        normalized = actual;
-
-        if (actual.Length != expected.Length + 1)
-        {
-            return false;
-        }
-
-        var actualIndex = 0;
-        var expectedIndex = 0;
-        var extraByteIndex = -1;
-
-        while (actualIndex < actual.Length && expectedIndex < expected.Length)
-        {
-            if (actual[actualIndex] == expected[expectedIndex])
-            {
-                actualIndex++;
-                expectedIndex++;
-                continue;
-            }
-
-            if (extraByteIndex >= 0)
-            {
-                return false;
-            }
-
-            extraByteIndex = actualIndex;
-            actualIndex++;
-        }
-
-        if (extraByteIndex < 0)
-        {
-            extraByteIndex = actual.Length - 1;
-        }
-
-        if (actualIndex != actual.Length || expectedIndex != expected.Length)
-        {
-            return false;
-        }
-
-        normalized = new byte[expected.Length];
-        var write = 0;
-        for (var read = 0; read < actual.Length; read++)
-        {
-            if (read == extraByteIndex)
-            {
-                continue;
-            }
-
-            normalized[write++] = actual[read];
-        }
-
-        return true;
     }
 }

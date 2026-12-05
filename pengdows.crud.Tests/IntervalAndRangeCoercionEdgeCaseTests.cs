@@ -2,6 +2,7 @@ using System;
 using System.Data;
 using Moq;
 using pengdows.crud.enums;
+using pengdows.crud.fakeDb;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.coercion;
 using pengdows.crud.types.converters;
@@ -15,12 +16,12 @@ namespace pengdows.crud.Tests;
 /// </summary>
 public class IntervalAndRangeCoercionEdgeCaseTests
 {
-    // ===== IntervalYearMonthCoercion =====
+    // ===== ConverterRead<IntervalYearMonth> =====
 
     [Fact]
     public void IntervalYearMonthCoercion_TryRead_NullRaw_ReturnsFalse()
     {
-        var coercion = new IntervalYearMonthCoercion();
+        var coercion = new ConverterRead<IntervalYearMonth>();
 
         Assert.False(coercion.TryRead(new DbValue(null), out _));
     }
@@ -28,15 +29,16 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void IntervalYearMonthCoercion_TryRead_UnknownType_ReturnsFalse()
     {
-        var coercion = new IntervalYearMonthCoercion();
+        var coercion = new ConverterRead<IntervalYearMonth>();
 
-        Assert.False(coercion.TryRead(new DbValue(42), out _));
+        // BP-124: int/long are ODP.NET's total-months representation; double stays unknown.
+        Assert.False(coercion.TryRead(new DbValue(42d), out _));
     }
 
     [Fact]
     public void IntervalYearMonthCoercion_TryRead_InvalidString_ReturnsFalse()
     {
-        var coercion = new IntervalYearMonthCoercion();
+        var coercion = new ConverterRead<IntervalYearMonth>();
         // IntervalYearMonth.Parse doesn't throw for most strings, but the coercion
         // wraps it in try/catch. Pass a value that passes through and just parses as 0.
         // Actually, IntervalYearMonth.Parse is quite lenient. Let's use the passthrough case.
@@ -48,7 +50,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void IntervalYearMonthCoercion_TryRead_IntervalPassthrough()
     {
-        var coercion = new IntervalYearMonthCoercion();
+        var coercion = new ConverterRead<IntervalYearMonth>();
         var interval = new IntervalYearMonth(3, 6);
 
         Assert.True(coercion.TryRead(new DbValue(interval), out var result));
@@ -56,25 +58,12 @@ public class IntervalAndRangeCoercionEdgeCaseTests
         Assert.Equal(6, result.Months);
     }
 
-    [Fact]
-    public void IntervalYearMonthCoercion_TryWrite_FormatsIso()
-    {
-        var coercion = new IntervalYearMonthCoercion();
-        var interval = new IntervalYearMonth(2, 3);
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(interval, param.Object));
-        param.VerifySet(p => p.Value = "P2Y3M", Times.Once);
-        param.VerifySet(p => p.DbType = DbType.String, Times.Once);
-    }
-
-    // ===== IntervalDaySecondCoercion =====
+    // ===== ConverterRead<IntervalDaySecond> =====
 
     [Fact]
     public void IntervalDaySecondCoercion_TryRead_NullRaw_ReturnsFalse()
     {
-        var coercion = new IntervalDaySecondCoercion();
+        var coercion = new ConverterRead<IntervalDaySecond>();
 
         Assert.False(coercion.TryRead(new DbValue(null), out _));
     }
@@ -82,7 +71,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void IntervalDaySecondCoercion_TryRead_UnknownType_ReturnsFalse()
     {
-        var coercion = new IntervalDaySecondCoercion();
+        var coercion = new ConverterRead<IntervalDaySecond>();
 
         Assert.False(coercion.TryRead(new DbValue(42), out _));
     }
@@ -90,7 +79,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void IntervalDaySecondCoercion_TryRead_InvalidString_ReturnsFalse()
     {
-        var coercion = new IntervalDaySecondCoercion();
+        var coercion = new ConverterRead<IntervalDaySecond>();
         // Parse is lenient, so test with passthrough IntervalDaySecond
         var interval = new IntervalDaySecond(1, new TimeSpan(2, 3, 4));
 
@@ -98,25 +87,12 @@ public class IntervalAndRangeCoercionEdgeCaseTests
         Assert.Equal(1, result.Days);
     }
 
-    [Fact]
-    public void IntervalDaySecondCoercion_TryWrite_SetsTotalTime()
-    {
-        var coercion = new IntervalDaySecondCoercion();
-        var interval = new IntervalDaySecond(2, new TimeSpan(3, 4, 5));
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(interval, param.Object));
-        param.VerifySet(p => p.Value = interval.TotalTime, Times.Once);
-        param.VerifySet(p => p.DbType = DbType.Object, Times.Once);
-    }
-
-    // ===== PostgreSqlIntervalCoercion =====
+    // ===== ConverterRead<PostgreSqlInterval> =====
 
     [Fact]
     public void PostgreSqlIntervalCoercion_TryRead_NullRaw_ReturnsFalse()
     {
-        var coercion = new PostgreSqlIntervalCoercion();
+        var coercion = new ConverterRead<PostgreSqlInterval>();
 
         Assert.False(coercion.TryRead(new DbValue(null), out _));
     }
@@ -124,7 +100,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void PostgreSqlIntervalCoercion_TryRead_IntervalPassthrough()
     {
-        var coercion = new PostgreSqlIntervalCoercion();
+        var coercion = new ConverterRead<PostgreSqlInterval>();
         var interval = new PostgreSqlInterval(0, 1, 3600000000);
 
         Assert.True(coercion.TryRead(new DbValue(interval), out var result));
@@ -134,30 +110,17 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void PostgreSqlIntervalCoercion_TryRead_UnknownType_ReturnsFalse()
     {
-        var coercion = new PostgreSqlIntervalCoercion();
+        var coercion = new ConverterRead<PostgreSqlInterval>();
 
         Assert.False(coercion.TryRead(new DbValue("not a timespan"), out _));
     }
 
-    [Fact]
-    public void PostgreSqlIntervalCoercion_TryWrite_SetsTimeSpan()
-    {
-        var coercion = new PostgreSqlIntervalCoercion();
-        var interval = new PostgreSqlInterval(0, 1, 3600000000);
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(interval, param.Object));
-        param.VerifySet(p => p.Value = interval.ToTimeSpan(), Times.Once);
-        param.VerifySet(p => p.DbType = DbType.Object, Times.Once);
-    }
-
-    // ===== PostgreSqlRangeLongCoercion =====
+    // ===== ConverterRead<Range<long>> =====
 
     [Fact]
     public void PostgreSqlRangeLongCoercion_TryRead_ValidString_ReturnsRange()
     {
-        var coercion = new PostgreSqlRangeLongCoercion();
+        var coercion = new ConverterRead<Range<long>>();
 
         Assert.True(coercion.TryRead(new DbValue("[100,200)", typeof(string)), out var result));
         Assert.Equal(100L, result.Lower);
@@ -167,7 +130,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void PostgreSqlRangeLongCoercion_TryRead_InvalidString_ReturnsFalse()
     {
-        var coercion = new PostgreSqlRangeLongCoercion();
+        var coercion = new ConverterRead<Range<long>>();
 
         Assert.False(coercion.TryRead(new DbValue("not a range", typeof(string)), out _));
     }
@@ -175,7 +138,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void PostgreSqlRangeLongCoercion_TryRead_UnknownType_ReturnsFalse()
     {
-        var coercion = new PostgreSqlRangeLongCoercion();
+        var coercion = new ConverterRead<Range<long>>();
 
         Assert.False(coercion.TryRead(new DbValue(42), out _));
     }
@@ -183,7 +146,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void PostgreSqlRangeLongCoercion_TryRead_Null_ReturnsFalse()
     {
-        var coercion = new PostgreSqlRangeLongCoercion();
+        var coercion = new ConverterRead<Range<long>>();
 
         Assert.False(coercion.TryRead(new DbValue(null), out _));
     }
@@ -191,24 +154,12 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     [Fact]
     public void PostgreSqlRangeLongCoercion_TryRead_RangePassthrough()
     {
-        var coercion = new PostgreSqlRangeLongCoercion();
+        var coercion = new ConverterRead<Range<long>>();
         var range = new Range<long>(1L, 10L, true, false);
 
         Assert.True(coercion.TryRead(new DbValue(range), out var result));
         Assert.Equal(range.Lower, result.Lower);
         Assert.Equal(range.Upper, result.Upper);
-    }
-
-    [Fact]
-    public void PostgreSqlRangeLongCoercion_TryWrite_FormatsString()
-    {
-        var coercion = new PostgreSqlRangeLongCoercion();
-        var range = new Range<long>(100L, 200L, true, false);
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(range, param.Object));
-        param.VerifySet(p => p.DbType = DbType.String, Times.Once);
     }
 
     // ===== IntervalYearMonthConverter =====
@@ -220,7 +171,7 @@ public class IntervalAndRangeCoercionEdgeCaseTests
         var interval = new IntervalYearMonth(3, 6);
 
         var result = converter.ToProviderValue(interval, SupportedDatabase.Oracle);
-        Assert.Equal("P3Y6M", result);
+        Assert.Equal("+0003-06", result); // BP-124: Oracle literal format, not ISO-8601
     }
 
     [Fact]
@@ -229,8 +180,10 @@ public class IntervalAndRangeCoercionEdgeCaseTests
         var converter = new IntervalYearMonthConverter();
         var interval = new IntervalYearMonth(1, 0);
 
+        // PostgreSQL takes the Npgsql interval, or ISO text when Npgsql isn't loaded (as here): either way the value
+        // written reads back as the same interval.
         var result = converter.ToProviderValue(interval, SupportedDatabase.PostgreSql);
-        Assert.Equal("P1Y0M", result);
+        Assert.Equal(interval.TotalMonths, IntervalYearMonth.Parse((string)result!).TotalMonths);
     }
 
     [Fact]
@@ -244,14 +197,16 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     }
 
     [Fact]
-    public void IntervalYearMonthConverter_ConvertToProvider_DefaultProvider_ReturnsRaw()
+    public void IntervalYearMonthConverter_ConvertToProvider_DefaultProvider_ReturnsIsoText()
     {
+        // SQLite has no interval type: the year-month interval is ISO 8601 text that reads back exactly.
         var converter = new IntervalYearMonthConverter();
         var interval = new IntervalYearMonth(2, 3);
 
         var result = converter.ToProviderValue(interval, SupportedDatabase.Sqlite);
-        Assert.IsType<IntervalYearMonth>(result);
-        Assert.Equal(interval, (IntervalYearMonth)result!);
+        Assert.Equal("P2Y3M", result);
+        Assert.True(converter.TryConvertFromProvider((string)result!, SupportedDatabase.Sqlite, out var back));
+        Assert.Equal(interval, back);
     }
 
     [Fact]
@@ -281,7 +236,8 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     {
         var converter = new IntervalYearMonthConverter();
 
-        var success = converter.TryConvertFromProvider(42, SupportedDatabase.Oracle, out _);
+        // A number is a month count (DRY-010); something that is no interval at all is refused.
+        var success = converter.TryConvertFromProvider(new object(), SupportedDatabase.Oracle, out _);
         Assert.False(success);
     }
 
@@ -313,12 +269,10 @@ public class IntervalAndRangeCoercionEdgeCaseTests
     }
 
     [Fact]
-    public void IntervalYearMonthParse_UnknownCharacters_Ignores()
+    public void IntervalYearMonthParse_UnknownCharacters_Fail()
     {
-        // Characters that aren't Y or M are ignored
-        var result = IntervalYearMonth.Parse("P2Y3M5X");
-        Assert.Equal(2, result.Years);
-        Assert.Equal(3, result.Months);
+        // DRY-012: unknown letters were skipped, so other text read as a wrong value; now it fails.
+        Assert.Throws<FormatException>(() => IntervalYearMonth.Parse("P2Y3M5X"));
     }
 
     [Fact]
@@ -335,5 +289,25 @@ public class IntervalAndRangeCoercionEdgeCaseTests
         var result = IntervalYearMonth.Parse("P11M");
         Assert.Equal(0, result.Years);
         Assert.Equal(11, result.Months);
+    }
+
+    // ConverterRead<PostgreSqlInterval>.TryWrite writes ToTimeSpan(), which drops months, but nothing
+    // on the write path calls it: a provider without an interval mapping gets the value object
+    // itself, months intact.
+    [Fact]
+    public void IntervalParameter_ProviderWithoutIntervalMapping_KeepsMonths()
+    {
+        using var context = new DatabaseContext("Data Source=test;EmulatedProduct=Sqlite",
+            new fakeDbFactory(SupportedDatabase.Sqlite));
+        var interval = new PostgreSqlInterval(14, 3, 5_000_000);
+
+        var parameter = context.CreateDbParameter("p0", DbType.Object, interval);
+
+        // The database has no interval type, so the interval is bound as its text, which reads back to the same value.
+        var written = Assert.IsType<string>(parameter.Value);
+        Assert.True(new PostgreSqlIntervalConverter().TryConvertFromProvider(written, SupportedDatabase.Sqlite, out var back));
+        Assert.Equal(14, back.Months);
+        Assert.Equal(3, back.Days);
+        Assert.Equal(5_000_000L, back.Microseconds);
     }
 }

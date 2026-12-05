@@ -61,6 +61,13 @@ public interface IDataSourceInformation
     string DatabaseProductVersion { get; }
 
     /// <summary>
+    /// Gets the parsed <see cref="System.Version"/> of the database product, or
+    /// <c>null</c> if the version string could not be parsed.
+    /// </summary>
+    // Default implementation keeps implementations compiled against 2.0.5 binary compatible.
+    Version? ParsedVersion => Version.TryParse(DatabaseProductVersion, out var parsed) ? parsed : null;
+
+    /// <summary>
     /// Gets the separator used when quoting composite identifiers (e.g., schema.table).
     /// </summary>
     string CompositeIdentifierSeparator { get; }
@@ -68,6 +75,7 @@ public interface IDataSourceInformation
     /// <summary>
     /// Whether cmd.Prepare() is recommended for this product and should be used by default.
     /// </summary>
+    [Obsolete("Undocumented and not supported application API; removed in 3.0.", false)]
     bool DefaultPrepareStatements { get; }
 
     /// <summary>
@@ -117,7 +125,8 @@ public interface IDataSourceInformation
 
     /// <summary>
     /// Indicates whether stored procedure parameter names must match the declared names in the database.
-    /// This is true for Oracle, PostgreSQL, and CockroachDB when using named binding.
+    /// This is true for Oracle and the PostgreSQL-family dialects (PostgreSQL, CockroachDB, YugabyteDB,
+    /// Aurora PostgreSQL, Spanner) when using named binding.
     /// </summary>
     bool RequiresStoredProcParameterNameMatch { get; }
 
@@ -128,11 +137,13 @@ public interface IDataSourceInformation
     /// This is NOT a measure of ISO SQL standard conformance.
     /// </para>
     /// </summary>
+    [Obsolete("StandardCompliance is a coarse heuristic, removed in 3.0; query the specific Supports* capability instead.", false)]
     SqlStandardLevel StandardCompliance { get; }
 
     /// <summary>
     /// Indicates whether the SQL-92 fallback dialect is in use.
     /// </summary>
+    [Obsolete("Undocumented and not supported application API; removed in 3.0.", false)]
     bool IsUsingFallbackDialect { get; }
 
     /// <summary>

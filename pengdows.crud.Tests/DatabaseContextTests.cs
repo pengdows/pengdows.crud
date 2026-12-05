@@ -49,6 +49,18 @@ public class DatabaseContextTests
         Assert.NotNull(conn);
         Assert.Equal(ConnectionState.Closed, conn.State);
 
+        if (product == SupportedDatabase.SybaseASE)
+        {
+            // AdoNetCore.AseClient's AseConnection does not implement GetSchema at all —
+            // verified live: every overload throws NotSupportedException. FakeDb mirrors that
+            // (see fakeDbConnection.ProductsWithoutSchemaSupport) so this proves the context
+            // still initializes correctly even though a direct GetSchema() call fails, the way
+            // it does against the real driver — without needing a live Docker container to
+            // exercise that path.
+            Assert.Throws<NotSupportedException>(() => conn.GetSchema());
+            return;
+        }
+
         var schema = conn.GetSchema();
         Assert.NotNull(schema);
         Assert.True(schema.Rows.Count > 0);
@@ -105,6 +117,12 @@ public class DatabaseContextTests
         var context = new DatabaseContext($"Data Source=test;EmulatedProduct={product}", factory);
         var result = context.CreateDbParameter("p1", DbType.Int32, 123, ParameterDirection.Output);
 
+        // Positional dialects (e.g. Informix, Access) still retain the caller's chosen name on
+        // the DbParameter object — only the rendered SQL text ignores it (MakeParameterName
+        // always returns "?"). Blanking it here used to be the behavior, but that broke
+        // SqlContainer's own internal name-based bookkeeping (dictionary key, SetParameterValue,
+        // Clone) for every positional dialect — confirmed live against a real Informix
+        // container. See SqlDialect.CreateDbParameter's updated comment.
         Assert.Equal("p1", result.ParameterName);
         Assert.Equal(DbType.Int32, result.DbType);
         Assert.Equal(123, result.Value);
@@ -226,7 +244,7 @@ public class DatabaseContextTests
     {
         var factory = new fakeDbFactory(product);
         var context = new DatabaseContext($"Data Source=test;EmulatedProduct={product}", factory);
-        var preamble = context.GetSessionSettingsPreamble();
+        var preamble = context.GetBaseSessionSettings();
         if (expectSettings)
         {
             Assert.False(string.IsNullOrWhiteSpace(preamble));
@@ -295,6 +313,25 @@ public class DatabaseContextTests
         Assert.Equal(DbMode.SingleWriter, context.ConnectionMode);
     }
 
+    // pengdows.flatfile allows one non-readonly connection per database (ConnectionWriteLock);
+    // a second in-process writer waits connectionTimeout and then throws TimeoutException.
+    [Theory]
+    [InlineData(DbMode.Best)]
+    [InlineData(DbMode.Standard)]
+    [InlineData(DbMode.PreventDatabaseUnload)]
+    public void FlatFile_SetsSingleWriterMode(DbMode requested)
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.FlatFile);
+        using var context = new DatabaseContext(
+            new DatabaseContextConfiguration
+            {
+                ConnectionString = "path=/tmp/db;EmulatedProduct=FlatFile",
+                DbMode = requested
+            },
+            factory);
+        Assert.Equal(DbMode.SingleWriter, context.ConnectionMode);
+    }
+
     [Fact]
     public void BeginTransaction_ReadOnly_DefaultsToResolverLevel()
     {
@@ -302,7 +339,7 @@ public class DatabaseContextTests
         var factory = new fakeDbFactory(product);
         var context = new DatabaseContext($"Data Source=test;EmulatedProduct={product}", factory);
         using var tx = context.BeginTransaction(executionType: ExecutionType.Read);
-        var expected = new IsolationResolver(product, context.RCSIEnabled, context.SnapshotIsolationEnabled)
+        var expected = new IsolationResolver(pengdows.crud.Tests.isolation.IsolationTestDialectFactory.Create(product), context.RCSIEnabled, context.SnapshotIsolationEnabled)
             .Resolve(IsolationProfile.SafeNonBlockingReads);
         Assert.Equal(expected, tx.IsolationLevel);
     }
@@ -313,13 +350,13 @@ public class DatabaseContextTests
         var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
         factory.SetIdPopulationResult(null);
 
-        foreach (var connection in factory.Connections)
+        factory.ConfigureConnections(connection =>
         {
             connection.ScalarResultsByCommand[
-                "SELECT CAST(is_read_committed_snapshot_on AS int) FROM sys.databases WHERE name = DB_NAME()"] = 1;
+                "SELECT is_read_committed_snapshot_on FROM sys.databases WHERE name = DB_NAME()"] = 1;
             connection.ScalarResultsByCommand[
                 "SELECT snapshot_isolation_state FROM sys.databases WHERE name = DB_NAME()"] = 1;
-        }
+        });
 
         using var context = new DatabaseContext("Data Source=test;EmulatedProduct=SqlServer", factory);
 
@@ -333,13 +370,13 @@ public class DatabaseContextTests
         var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
         factory.SetIdPopulationResult(null);
 
-        foreach (var connection in factory.Connections)
+        factory.ConfigureConnections(connection =>
         {
             connection.ScalarResultsByCommand[
-                "SELECT CAST(is_read_committed_snapshot_on AS int) FROM sys.databases WHERE name = DB_NAME()"] = 1;
+                "SELECT is_read_committed_snapshot_on FROM sys.databases WHERE name = DB_NAME()"] = 1;
             connection.ScalarResultsByCommand[
                 "SELECT snapshot_isolation_state FROM sys.databases WHERE name = DB_NAME()"] = 0;
-        }
+        });
 
         using var context = new DatabaseContext("Data Source=test;EmulatedProduct=SqlServer", factory);
 
@@ -363,13 +400,13 @@ public class DatabaseContextTests
     }
 
     [Fact]
-    public void BeginTransaction_ReadOnly_UnsupportedIsolation_Throws()
+    public void BeginTransaction_ReadOnly_UnsupportedIsolation_ResolvesUp()
     {
         var product = SupportedDatabase.Sqlite;
         var factory = new fakeDbFactory(product);
         var context = new DatabaseContext($"Data Source=test;EmulatedProduct={product}", factory);
-        Assert.Throws<InvalidOperationException>(() =>
-            context.BeginTransaction(IsolationLevel.Snapshot, ExecutionType.Read));
+        using var tx = context.BeginTransaction(IsolationLevel.Snapshot, ExecutionType.Read);
+        Assert.Equal(IsolationLevel.Serializable, tx.IsolationLevel);
     }
 
     [Fact]

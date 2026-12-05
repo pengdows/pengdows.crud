@@ -28,6 +28,13 @@ namespace pengdows.crud.IntegrationTests.Infrastructure;
 ///     CHAR(16) CHARACTER SET OCTETS for guid (binary, 16 bytes); BLOB SUB_TYPE 0 for binary.</item>
 ///   <item>Snowflake: FLOAT4 declared (stored as 64-bit internally); DOUBLE for double;
 ///     TIMESTAMP_NTZ for both date types; VARCHAR(36) for guid; VARBINARY for binary.</item>
+///   <item>FlatFile: REAL for float; DOUBLE for double; TIMESTAMP for DateTime; TIMESTAMP WITH
+///     TIME ZONE (the genuine ISO/ANSI spelling - "TIMESTAMPTZ" is Postgres vendor shorthand the
+///     parser rejects outright) for DateTimeOffset — bare TIMESTAMP maps to CLR DateTime in
+///     SqlBinder.MapSqlDataTypeToClrType, so a DateTimeOffset column declared TIMESTAMP silently
+///     loses its offset (verified live via RoundTripTests/TestTableCreator.
+///     CreateRoundTripTableAsync's identical fix); VARCHAR(36) for guid (no native GUID type);
+///     BLOB for binary.</item>
 /// </list>
 /// </summary>
 public class TypeHydrationTableCreator
@@ -57,11 +64,21 @@ public class TypeHydrationTableCreator
         var sql = _context.Product switch
         {
             SupportedDatabase.Sqlite => CreateSqliteSql(),
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb => CreatePostgreSqlSql(),
+            // YugabyteDb is PostgreSQL-wire-compatible like CockroachDb.
+            SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb => CreatePostgreSqlSql(),
             SupportedDatabase.SqlServer => CreateSqlServerSql(),
-            SupportedDatabase.MySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb => CreateMySqlSql(),
+            SupportedDatabase.MySql or SupportedDatabase.AuroraMySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb
+                or SupportedDatabase.SingleStore => CreateMySqlSql(),
             SupportedDatabase.DuckDB => CreateDuckDbSql(),
             SupportedDatabase.Snowflake => CreateSnowflakeSql(),
+            SupportedDatabase.FlatFile => CreateFlatFileSql(),
+            SupportedDatabase.Spanner => CreateSpannerSql(),
+            SupportedDatabase.Db2 => CreateDb2Sql(),
+            SupportedDatabase.Informix => CreateInformixSql(),
+            SupportedDatabase.SybaseASE => CreateSybaseSql(),
+            SupportedDatabase.SapHana => CreateHanaSql(),
+            SupportedDatabase.InterBase => CreateInterBaseSql(),
+            SupportedDatabase.Access => CreateAccessSql(),
             _ => throw new NotSupportedException(
                 $"Database {_context.Product} is not supported by TypeHydrationTableCreator")
         };
@@ -200,6 +217,150 @@ CREATE TABLE IF NOT EXISTS {2} (
 )", qp, qs, table);
     }
 
+    // pengdows.flatfile: ISO SQL types only (TIMESTAMPTZ is rejected as vendor shorthand, so the
+    // standard TIMESTAMP WITH TIME ZONE). NULLTOKEN lets col_string_null keep NULL distinct from ''.
+    private string CreateFlatFileSql()
+    {
+        var table = IntegrationObjectNameHelper.Table(_context, "type_hydration");
+        var w = (string name) => _context.WrapObjectName(name);
+        return $@"
+CREATE TABLE IF NOT EXISTS {table} (
+    {w("id")}                 BIGINT           NOT NULL PRIMARY KEY,
+    {w("col_string")}         VARCHAR(500)     NOT NULL,
+    {w("col_string_null")}    VARCHAR(500),
+    {w("col_short")}          SMALLINT         NOT NULL,
+    {w("col_int")}            INTEGER          NOT NULL,
+    {w("col_int_null")}       INTEGER,
+    {w("col_long")}           BIGINT           NOT NULL,
+    {w("col_float")}          REAL             NOT NULL,
+    {w("col_double")}         DOUBLE PRECISION NOT NULL,
+    {w("col_decimal")}        DECIMAL(18,8)    NOT NULL,
+    {w("col_bool")}           BOOLEAN          NOT NULL,
+    {w("col_bool_null")}      BOOLEAN,
+    {w("col_datetime")}       TIMESTAMP        NOT NULL,
+    {w("col_datetimeoffset")} TIMESTAMP WITH TIME ZONE NOT NULL,
+    {w("col_guid")}           UUID             NOT NULL,
+    {w("col_binary")}         BLOB,
+    {w("col_enum_int")}       INTEGER          NOT NULL,
+    {w("col_enum_str")}       VARCHAR(50)      NOT NULL
+) WITH (NULLTOKEN = '<<NULL>>')";
+    }
+
+    // Spanner's PostgreSQL interface: no int2 ("use bigint or int8 instead"), no NUMERIC modifier,
+    // no plain TIMESTAMP (TIMESTAMPTZ only), and Guid is stored as a string (SpannerDialect).
+    private string CreateSpannerSql() => $@"
+CREATE TABLE IF NOT EXISTS {IntegrationObjectNameHelper.Table(_context, "type_hydration")} (
+    id                 BIGINT           NOT NULL PRIMARY KEY,
+    col_string         VARCHAR(500)     NOT NULL,
+    col_string_null    VARCHAR(500),
+    col_short          BIGINT           NOT NULL,
+    col_int            INTEGER          NOT NULL,
+    col_int_null       INTEGER,
+    col_long           BIGINT           NOT NULL,
+    col_float          REAL             NOT NULL,
+    col_double         DOUBLE PRECISION NOT NULL,
+    col_decimal        NUMERIC          NOT NULL,
+    col_bool           BOOLEAN          NOT NULL,
+    col_bool_null      BOOLEAN,
+    col_datetime       TIMESTAMPTZ      NOT NULL,
+    col_datetimeoffset TIMESTAMPTZ      NOT NULL,
+    col_guid           VARCHAR(36)      NOT NULL,
+    col_binary         BYTEA,
+    col_enum_int       INTEGER          NOT NULL,
+    col_enum_str       VARCHAR(50)      NOT NULL
+)";
+
+    // Db2: native BOOLEAN; no time zone type (UTC instant stored); Guid as a string (Db2Dialect);
+    // no CREATE TABLE IF NOT EXISTS (the shared reset drops the table first).
+    private string CreateDb2Sql()
+    {
+        var table = IntegrationObjectNameHelper.Table(_context, "type_hydration");
+        var w = (string name) => _context.WrapObjectName(name);
+        return $@"
+CREATE TABLE {table} (
+    {w("id")}                 BIGINT        NOT NULL PRIMARY KEY,
+    {w("col_string")}         VARCHAR(500)  NOT NULL,
+    {w("col_string_null")}    VARCHAR(500),
+    {w("col_short")}          SMALLINT      NOT NULL,
+    {w("col_int")}            INTEGER       NOT NULL,
+    {w("col_int_null")}       INTEGER,
+    {w("col_long")}           BIGINT        NOT NULL,
+    {w("col_float")}          REAL          NOT NULL,
+    {w("col_double")}         DOUBLE        NOT NULL,
+    {w("col_decimal")}        DECIMAL(18,8) NOT NULL,
+    {w("col_bool")}           BOOLEAN       NOT NULL,
+    {w("col_bool_null")}      BOOLEAN,
+    {w("col_datetime")}       TIMESTAMP(6)  NOT NULL,
+    {w("col_datetimeoffset")} TIMESTAMP(6)  NOT NULL,
+    {w("col_guid")}           VARCHAR(36)   NOT NULL,
+    {w("col_binary")}         VARBINARY(256),
+    {w("col_enum_int")}       INTEGER       NOT NULL,
+    {w("col_enum_str")}       VARCHAR(50)   NOT NULL
+)";
+    }
+
+    // Informix: SMALLFLOAT is 32-bit and FLOAT 64-bit; VARCHAR is capped at 255 bytes (LVARCHAR
+    // beyond); bool binds as SMALLINT; no time zone type; Guid as a string (InformixDialect); BYTE
+    // for binary (a smart BLOB needs an sbspace the developer image lacks). INTEGER's range is
+    // -2147483647..2147483647 (-2147483648 is its NULL representation), so col_int_null, which the
+    // boundary row sets to int.MinValue, is a BIGINT.
+    private string CreateInformixSql()
+    {
+        var table = IntegrationObjectNameHelper.Table(_context, "type_hydration");
+        var w = (string name) => _context.WrapObjectName(name);
+        return $@"
+CREATE TABLE IF NOT EXISTS {table} (
+    {w("id")}                 BIGINT        NOT NULL PRIMARY KEY,
+    {w("col_string")}         LVARCHAR(500) NOT NULL,
+    {w("col_string_null")}    LVARCHAR(500),
+    {w("col_short")}          SMALLINT      NOT NULL,
+    {w("col_int")}            INTEGER       NOT NULL,
+    {w("col_int_null")}       BIGINT,
+    {w("col_long")}           BIGINT        NOT NULL,
+    {w("col_float")}          SMALLFLOAT    NOT NULL,
+    {w("col_double")}         FLOAT         NOT NULL,
+    {w("col_decimal")}        DECIMAL(18,8) NOT NULL,
+    {w("col_bool")}           SMALLINT      NOT NULL,
+    {w("col_bool_null")}      SMALLINT,
+    {w("col_datetime")}       DATETIME YEAR TO FRACTION(5) NOT NULL,
+    {w("col_datetimeoffset")} DATETIME YEAR TO FRACTION(5) NOT NULL,
+    {w("col_guid")}           VARCHAR(36)   NOT NULL,
+    {w("col_binary")}         BYTE,
+    {w("col_enum_int")}       INTEGER       NOT NULL,
+    {w("col_enum_str")}       VARCHAR(50)   NOT NULL
+)";
+    }
+
+    // Sybase ASE: REAL is 32-bit and FLOAT 64-bit; BIGDATETIME keeps microseconds (no offset);
+    // AdoNetCore.AseClient writes Guid as 16 bytes. A BIT column can never be NULL in ASE ("can't
+    // specify Null values on a column of type BIT"), so the nullable bool is a TINYINT 0/1.
+    private string CreateSybaseSql()
+    {
+        var table = IntegrationObjectNameHelper.Table(_context, "type_hydration");
+        var w = (string name) => _context.WrapObjectName(name);
+        return $@"
+CREATE TABLE {table} (
+    {w("id")}                 BIGINT        NOT NULL PRIMARY KEY,
+    {w("col_string")}         VARCHAR(500)  NOT NULL,
+    {w("col_string_null")}    VARCHAR(500)  NULL,
+    {w("col_short")}          SMALLINT      NOT NULL,
+    {w("col_int")}            INT           NOT NULL,
+    {w("col_int_null")}       INT           NULL,
+    {w("col_long")}           BIGINT        NOT NULL,
+    {w("col_float")}          REAL          NOT NULL,
+    {w("col_double")}         FLOAT         NOT NULL,
+    {w("col_decimal")}        DECIMAL(18,8) NOT NULL,
+    {w("col_bool")}           BIT           NOT NULL,
+    {w("col_bool_null")}      TINYINT       NULL,
+    {w("col_datetime")}       BIGDATETIME   NOT NULL,
+    {w("col_datetimeoffset")} BIGDATETIME   NOT NULL,
+    {w("col_guid")}           BINARY(16)    NOT NULL,
+    {w("col_binary")}         VARBINARY(256) NULL,
+    {w("col_enum_int")}       INT           NOT NULL,
+    {w("col_enum_str")}       VARCHAR(50)   NOT NULL
+)";
+    }
+
     private string CreateSnowflakeSql()
     {
         // Snowflake: FLOAT4 is declared but stored as 64-bit internally.
@@ -270,6 +431,95 @@ BEGIN
             )';
     END IF;
 END;", qp, qs, table);
+    }
+
+    // TYPE-007: SAP HANA and InterBase (both opt-in; see IntegrationTestConfiguration). Types follow
+    // the live-confirmed choices in testbed's TestProvider; not run in this environment (HANA needs
+    // 16-32 GB, InterBase a node-locked license).
+    private string CreateHanaSql()
+    {
+        // SAP HANA: REAL = 32-bit float, DOUBLE = 64-bit; native BOOLEAN; no time-zone TIMESTAMP
+        // (UTC stored); Guid stored as text (HanaDialect GuidStorageFormat.String). Identifiers
+        // are quoted (unquoted ones fold to upper case).
+        var w = (string name) => _context.WrapObjectName(name);
+        return $@"CREATE COLUMN TABLE {w("type_hydration")} (
+    {w("id")}                 BIGINT          NOT NULL PRIMARY KEY,
+    {w("col_string")}         NVARCHAR(500)   NOT NULL,
+    {w("col_string_null")}    NVARCHAR(500),
+    {w("col_short")}          SMALLINT        NOT NULL,
+    {w("col_int")}            INTEGER         NOT NULL,
+    {w("col_int_null")}       INTEGER,
+    {w("col_long")}           BIGINT          NOT NULL,
+    {w("col_float")}          REAL            NOT NULL,
+    {w("col_double")}         DOUBLE          NOT NULL,
+    {w("col_decimal")}        DECIMAL(18,8)   NOT NULL,
+    {w("col_bool")}           BOOLEAN         NOT NULL,
+    {w("col_bool_null")}      BOOLEAN,
+    {w("col_datetime")}       TIMESTAMP       NOT NULL,
+    {w("col_datetimeoffset")} TIMESTAMP       NOT NULL,
+    {w("col_guid")}           NVARCHAR(36)    NOT NULL,
+    {w("col_binary")}         VARBINARY(256),
+    {w("col_enum_int")}       INTEGER         NOT NULL,
+    {w("col_enum_str")}       NVARCHAR(50)    NOT NULL
+)";
+    }
+
+    // Access (Jet/ACE): LONG is the 32-bit integer, SHORT 16-bit, SINGLE/DOUBLE the IEEE floats,
+    // YESNO the boolean, DATETIME a double with no time zone (UTC instant stored) and no sub-second
+    // precision, col_long is the native Large Number BIGINT (needs a current ACE build; LONG is only 32-bit), Guid in the native GUID column type (AccessDialect binds a real Guid), LONGBINARY for
+    // binary, MEMO for unbounded text. Every column name is wrapped ("value"-style reserved words).
+    private string CreateAccessSql()
+    {
+        var table = IntegrationObjectNameHelper.Table(_context, "type_hydration");
+        var w = (string name) => _context.WrapObjectName(name);
+        return $@"CREATE TABLE {table} (
+    {w("id")}                 LONG            NOT NULL PRIMARY KEY,
+    {w("col_string")}         MEMO            NOT NULL,
+    {w("col_string_null")}    MEMO,
+    {w("col_short")}          SHORT           NOT NULL,
+    {w("col_int")}            LONG            NOT NULL,
+    {w("col_int_null")}       LONG,
+    {w("col_long")}           BIGINT          NOT NULL,
+    {w("col_float")}          SINGLE          NOT NULL,
+    {w("col_double")}         DOUBLE          NOT NULL,
+    {w("col_decimal")}        DECIMAL(18,8)   NOT NULL,
+    {w("col_bool")}           YESNO           NOT NULL,
+    {w("col_bool_null")}      LONG,
+    {w("col_datetime")}       DATETIME        NOT NULL,
+    {w("col_datetimeoffset")} DATETIME        NOT NULL,
+    {w("col_guid")}           GUID            NOT NULL,
+    {w("col_binary")}         LONGBINARY,
+    {w("col_enum_int")}       LONG            NOT NULL,
+    {w("col_enum_str")}       TEXT(50)        NOT NULL
+)";
+    }
+
+    private string CreateInterBaseSql()
+    {
+        // InterBase (confirmed live in testbed): no BIGINT keyword (NUMERIC(18,0) is its 64-bit
+        // integer), no BOOLEAN (SMALLINT 0/1), TIMESTAMP only; Guid stored as 16 binary bytes
+        // (InterBaseDialect GuidStorageFormat.Binary).
+        var w = (string name) => _context.WrapObjectName(name);
+        return $@"CREATE TABLE {w("type_hydration")} (
+    {w("id")}                 NUMERIC(18,0)   NOT NULL PRIMARY KEY,
+    {w("col_string")}         VARCHAR(500)    NOT NULL,
+    {w("col_string_null")}    VARCHAR(500),
+    {w("col_short")}          SMALLINT        NOT NULL,
+    {w("col_int")}            INTEGER         NOT NULL,
+    {w("col_int_null")}       INTEGER,
+    {w("col_long")}           NUMERIC(18,0)   NOT NULL,
+    {w("col_float")}          FLOAT           NOT NULL,
+    {w("col_double")}         DOUBLE PRECISION NOT NULL,
+    {w("col_decimal")}        DECIMAL(18,8)   NOT NULL,
+    {w("col_bool")}           SMALLINT        NOT NULL,
+    {w("col_bool_null")}      SMALLINT,
+    {w("col_datetime")}       TIMESTAMP       NOT NULL,
+    {w("col_datetimeoffset")} TIMESTAMP       NOT NULL,
+    {w("col_guid")}           CHAR(16) CHARACTER SET OCTETS NOT NULL,
+    {w("col_binary")}         BLOB SUB_TYPE 0,
+    {w("col_enum_int")}       INTEGER         NOT NULL,
+    {w("col_enum_str")}       VARCHAR(50)     NOT NULL
+)";
     }
 
     private string CreateFirebirdSql()

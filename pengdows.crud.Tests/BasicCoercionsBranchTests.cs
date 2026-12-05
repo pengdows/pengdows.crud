@@ -37,14 +37,12 @@ public class BasicCoercionsBranchTests
     {
         var coercion = new BooleanCoercion();
 
-        Assert.True(coercion.TryRead(new DbValue("t"), out var fromString));
-        Assert.True(fromString);
+        Assert.False(coercion.TryRead(new DbValue("t"), out _));
 
         Assert.True(coercion.TryRead(new DbValue("0"), out var fromZero));
         Assert.False(fromZero);
 
-        Assert.True(coercion.TryRead(new DbValue('y'), out var fromChar));
-        Assert.True(fromChar);
+        Assert.True(coercion.TryRead(new DbValue('y'), out var yes) && yes);
 
         Assert.True(coercion.TryRead(new DbValue(2L), out var fromNumber));
         Assert.True(fromNumber);
@@ -57,48 +55,25 @@ public class BasicCoercionsBranchTests
     }
 
     [Fact]
-    public void BooleanCoercion_InvalidChar_Throws()
+    public void BooleanCoercion_OtherChar_FailsTheRead()
     {
         var coercion = new BooleanCoercion();
 
-        Assert.Throws<InvalidCastException>(() =>
-            coercion.TryRead(new DbValue("x"), out _));
+        Assert.False(coercion.TryRead(new DbValue("x"), out _));
     }
 
+    // Snowflake.Data (and some other drivers) return a TIME column as a DateTime anchored to a date,
+    // so a TimeSpan property must take its time of day. TYPE-001.
     [Fact]
-    public void DateTimeCoercion_HandlesKindsAndStrings()
+    public void TimeSpanCoercion_ReadsTimeOfDayFromDateTimeAndTimeOnly()
     {
-        var coercion = new DateTimeCoercion();
-        var local = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Local);
-
-        Assert.True(coercion.TryRead(new DbValue(local), out var fromLocal));
-        Assert.Equal(DateTimeKind.Utc, fromLocal.Kind);
-
-        var dtoText =
-            new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero).ToString("O", CultureInfo.InvariantCulture);
-        Assert.True(coercion.TryRead(new DbValue(dtoText), out var fromDtoString));
-        Assert.Equal(DateTimeKind.Utc, fromDtoString.Kind);
-
-        var dtText =
-            new DateTime(2024, 1, 3, 4, 5, 6, DateTimeKind.Unspecified).ToString("O", CultureInfo.InvariantCulture);
-        Assert.True(coercion.TryRead(new DbValue(dtText), out var fromDtString));
-        Assert.Equal(DateTimeKind.Utc, fromDtString.Kind);
-    }
-
-    [Fact]
-    public void DateTimeOffsetAndTimeSpanCoercions_HandleFallbacks()
-    {
-        var dtoCoercion = new DateTimeOffsetCoercion();
         var tsCoercion = new TimeSpanCoercion();
 
-        Assert.True(dtoCoercion.TryRead(new DbValue(DateTime.UtcNow), out var dto));
-        Assert.NotEqual(DateTimeOffset.MinValue, dto);
+        Assert.True(tsCoercion.TryRead(new DbValue(new DateTime(1970, 1, 1, 13, 45, 30)), out var fromDateTime));
+        Assert.Equal(new TimeSpan(13, 45, 30), fromDateTime);
 
-        Assert.True(tsCoercion.TryRead(new DbValue(1.5), out var ts));
-        Assert.Equal(TimeSpan.FromSeconds(1.5), ts);
-
-        Assert.True(tsCoercion.TryRead(new DbValue("00:01:00"), out var fromString));
-        Assert.Equal(TimeSpan.FromMinutes(1), fromString);
+        Assert.True(tsCoercion.TryRead(new DbValue(new TimeOnly(13, 45, 30)), out var fromTimeOnly));
+        Assert.Equal(new TimeSpan(13, 45, 30), fromTimeOnly);
     }
 
     [Fact]
@@ -123,7 +98,7 @@ public class BasicCoercionsBranchTests
     [Fact]
     public void JsonDocumentAndElementCoercions_HandleInputs()
     {
-        var docCoercion = new JsonDocumentCoercion();
+        var docCoercion = new ConverterRead<System.Text.Json.JsonDocument>();
         var elementCoercion = new JsonElementCoercion();
 
         using var doc = JsonDocument.Parse("{\"a\":1}");
@@ -133,7 +108,9 @@ public class BasicCoercionsBranchTests
         Assert.True(docCoercion.TryRead(new DbValue("{\"b\":2}"), out var fromString));
         Assert.NotNull(fromString);
 
-        Assert.False(docCoercion.TryRead(new DbValue(""), out _));
+        // Blank text is the JSON null (COR-007, DRY-015).
+        Assert.True(docCoercion.TryRead(new DbValue(""), out var blank));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, blank!.RootElement.ValueKind);
 
         var bytes = System.Text.Encoding.UTF8.GetBytes("{\"c\":3}");
         Assert.True(elementCoercion.TryRead(new DbValue(bytes), out var element));
@@ -144,22 +121,20 @@ public class BasicCoercionsBranchTests
     }
 
     [Fact]
-    public void AdditionalBasicCoercions_UnsupportedInputs_ReturnFalse()
+    public void HStoreCoercion_ReadsNpgsqlDictionaryShape()
     {
-        Assert.False(new IntArrayCoercion().TryRead(new DbValue(123), out _));
-        Assert.False(new HStoreCoercion().TryRead(new DbValue(123), out _));
-        Assert.False(new IntRangeCoercion().TryRead(new DbValue(123), out _));
-        Assert.False(new DateTimeRangeCoercion().TryRead(new DbValue(123), out _));
-        Assert.False(new BooleanCoercion().TryRead(new DbValue(new object()), out _));
-    }
+        // Npgsql 9 hydrates a real hstore column as Dictionary<string, string?>, not text.
+        var raw = new System.Collections.Generic.Dictionary<string, string?>
+        {
+            ["role"] = "admin",
+            ["nickname"] = null
+        };
 
-    [Fact]
-    public void DateTimeCoercion_FallbackStringParse_UsesDateTimeParserPath()
-    {
-        var coercion = new DateTimeCoercion();
-
-        Assert.True(coercion.TryRead(new DbValue("2024-01-03 04:05:06"), out var parsed));
-        Assert.Equal(DateTimeKind.Utc, parsed.Kind);
+        Assert.True(new HStoreCoercion().TryRead(new DbValue(raw), out var value));
+        Assert.Equal("admin", value["role"]);
+        Assert.True(value.ContainsKey("nickname"));
+        Assert.Null(value["nickname"]);
+        Assert.Equal(2, value.Count);
     }
 
     [Fact]
@@ -172,8 +147,9 @@ public class BasicCoercionsBranchTests
         Assert.True(coercion.TryRead(new DbValue(stream), out var bytes));
         Assert.Equal(new byte[] { 5, 6, 7, 8 }, bytes);
 
+        // A read failure is the driver's I/O error, not a conversion failure: it propagates (review finding, Ring 2).
         var throwing = new ThrowingReadStream();
-        Assert.False(coercion.TryRead(new DbValue(throwing), out _));
+        Assert.Throws<IOException>(() => coercion.TryRead(new DbValue(throwing), out _));
     }
 
     private sealed class ThrowingReadStream : Stream

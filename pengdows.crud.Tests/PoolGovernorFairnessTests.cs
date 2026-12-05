@@ -27,7 +27,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 1,
             acquireTimeout: TimeSpan.FromSeconds(5),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: true); // Writer holds turnstile
 
@@ -37,7 +36,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 10,
             acquireTimeout: TimeSpan.FromSeconds(5),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: false); // Readers touch-and-release
 
@@ -65,7 +63,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 5,
             acquireTimeout: TimeSpan.FromSeconds(5),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: false);
 
@@ -98,7 +95,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 1,
             acquireTimeout: TimeSpan.FromSeconds(10),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: true);
 
@@ -108,7 +104,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 5,
             acquireTimeout: TimeSpan.FromSeconds(10),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: false);
 
@@ -141,22 +136,32 @@ public sealed class PoolGovernorFairnessTests
         // Let readers run for a bit
         await Task.Delay(100);
 
-        // Act: Writer tries to acquire
+        // Act: Writer tries to acquire. Fairness is measured in reader acquisitions, not wall-clock
+        // time: once the writer holds the turnstile, only the readers already past it (at most the
+        // 3 loops here) can still acquire, while a starved writer would watch them cycle
+        // indefinitely. A wall-clock bound alone failed under a full parallel run, where every
+        // continuation here waits for a pool thread.
+        var readersBeforeWriter = 0;
+        var readersWhenWriterAcquired = 0;
         var writerTask = Task.Run(async () =>
         {
+            readersBeforeWriter = Volatile.Read(ref readerCount);
             await using var slot = await writerGovernor.AcquireAsync();
+            readersWhenWriterAcquired = Volatile.Read(ref readerCount);
             writerCompleted = true;
         });
 
-        // Assert: Writer should complete within bounded time (not starved)
-        var completedInTime = await Task.WhenAny(writerTask, Task.Delay(TimeSpan.FromSeconds(5))) == writerTask;
+        // Generous hang guard only; the fairness assertion is the reader count below.
+        var completedInTime = await Task.WhenAny(writerTask, Task.Delay(TimeSpan.FromSeconds(30))) == writerTask;
 
         cts.Cancel();
         await Task.WhenAll(readerTasks.ToArray());
 
-        Assert.True(completedInTime, "Writer should complete within bounded time - was starved by readers");
+        Assert.True(completedInTime, "Writer never acquired - starved by readers");
         Assert.True(writerCompleted, "Writer task should have completed");
         Assert.True(readerCount > 0, "Some readers should have completed");
+        Assert.True(readersWhenWriterAcquired - readersBeforeWriter <= 6,
+            $"{readersWhenWriterAcquired - readersBeforeWriter} reader acquisitions overtook the waiting writer.");
     }
 
     [Fact]
@@ -170,7 +175,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 1,
             acquireTimeout: TimeSpan.FromSeconds(5),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: true);
 
@@ -180,7 +184,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 5,
             acquireTimeout: TimeSpan.FromSeconds(5),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: false);
 
@@ -218,7 +221,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 2,
             acquireTimeout: TimeSpan.FromSeconds(5),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: null,
             holdTurnstile: true);
 
@@ -245,7 +247,6 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 1,
             acquireTimeout: TimeSpan.FromSeconds(5),
             disabled: false,
-            sharedSemaphore: null,
             turnstile: turnstile,
             holdTurnstile: true);
 
@@ -263,7 +264,6 @@ public sealed class PoolGovernorFairnessTests
         // Arrange: Writer governor with 2 slots but we'll exhaust the semaphore
         // separately to test turnstile cleanup on semaphore timeout
         var turnstile = new SemaphoreSlim(1, 1);
-        var sharedSemaphore = new SemaphoreSlim(1, 1);
 
         var governor = new PoolGovernor(
             PoolLabel.Writer,
@@ -271,30 +271,25 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 1,
             acquireTimeout: TimeSpan.FromMilliseconds(50),
             disabled: false,
-            sharedSemaphore: sharedSemaphore,
             turnstile: turnstile,
             holdTurnstile: true);
 
-        // Exhaust the semaphore externally (simulate another consumer)
-        sharedSemaphore.Wait();
+        // Fill the slot, leaving the turnstile free: the next acquire passes the turnstile and waits on the slot
+        using var held = PoolGovernorSlotExhaustion.Hold(governor, turnstile);
 
-        // Act: Acquire should get turnstile but timeout on semaphore
+        // Act: Acquire should get the turnstile but time out on the slot
         await Assert.ThrowsAsync<pengdows.crud.exceptions.PoolSaturatedException>(() => governor.AcquireAsync().AsTask());
 
         // Verify turnstile was released by checking we can acquire it
-        Assert.True(turnstile.Wait(0), "Turnstile should have been released after semaphore timeout");
+        Assert.True(turnstile.Wait(0), "Turnstile should have been released after the slot timeout");
         turnstile.Release();
-
-        // Cleanup
-        sharedSemaphore.Release();
     }
 
     [Fact]
     public async Task Cancellation_ReleasesTurnstile()
     {
-        // Arrange: Governor where we'll cancel during semaphore wait
+        // Arrange: Governor where we'll cancel during the slot wait
         var turnstile = new SemaphoreSlim(1, 1);
-        var sharedSemaphore = new SemaphoreSlim(1, 1);
 
         var governor = new PoolGovernor(
             PoolLabel.Writer,
@@ -302,12 +297,11 @@ public sealed class PoolGovernorFairnessTests
             maxSlots: 1,
             acquireTimeout: TimeSpan.FromSeconds(30),
             disabled: false,
-            sharedSemaphore: sharedSemaphore,
             turnstile: turnstile,
             holdTurnstile: true);
 
-        // Exhaust the semaphore externally
-        sharedSemaphore.Wait();
+        // Fill the slot, leaving the turnstile free: the next acquire passes the turnstile and waits on the slot
+        using var held = PoolGovernorSlotExhaustion.Hold(governor, turnstile);
 
         // Act: Start acquire and cancel it
         using var cts = new CancellationTokenSource();
@@ -322,8 +316,5 @@ public sealed class PoolGovernorFairnessTests
         // Verify turnstile was released
         Assert.True(turnstile.Wait(0), "Turnstile should have been released after cancellation");
         turnstile.Release();
-
-        // Cleanup
-        sharedSemaphore.Release();
     }
 }

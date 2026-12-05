@@ -1,5 +1,5 @@
 // dotnet add package Mono.Cecil
-// Usage: dotnet run --project tools/verify-novendor -- <dir-with-dlls> [--allow "Pattern1;Pattern2"]
+// Usage: dotnet run --project tools/verify-novendor -- <dir-with-dlls> [--allow="Pattern1;Pattern2" | --allow "Pattern1;Pattern2"]
 
 using System;
 using System.Collections.Generic;
@@ -49,6 +49,28 @@ static class V
         }
     }
 
+    // Accepts both `--allow=a;b` and `--allow a;b` (the form the usage text shows).
+    static string[] ParseAllows(string[] args)
+    {
+        string? value = null;
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (args[i].StartsWith("--allow=", StringComparison.OrdinalIgnoreCase))
+            {
+                value = args[i].Substring("--allow=".Length);
+                break;
+            }
+
+            if (string.Equals(args[i], "--allow", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                value = args[i + 1];
+                break;
+            }
+        }
+
+        return (value ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries);
+    }
+
     static int RunCore(string[] args, CancellationToken cancellationToken)
     {
         if (args.Length == 0)
@@ -64,8 +86,7 @@ static class V
             Console.Error.WriteLine($"[warn] Empty directory argument; using current directory: {root}");
         }
 
-        var allowArg = args.Skip(1).FirstOrDefault(a => a.StartsWith("--allow=", StringComparison.OrdinalIgnoreCase));
-        var allows = (allowArg?.Substring("--allow=".Length) ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var allows = ParseAllows(args);
 
         var forbidden = DefaultForbidden
             .Where(f => !allows.Any(a => f.StartsWith(a, StringComparison.OrdinalIgnoreCase)))
@@ -82,7 +103,10 @@ static class V
                 lower.Contains(@"\testbed\") || lower.Contains(@"/testbed/") ||
                 lower.Contains(@"\benchmarks\") || lower.Contains(@"/benchmarks/") ||
                 lower.Contains("crudbenchmarks") ||
-                lower.Contains("testbed")) continue;
+                lower.Contains("testbed"))
+            {
+                continue;
+            }
 
             try
             {
@@ -95,7 +119,9 @@ static class V
                 {
                     var name = ar.Name ?? "";
                     if (forbidden.Any(f => name.StartsWith(f, StringComparison.OrdinalIgnoreCase)))
+                    {
                         badFinds.Add($"{Path.GetFileName(file)}: AssemblyRef → {name}");
+                    }
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -116,7 +142,9 @@ static class V
                 {
                     var ns = tr.Namespace ?? "";
                     if (forbidden.Any(f => ns.StartsWith(f, StringComparison.OrdinalIgnoreCase)))
+                    {
                         badFinds.Add($"{Path.GetFileName(file)}: TypeRef → {ns}.{tr.Name}");
+                    }
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -125,7 +153,9 @@ static class V
                 {
                     var ns = ca.AttributeType.Namespace ?? "";
                     if (forbidden.Any(f => ns.StartsWith(f, StringComparison.OrdinalIgnoreCase)))
+                    {
                         badFinds.Add($"{Path.GetFileName(file)}: Attr → {ns}.{ca.AttributeType.Name}");
+                    }
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -147,7 +177,9 @@ static class V
                     var dt = mr.DeclaringType;
                     var ns = dt?.Namespace ?? "";
                     if (forbidden.Any(f => ns.StartsWith(f, StringComparison.OrdinalIgnoreCase)))
+                    {
                         badFinds.Add($"{Path.GetFileName(file)}: MemberRef → {ns}.{dt?.Name}::{mr.Name}");
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -167,7 +199,11 @@ static class V
         }
 
         Console.Error.WriteLine("❌ Forbidden provider references found:");
-        foreach (var b in badFinds.Distinct()) Console.Error.WriteLine("  " + b);
+        foreach (var b in badFinds.Distinct())
+        {
+            Console.Error.WriteLine("  " + b);
+        }
+
         return 1;
     }
 }

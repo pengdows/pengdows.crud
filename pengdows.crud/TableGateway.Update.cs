@@ -9,8 +9,10 @@
 //   * Optimistic concurrency via [Version] column
 //   * Audit field updates (LastUpdatedBy/On)
 //   * Non-updateable columns (excluded from SET)
-//   * Original value loading for concurrency checks
-// - loadOriginal parameter: If true, loads current DB values for version check.
+//   * Original value loading for change detection
+// - loadOriginal parameter: If true, loads the current row (throws if missing) and only
+//   columns whose values differ are written to SET. The overload without loadOriginal
+//   loads the original only for entities with a [Version] column.
 // - Version column behavior:
 //   * SET version = version + 1
 //   * WHERE version = @currentVersion
@@ -22,6 +24,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using pengdows.crud.dialects;
+using pengdows.crud.exceptions;
 using pengdows.crud.@internal;
 
 namespace pengdows.crud;
@@ -37,9 +40,12 @@ public partial class TableGateway<TEntity, TRowID>
     {
         var ctx = context ?? _context;
         // Optimization: for version-less entities without original load, building is fully synchronous
+        // (once the table's declared column types are applied, TYPE-020).
         if (_versionColumn == null)
         {
-            return ValueTask.FromResult(BuildUpdate(objectToUpdate, ctx));
+            return DeclaredTypesPending(ctx)
+                ? BuildUpdateAfterDeclaredTypesAsync(objectToUpdate, ctx, cancellationToken)
+                : ValueTask.FromResult(BuildUpdate(objectToUpdate, ctx));
         }
 
         return BuildUpdateAsync(objectToUpdate, true, ctx, cancellationToken);
@@ -47,7 +53,23 @@ public partial class TableGateway<TEntity, TRowID>
 
     /// <inheritdoc/>
     public async ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
-        IDatabaseContext? context = null, CancellationToken cancellationToken = default)
+        IDatabaseContext? context = null, CancellationToken cancellationToken = default) =>
+        await TryBuildUpdateAsync(objectToUpdate, loadOriginal, context, cancellationToken).ConfigureAwait(false)
+        ?? throw NoChanges();
+
+    private static InvalidOperationException NoChanges() => new("No changes detected for update.");
+
+    private async ValueTask<ISqlContainer> BuildUpdateAfterDeclaredTypesAsync(TEntity objectToUpdate,
+        IDatabaseContext ctx, CancellationToken cancellationToken)
+    {
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false);
+        return BuildUpdate(objectToUpdate, ctx);
+    }
+
+    // The UPDATE, or null when no column changed: UpdateAsync returns 0 for that without an
+    // exception (COR-012); BuildUpdateAsync throws, as documented.
+    private async ValueTask<ISqlContainer?> TryBuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
+        IDatabaseContext? context, CancellationToken cancellationToken)
     {
         if (objectToUpdate == null)
         {
@@ -55,6 +77,7 @@ public partial class TableGateway<TEntity, TRowID>
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
         if (_idColumn == null)
         {
             throw new NotSupportedException(
@@ -67,11 +90,13 @@ public partial class TableGateway<TEntity, TRowID>
             original = await LoadOriginalAsync(objectToUpdate, ctx, cancellationToken).ConfigureAwait(false);
             if (original == null)
             {
-                throw new InvalidOperationException("Original record not found for update.");
+                throw new ConcurrencyConflictException(
+                    "The record was deleted or changed before it could be updated.",
+                    GetDialect(ctx).DatabaseType);
             }
         }
 
-        return BuildUpdateInternal(objectToUpdate, original, ctx);
+        return TryBuildUpdateInternal(objectToUpdate, original, ctx);
     }
 
     /// <summary>
@@ -83,7 +108,10 @@ public partial class TableGateway<TEntity, TRowID>
         return BuildUpdateInternal(entity, null, context ?? _context);
     }
 
-    private ISqlContainer BuildUpdateInternal(TEntity objectToUpdate, TEntity? original, IDatabaseContext ctx)
+    private ISqlContainer BuildUpdateInternal(TEntity objectToUpdate, TEntity? original, IDatabaseContext ctx) =>
+        TryBuildUpdateInternal(objectToUpdate, original, ctx) ?? throw NoChanges();
+
+    private ISqlContainer? TryBuildUpdateInternal(TEntity objectToUpdate, TEntity? original, IDatabaseContext ctx)
     {
         var sc = ctx.CreateSqlContainer();
         var dialect = GetDialect(ctx);
@@ -99,7 +127,8 @@ public partial class TableGateway<TEntity, TRowID>
         var (columnsAdded, parameters) = BuildSetClause(objectToUpdate, original, dialect, ref counters, sc.Query);
         if (columnsAdded == 0)
         {
-            throw new InvalidOperationException("No changes detected for update.");
+            sc.Dispose();
+            return null;
         }
 
         // Append version increment directly from cached clause (no string alloc)
@@ -157,7 +186,7 @@ public partial class TableGateway<TEntity, TRowID>
         {
             if (idValue is TRowID typedId)
             {
-                return await RetrieveOneAsync(typedId, ctx, cancellationToken).ConfigureAwait(false);
+                return await RetrieveOneForWriteAsync(typedId, ctx, cancellationToken).ConfigureAwait(false);
             }
 
             var targetType = typeof(TRowID);
@@ -165,7 +194,7 @@ public partial class TableGateway<TEntity, TRowID>
             var converted = underlying switch
             {
                 _ when underlying == typeof(Guid) => ConvertToGuid(idValue),
-                _ => TypeCoercionHelper.ConvertWithCache(idValue!, underlying)
+                _ => pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(idValue!, underlying)
             };
 
             if (converted == null)
@@ -173,7 +202,7 @@ public partial class TableGateway<TEntity, TRowID>
                 return null;
             }
 
-            return await RetrieveOneAsync((TRowID)converted, ctx, cancellationToken).ConfigureAwait(false);
+            return await RetrieveOneForWriteAsync((TRowID)converted, ctx, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidCastException or FormatException)
         {
@@ -236,19 +265,16 @@ public partial class TableGateway<TEntity, TRowID>
             {
                 var name = counters.NextSet();
                 var param = dialect.CreateDbParameter(name, column.DbType, newValue);
-                if (column.IsJsonType)
-                {
-                    dialect.TryMarkJsonParameter(param, column);
-                }
+                dialect.MarkColumnParameter(param, column);
 
                 parameters.Add(param);
 
                 queryTarget.Append(template.UpdateColumnWrappedNames[i]);
                 queryTarget.Append(SqlFragments.EqualsOp);
-                if (column.IsJsonType)
+                if (dialect.RendersColumnArgument(column))
                 {
                     // JSON columns need the full marker string for wrapping — rare path
-                    queryTarget.Append(dialect.RenderJsonArgument(dialect.MakeParameterName(name), column));
+                    queryTarget.Append(dialect.RenderColumnArgument(dialect.MakeParameterName(name), column));
                 }
                 else if (supportsNamed)
                 {
@@ -292,8 +318,8 @@ public partial class TableGateway<TEntity, TRowID>
                     Convert.ToDecimal(originalValue, CultureInfo.InvariantCulture)) == 0;
             case DbType.DateTime:
             case DbType.DateTime2:
-                return NormalizeDateTime(Convert.ToDateTime(newValue, CultureInfo.InvariantCulture)) ==
-                       NormalizeDateTime(Convert.ToDateTime(originalValue, CultureInfo.InvariantCulture));
+                return pengdows.crud.types.coercion.DateTimeCoercion.NormalizeDateTime(Convert.ToDateTime(newValue, CultureInfo.InvariantCulture)) ==
+                       pengdows.crud.types.coercion.DateTimeCoercion.NormalizeDateTime(Convert.ToDateTime(originalValue, CultureInfo.InvariantCulture));
             case DbType.DateTimeOffset:
                 return NormalizeDateTimeOffset(newValue).UtcDateTime ==
                        NormalizeDateTimeOffset(originalValue).UtcDateTime;
@@ -302,16 +328,8 @@ public partial class TableGateway<TEntity, TRowID>
         }
     }
 
-    private static DateTime NormalizeDateTime(DateTime value)
-    {
-        return value.Kind switch
-        {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
-    }
-
+    // As every read path normalizes them (DRY-010): a DateTime keeps a Local offset and is otherwise UTC;
+    // timestamp text reads through pengdows.crud.types.coercion.DateTimeCoercion.TryParseTimestampText.
     internal static DateTimeOffset NormalizeDateTimeOffset(object value)
     {
         switch (value)
@@ -319,190 +337,14 @@ public partial class TableGateway<TEntity, TRowID>
             case DateTimeOffset dto:
                 return dto;
             case DateTime dt:
-                return dt.Kind switch
-                {
-                    DateTimeKind.Utc => new DateTimeOffset(dt, TimeSpan.Zero),
-                    DateTimeKind.Local => new DateTimeOffset(dt),
-                    _ => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc), TimeSpan.Zero)
-                };
+                return pengdows.crud.types.coercion.DateTimeCoercion.DateTimeOffsetFromDateTime(dt, TypeCoercionOptions.Default);
             case string s:
-                return NormalizeStringDateTimeOffset(s);
+                return pengdows.crud.types.coercion.DateTimeCoercion.TryParseTimestampText(s.Trim(), out var parsed)
+                    ? parsed
+                    : throw new FormatException("The value is not a timestamp.");
             default:
                 var converted = Convert.ToDateTime(value, CultureInfo.InvariantCulture);
-                return new DateTimeOffset(NormalizeDateTime(converted), TimeSpan.Zero);
+                return new DateTimeOffset(pengdows.crud.types.coercion.DateTimeCoercion.NormalizeDateTime(converted), TimeSpan.Zero);
         }
-    }
-
-    private static DateTimeOffset NormalizeStringDateTimeOffset(string raw)
-    {
-        var value = raw.Trim();
-        if (value.Length == 0)
-        {
-            throw new FormatException("Value cannot be empty.");
-        }
-
-        if (HasExplicitOffset(value))
-        {
-            if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
-                    out var parsedWithOffset))
-            {
-                return parsedWithOffset;
-            }
-        }
-
-        if (DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
-                out var parsedDateTime))
-        {
-            return new DateTimeOffset(NormalizeDateTime(parsedDateTime), TimeSpan.Zero);
-        }
-
-        if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
-                out var fallback))
-        {
-            return fallback;
-        }
-
-        return DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
-    }
-
-    private static bool HasExplicitOffset(string value)
-    {
-        if (value.IndexOf('Z', StringComparison.OrdinalIgnoreCase) >= 0)
-        {
-            return true;
-        }
-
-        var separatorIndex = value.LastIndexOf('T');
-        if (separatorIndex < 0)
-        {
-            separatorIndex = value.LastIndexOf('t');
-        }
-
-        if (separatorIndex < 0)
-        {
-            separatorIndex = value.LastIndexOf(' ');
-        }
-
-        if (separatorIndex < 0)
-        {
-            return false;
-        }
-
-        for (var i = separatorIndex + 1; i < value.Length; i++)
-        {
-            var c = value[i];
-            if (c == '+' || c == '-')
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // String-returning overload used by BuildUpdateByKey (upsert-by-key path in Core.cs).
-    // Uses SbLite to avoid heap allocation for the intermediate SET clause string.
-    private (string clause, List<DbParameter> parameters) BuildSetClause(TEntity updated, TEntity? original,
-        ISqlDialect dialect, ref ClauseCounters counters)
-    {
-        var clause = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
-        try
-        {
-            var template = GetTemplatesForDialect(dialect);
-
-            // Hoist dialect properties outside loop — constant per dialect, avoid N virtual calls
-            var supportsNamed = dialect.SupportsNamedParameters;
-            var paramMarker = dialect.ParameterMarker;
-
-            var parameters = new List<DbParameter>(template.UpdateColumns.Count);
-
-            for (var i = 0; i < template.UpdateColumns.Count; i++)
-            {
-                var column = template.UpdateColumns[i];
-                var newValue = column.MakeParameterValueFromField(updated);
-                var originalValue = original != null ? column.MakeParameterValueFromField(original) : null;
-
-                if (original != null && ValuesAreEqual(newValue, originalValue, column.DbType))
-                {
-                    continue;
-                }
-
-                if (clause.Length > 0)
-                {
-                    clause.Append(SqlFragments.Comma);
-                }
-
-                if (Utils.IsNullOrDbNull(newValue))
-                {
-                    clause.Append(template.UpdateColumnWrappedNames[i]);
-                    clause.Append(" = NULL");
-                }
-                else
-                {
-                    var name = counters.NextSet();
-                    var param = dialect.CreateDbParameter(name, column.DbType, newValue);
-                    if (column.IsJsonType)
-                    {
-                        dialect.TryMarkJsonParameter(param, column);
-                    }
-
-                    parameters.Add(param);
-
-                    clause.Append(template.UpdateColumnWrappedNames[i]);
-                    clause.Append(SqlFragments.EqualsOp);
-                    if (column.IsJsonType)
-                    {
-                        clause.Append(dialect.RenderJsonArgument(dialect.MakeParameterName(name), column));
-                    }
-                    else if (supportsNamed)
-                    {
-                        // Direct append — eliminates MakeParameterName's Replace+Concat per column
-                        clause.Append(paramMarker);
-                        clause.Append(name);
-                    }
-                    else
-                    {
-                        clause.Append('?');
-                    }
-                }
-            }
-
-            return (clause.ToString(), parameters);
-        }
-        finally
-        {
-            clause.Dispose();
-        }
-    }
-
-    // Used by BuildUpdateByKey (upsert-by-key path in Core.cs).
-    private string GetVersionIncrementClause(ISqlDialect dialect)
-    {
-        return $", {dialect.WrapObjectName(_versionColumn!.Name)} = {dialect.WrapObjectName(_versionColumn.Name)} + 1";
-    }
-
-    private DbParameter? AppendVersionCondition(ISqlContainer sc, object? versionValue, ISqlDialect dialect,
-        ref ClauseCounters counters)
-    {
-        if (versionValue == null)
-        {
-            sc.Query.Append(SqlFragments.And).Append(sc.WrapObjectName(_versionColumn!.Name)).Append(" IS NULL");
-            return null;
-        }
-
-        var name = counters.NextVer();
-        var pVersion = dialect.CreateDbParameter(name, _versionColumn!.DbType, versionValue);
-        sc.Query.Append(SqlFragments.And).Append(sc.WrapObjectName(_versionColumn.Name)).Append(" = ");
-        if (dialect.SupportsNamedParameters)
-        {
-            sc.Query.Append(dialect.ParameterMarker);
-            sc.Query.Append(name);
-        }
-        else
-        {
-            sc.Query.Append('?');
-        }
-
-        return pVersion;
     }
 }

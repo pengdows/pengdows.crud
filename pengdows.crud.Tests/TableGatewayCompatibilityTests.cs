@@ -60,6 +60,7 @@ public class TableGatewayCompatibilityTests
         var context = new Mock<IDatabaseContext>(MockBehavior.Strict);
         context.As<ITypeMapAccessor>().SetupGet(a => a.TypeMapRegistry).Returns(typeMap);
         context.SetupGet(c => c.Dialect).Returns(realContext.Dialect);
+        context.SetupGet(c => c.ReaderPlanCacheSize).Returns(realContext.ReaderPlanCacheSize);
 
         var gateway = new TableGateway<TestEntity, int>(context.Object);
 

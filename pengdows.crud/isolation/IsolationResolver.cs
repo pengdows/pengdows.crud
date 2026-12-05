@@ -7,48 +7,63 @@
 // - Maps IsolationProfile (semantic intent) to IsolationLevel (ADO.NET).
 // - Profiles:
 //   * SafeNonBlockingReads: Non-blocking reads (Snapshot, RepeatableRead, ReadCommitted)
-//   * StrictConsistency: Serializable everywhere
+//   * StrictConsistency: Serializable where supported (TiDB/Snowflake/Access fall short
+//     and are reported as Degraded)
 //   * FastWithRisks: ReadUncommitted where supported
 // - Database-specific mappings:
-//   * SQL Server: Snapshot (if enabled), else ReadCommitted; supports ReadUncommitted
-//   * PostgreSQL: MVCC-based ReadCommitted; no ReadUncommitted
+//   * SQL Server: Snapshot (if enabled), else ReadCommitted (Degraded); supports ReadUncommitted
+//   * PostgreSQL/YugabyteDB: MVCC-based ReadCommitted; no ReadUncommitted
 //   * MySQL/MariaDB: RepeatableRead for safe reads; has ReadUncommitted
 //   * Oracle: ReadCommitted or Serializable only
 //   * CockroachDB/DuckDB: Serializable only
+//   * FlatFile: ReadUncommitted/ReadCommitted/RepeatableRead; no Serializable
 // - Resolve(profile): Returns IsolationLevel.
 // - ResolveWithDetail(profile): Returns IsolationResolution with degradation info.
 // - Validate(level): Throws if level not supported by database.
+// - ResolveAtLeast(level): Requested level, or the weakest stronger supported one; never weaker.
+// - ResolveForTransaction(profile): Throws TransactionModeNotSupportedException when the
+//   resolution is Degraded (StrictConsistency on TiDB/Snowflake/Access/FlatFile; SafeNonBlockingReads
+//   on SQL Server without snapshot). PostgreSQL/YugabyteDB map SafeNonBlockingReads to
+//   RepeatableRead (MVCC snapshot).
 // - GetSupportedLevels(): Returns set of supported levels for current database.
-// - Constructor params: product, readCommittedSnapshotEnabled, allowSnapshotIsolation.
+// - Constructor params: dialect (owns the per-database mapping, DEC-010), readCommittedSnapshotEnabled,
+//   allowSnapshotIsolation.
 // =============================================================================
 
 using System.Data;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 
 namespace pengdows.crud.isolation;
 
 internal sealed class IsolationResolver : IIsolationResolver
 {
+    private readonly SqlDialect _dialect;
     private readonly SupportedDatabase _product;
     private readonly Dictionary<IsolationProfile, IsolationLevel> _profileMap;
     private readonly bool _rcsi;
     private readonly HashSet<IsolationLevel> _supportedLevels;
 
+    /// <summary>
+    /// Which levels a database supports and what each <see cref="IsolationProfile"/> maps to is the
+    /// dialect's data (<see cref="SqlDialect.GetSupportedIsolationLevels"/>,
+    /// <see cref="SqlDialect.GetIsolationProfileMapping"/>, <see cref="SqlDialect.IsDegradedForProfile"/>);
+    /// this resolver applies the product-agnostic resolution rules to it (DEC-010, as on 3.0).
+    /// </summary>
     internal IsolationResolver(
-        SupportedDatabase product,
+        SqlDialect dialect,
         bool readCommittedSnapshotEnabled,
         bool allowSnapshotIsolation)
     {
-        if (!Enum.IsDefined(typeof(SupportedDatabase), product))
-        {
-            throw new NotSupportedException($"Database {product} is not supported by the isolation resolver.");
-        }
+        ArgumentNullException.ThrowIfNull(dialect);
 
-        _product = product;
+        _dialect = dialect;
+        _product = dialect.DatabaseType;
         _rcsi = readCommittedSnapshotEnabled;
-        _supportedLevels = BuildSupportedIsolationLevels(product, allowSnapshotIsolation);
-        _profileMap = BuildProfileMapping(product, allowSnapshotIsolation);
+        _supportedLevels = dialect.GetSupportedIsolationLevels(allowSnapshotIsolation);
+        _profileMap = dialect.GetIsolationProfileMapping(allowSnapshotIsolation);
     }
 
     public IsolationLevel Resolve(IsolationProfile profile)
@@ -56,37 +71,94 @@ internal sealed class IsolationResolver : IIsolationResolver
         return ResolveWithDetail(profile).Level;
     }
 
+    /// <summary>
+    /// Resolves an isolation profile for use when beginning a transaction. Unlike the
+    /// general-purpose <see cref="Resolve"/>, it rejects any Degraded resolution.
+    /// </summary>
+    /// <exception cref="TransactionModeNotSupportedException">The profile's guarantee cannot be met on this product.</exception>
+    internal IsolationLevel ResolveForTransaction(IsolationProfile profile)
+    {
+        // A caller who asks for a profile gets at least that profile's guarantee, never less.
+        var resolution = ResolveWithDetail(profile);
+        if (resolution.Degraded)
+        {
+            throw new TransactionModeNotSupportedException(
+                $"IsolationProfile.{profile} cannot be guaranteed on {_product}: the strongest mapping available is " +
+                $"{resolution.Level}, which is weaker than the profile requires." +
+                (_dialect.EnableHintForProfile(profile) is { } hint ? " " + hint : string.Empty));
+        }
+
+        return resolution.Level;
+    }
+
+    /// <summary>
+    /// Resolves an explicitly requested native level to the level a transaction actually uses:
+    /// the requested level when supported, otherwise the weakest supported level that is at least
+    /// as strong. Never resolves to a weaker level.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No supported level is at least as strong as <paramref name="requested"/>.</exception>
+    internal IsolationLevel ResolveAtLeast(IsolationLevel requested)
+    {
+        if (_supportedLevels.Contains(requested))
+        {
+            return requested;
+        }
+
+        foreach (var candidate in StrongerLevels(requested))
+        {
+            if (_supportedLevels.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"Isolation level {requested} not supported by {_product} (RCSI: {_rcsi}), and no stronger level is available.");
+    }
+
+    // Levels that satisfy at least the guarantees of the requested level, weakest first.
+    // Snapshot does not satisfy RepeatableRead: locking RepeatableRead prevents write skew on
+    // rows it has read, which Snapshot allows.
+    private static IsolationLevel[] StrongerLevels(IsolationLevel requested) => requested switch
+    {
+        IsolationLevel.ReadUncommitted => new[]
+        {
+            IsolationLevel.ReadCommitted, IsolationLevel.RepeatableRead, IsolationLevel.Snapshot,
+            IsolationLevel.Serializable
+        },
+        IsolationLevel.ReadCommitted => new[]
+            { IsolationLevel.RepeatableRead, IsolationLevel.Snapshot, IsolationLevel.Serializable },
+        IsolationLevel.RepeatableRead => new[] { IsolationLevel.Serializable },
+        IsolationLevel.Snapshot => new[] { IsolationLevel.Serializable },
+        _ => Array.Empty<IsolationLevel>()
+    };
+
+    /// <exception cref="TransactionModeNotSupportedException">The product has no mapping for <paramref name="profile"/>, or maps it to a level it does not support.</exception>
     public IsolationResolution ResolveWithDetail(IsolationProfile profile)
     {
         if (!_profileMap.TryGetValue(profile, out var level))
         {
-            throw new NotSupportedException($"Profile {profile} not supported for {_product}");
+            throw new TransactionModeNotSupportedException($"Profile {profile} not supported for {_product}");
         }
 
-        var originalLevel = level;
-        var degraded = false;
+        // A mapped level the dialect says falls short of the profile (SQL Server's ReadCommitted for
+        // SafeNonBlockingReads when snapshot isolation is off).
+        var degraded = _dialect.IsDegradedForProfile(profile, level, _rcsi);
 
-        if (_product == SupportedDatabase.SqlServer && profile == IsolationProfile.SafeNonBlockingReads)
-        {
-            // Ideal is Snapshot; if we have to use ReadCommitted, it's degraded
-            if (level == IsolationLevel.Snapshot && !_supportedLevels.Contains(IsolationLevel.Snapshot))
-            {
-                level = IsolationLevel.ReadCommitted;
-                degraded = true;
-            }
-            else if (level == IsolationLevel.ReadCommitted)
-            {
-                // Using ReadCommitted instead of Snapshot is always degraded for SafeNonBlockingReads
-                degraded = true;
-            }
-        }
-
-        if (level != originalLevel)
+        // StrictConsistency's entire purpose is a Serializable-equivalent guarantee.
+        // Any product whose mapping falls short of Serializable has degraded the
+        // requested guarantee, regardless of which product's mapping table produced it.
+        if (profile == IsolationProfile.StrictConsistency && level != IsolationLevel.Serializable)
         {
             degraded = true;
         }
 
-        Validate(level);
+        if (!_supportedLevels.Contains(level))
+        {
+            throw new TransactionModeNotSupportedException(
+                $"IsolationProfile.{profile} maps to {level}, which {_product} does not support (RCSI: {_rcsi}).");
+        }
+
         return new IsolationResolution(profile, level, degraded);
     }
 
@@ -101,187 +173,5 @@ internal sealed class IsolationResolver : IIsolationResolver
     public IReadOnlySet<IsolationLevel> GetSupportedLevels()
     {
         return _supportedLevels;
-    }
-
-    private static HashSet<IsolationLevel> BuildSupportedIsolationLevels(
-        SupportedDatabase db,
-        bool allowSnapshotIsolation)
-    {
-        return db switch
-        {
-            SupportedDatabase.SqlServer => allowSnapshotIsolation
-                ? new HashSet<IsolationLevel>
-                {
-                    IsolationLevel.ReadUncommitted,
-                    IsolationLevel.ReadCommitted,
-                    IsolationLevel.RepeatableRead,
-                    IsolationLevel.Serializable,
-                    IsolationLevel.Snapshot
-                }
-                : new HashSet<IsolationLevel>
-                {
-                    IsolationLevel.ReadUncommitted,
-                    IsolationLevel.ReadCommitted,
-                    IsolationLevel.RepeatableRead,
-                    IsolationLevel.Serializable
-                },
-            SupportedDatabase.PostgreSql => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.RepeatableRead,
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.CockroachDb => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.YugabyteDb => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.RepeatableRead,
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.Sqlite => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.Firebird => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.Snapshot,
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.MySql => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadUncommitted,
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.RepeatableRead,
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.MariaDb => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadUncommitted,
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.RepeatableRead,
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.TiDb => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.RepeatableRead
-                // Note: TiDB accepts SERIALIZABLE syntax but silently treats it as REPEATABLE READ.
-                // Omitting it prevents callers from relying on semantics that are never enforced.
-            },
-            SupportedDatabase.Oracle => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.DuckDB => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.Serializable
-            },
-            SupportedDatabase.Snowflake => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted
-                // Note: Snowflake only supports READ COMMITTED. Other levels are not available.
-            },
-            _ => new HashSet<IsolationLevel>
-            {
-                IsolationLevel.ReadCommitted,
-                IsolationLevel.RepeatableRead,
-                IsolationLevel.Serializable
-            }
-        };
-    }
-
-    private static Dictionary<IsolationProfile, IsolationLevel> BuildProfileMapping(
-        SupportedDatabase db,
-        bool allowSnapshotIsolation)
-    {
-        return db switch
-        {
-            SupportedDatabase.SqlServer => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = allowSnapshotIsolation
-                    ? IsolationLevel.Snapshot
-                    : IsolationLevel.ReadCommitted,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadUncommitted
-            },
-            SupportedDatabase.PostgreSql => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.ReadCommitted,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            },
-            SupportedDatabase.CockroachDb => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.Serializable,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.Serializable
-            },
-            SupportedDatabase.YugabyteDb => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.ReadCommitted,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            },
-            SupportedDatabase.Sqlite => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.ReadCommitted,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            },
-            SupportedDatabase.Firebird => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.Snapshot,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            },
-            SupportedDatabase.MySql => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.RepeatableRead,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadUncommitted
-            },
-            SupportedDatabase.MariaDb => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.RepeatableRead,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadUncommitted
-            },
-            SupportedDatabase.TiDb => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.RepeatableRead,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.RepeatableRead, // Best available; TiDB doesn't enforce true Serializable
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            },
-            SupportedDatabase.Oracle => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.ReadCommitted,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            },
-            SupportedDatabase.DuckDB => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.Serializable,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.Serializable
-            },
-            SupportedDatabase.Snowflake => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.ReadCommitted,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.ReadCommitted, // Only level Snowflake supports
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            },
-            _ => new Dictionary<IsolationProfile, IsolationLevel>
-            {
-                [IsolationProfile.SafeNonBlockingReads] = IsolationLevel.ReadCommitted,
-                [IsolationProfile.StrictConsistency] = IsolationLevel.Serializable,
-                [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
-            }
-        };
     }
 }

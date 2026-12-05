@@ -11,7 +11,7 @@
 //   * Oracle: RAW columns
 //   * MySQL/SQLite: No native type, use BINARY
 // - ConvertToProvider(): Returns byte[] via ToArray().
-// - TryConvertFromProvider(): Handles RowVersion, byte[], ReadOnlyMemory<byte>, ArraySegment<byte>.
+// - TryConvertFromProvider(): Handles RowVersion, byte[], ReadOnlyMemory<byte>, ArraySegment<byte>, ulong.
 // - With [Version] attribute, pengdows.crud includes version in UPDATE WHERE clause.
 // - Detects concurrent modifications when UPDATE affects 0 rows.
 // - Thread-safe and immutable value objects.
@@ -86,6 +86,12 @@ internal sealed class RowVersionConverter : AdvancedTypeConverter<RowVersion>
 {
     protected override object? ConvertToProvider(RowVersion value, SupportedDatabase provider)
     {
+        // default(RowVersion) holds no bytes: it is SQL NULL, not a value to copy.
+        if (value.Equals(default))
+        {
+            return null;
+        }
+
         return value.ToArray();
     }
 
@@ -102,8 +108,9 @@ internal sealed class RowVersionConverter : AdvancedTypeConverter<RowVersion>
                     result = RowVersion.FromBytes(bytes);
                     return true;
                 }
-                catch
+                catch (ArgumentException)
                 {
+                    // Not the row version's length: RowVersion's constructor refuses it.
                     result = default!;
                     return false;
                 }
@@ -113,8 +120,9 @@ internal sealed class RowVersionConverter : AdvancedTypeConverter<RowVersion>
                     result = RowVersion.FromBytes(memory.ToArray());
                     return true;
                 }
-                catch
+                catch (ArgumentException)
                 {
+                    // Not the row version's length: RowVersion's constructor refuses it.
                     result = default!;
                     return false;
                 }
@@ -124,11 +132,20 @@ internal sealed class RowVersionConverter : AdvancedTypeConverter<RowVersion>
                     result = RowVersion.FromBytes(segment.ToArray());
                     return true;
                 }
-                catch
+                catch (ArgumentException)
                 {
+                    // Not the row version's length: RowVersion's constructor refuses it.
                     result = default!;
                     return false;
                 }
+            // A rowversion read as its number: the 8 bytes big-endian, as SQL Server stores it (DRY-010).
+            case ulong number:
+            {
+                var bytes = new byte[8];
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(bytes, number);
+                result = RowVersion.FromBytes(bytes);
+                return true;
+            }
             default:
                 result = default!;
                 return false;

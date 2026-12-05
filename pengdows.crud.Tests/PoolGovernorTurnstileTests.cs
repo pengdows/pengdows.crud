@@ -220,74 +220,78 @@ public sealed class PoolGovernorTurnstileTests
     public void Acquire_SlotSaturated_HoldMetricsNotContaminated()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1);
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "m-fail", 1,
             TimeSpan.FromMilliseconds(20),
             trackMetrics: true,
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
+        var baseline = writer.GetSnapshot();
 
         Assert.Throws<PoolSaturatedException>(() => writer.Acquire());
 
-        Assert.Equal(0, writer.GetSnapshot().TotalHoldTicks);
-        Assert.Equal(0, writer.GetSnapshot().TotalWaitTicks);
+        Assert.Equal(baseline.TotalHoldTicks, writer.GetSnapshot().TotalHoldTicks);
+        Assert.Equal(baseline.TotalWaitTicks, writer.GetSnapshot().TotalWaitTicks);
     }
 
     [Fact]
     public async Task AcquireAsync_SlotSaturated_HoldMetricsNotContaminated()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1);
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "m-fail-a", 1,
             TimeSpan.FromMilliseconds(20),
             trackMetrics: true,
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
+        var baseline = writer.GetSnapshot();
 
         await Assert.ThrowsAsync<PoolSaturatedException>(() => writer.AcquireAsync().AsTask());
 
-        Assert.Equal(0, writer.GetSnapshot().TotalHoldTicks);
-        Assert.Equal(0, writer.GetSnapshot().TotalWaitTicks);
+        Assert.Equal(baseline.TotalHoldTicks, writer.GetSnapshot().TotalHoldTicks);
+        Assert.Equal(baseline.TotalWaitTicks, writer.GetSnapshot().TotalWaitTicks);
     }
 
     [Fact]
     public void TryAcquire_SlotMiss_HoldMetricsNotContaminated()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1);
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "m-try-fail", 1,
             TimeSpan.FromMilliseconds(10),
             trackMetrics: true,
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
+        var baseline = writer.GetSnapshot();
 
         var success = writer.TryAcquire(out _);
 
         Assert.False(success);
-        Assert.Equal(0, writer.GetSnapshot().TotalHoldTicks);
-        Assert.Equal(0, writer.GetSnapshot().TotalWaitTicks);
+        Assert.Equal(baseline.TotalHoldTicks, writer.GetSnapshot().TotalHoldTicks);
+        Assert.Equal(baseline.TotalWaitTicks, writer.GetSnapshot().TotalWaitTicks);
     }
 
     [Fact]
     public async Task TryAcquireAsync_SlotMiss_HoldMetricsNotContaminated()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1);
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "m-trya-fail", 1,
             TimeSpan.FromMilliseconds(10),
             trackMetrics: true,
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
+        var baseline = writer.GetSnapshot();
 
         var (success, _) = await writer.TryAcquireAsync();
 
         Assert.False(success);
-        Assert.Equal(0, writer.GetSnapshot().TotalHoldTicks);
-        Assert.Equal(0, writer.GetSnapshot().TotalWaitTicks);
+        Assert.Equal(baseline.TotalHoldTicks, writer.GetSnapshot().TotalHoldTicks);
+        Assert.Equal(baseline.TotalWaitTicks, writer.GetSnapshot().TotalWaitTicks);
     }
 
     // ── Turnstile released on slot-acquisition failure ────────────────────
@@ -298,12 +302,12 @@ public sealed class PoolGovernorTurnstileTests
     public void Acquire_SlotSaturated_WriterReleasesTurnstileOnFailure()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1); // zero available
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "fail-ts", 1,
             TimeSpan.FromMilliseconds(20),
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
 
         Assert.Throws<PoolSaturatedException>(() => writer.Acquire());
 
@@ -315,12 +319,12 @@ public sealed class PoolGovernorTurnstileTests
     public async Task AcquireAsync_SlotSaturated_WriterReleasesTurnstileOnFailure()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1);
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "fail-ts-a", 1,
             TimeSpan.FromMilliseconds(20),
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
 
         await Assert.ThrowsAsync<PoolSaturatedException>(() => writer.AcquireAsync().AsTask());
 
@@ -331,12 +335,12 @@ public sealed class PoolGovernorTurnstileTests
     public void TryAcquire_SlotSaturated_WriterReleasesTurnstileOnFallthrough()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1);
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "try-fail-ts", 1,
             TimeSpan.FromMilliseconds(10),
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
 
         var success = writer.TryAcquire(out var slot);
 
@@ -348,12 +352,12 @@ public sealed class PoolGovernorTurnstileTests
     public async Task TryAcquireAsync_SlotSaturated_WriterReleasesTurnstileOnFallthrough()
     {
         using var turnstile = new SemaphoreSlim(1, 1);
-        using var exhaustedSem = new SemaphoreSlim(0, 1);
 
         using var writer = new PoolGovernor(PoolLabel.Writer, "trya-fail-ts", 1,
             TimeSpan.FromMilliseconds(10),
-            sharedSemaphore: exhaustedSem,
             turnstile: turnstile, holdTurnstile: true);
+
+        using var held = PoolGovernorSlotExhaustion.Hold(writer, turnstile);
 
         var result = await writer.TryAcquireAsync();
 
@@ -439,7 +443,8 @@ public sealed class PoolGovernorTurnstileTests
         var (success, slot) = await gov.TryAcquireAsync();
 
         Assert.True(success);
-        Assert.Equal(default, slot);
+        Assert.NotEqual(default, slot); // a tracking slot: counted, never blocked
+        Assert.Equal(1, gov.GetSnapshot().InUse);
     }
 
     // ── TryAcquireAsync reader touch-and-release succeeds ─────────────────
@@ -475,7 +480,149 @@ public sealed class PoolGovernorTurnstileTests
         var success = gov.TryAcquire(out var slot);
 
         Assert.True(success);
-        Assert.Equal(default, slot);
+        Assert.NotEqual(default, slot); // a tracking slot: counted, never blocked
+        Assert.Equal(1, gov.GetSnapshot().InUse);
+    }
+
+    // ── Queue-depth admission control must also bound the turnstile queue ──
+    // MaxQueueDepth fast-fails a caller with PoolSaturatedException once too many
+    // are already queued for a SLOT, rather than making it wait out the full
+    // acquire timeout. The TURNSTILE wait had no equivalent cap: every caller
+    // piling up behind a stalled writer waited out the full timeout regardless
+    // of how many others were already queued. These tests pin the fast-fail
+    // behavior on the turnstile side to match the slot side.
+
+    [Fact]
+    public async Task Acquire_TurnstileQueueExceedsMaxQueueDepth_FailsFastInsteadOfWaitingFullTimeout()
+    {
+        using var turnstile = new SemaphoreSlim(1, 1);
+
+        // Writer holds the turnstile for the whole test — simulates a stalled writer.
+        using var writer = new PoolGovernor(PoolLabel.Writer, "qd-w", 1,
+            TimeSpan.FromSeconds(30), turnstile: turnstile, holdTurnstile: true);
+        var wp = writer.Acquire();
+
+        // maxQueueDepth: 1 — only one reader may queue on the turnstile at a time.
+        // Acquire timeout is long (30s) so a fast-fail is unambiguously distinguishable
+        // from "waited out the timeout", and so the occupier below is still queued however
+        // late the polling loop gets to run: with a 2s timeout, a starved thread pool under
+        // full-suite load let the occupier time out and leave the queue before the loop ever
+        // observed it ("Occupier never registered on the turnstile queue"). trackMetrics: true so GetSnapshot().TurnstileQueued
+        // can be polled below instead of guessing with a fixed sleep — under heavy parallel
+        // test-suite load a fixed sleep is not long enough to reliably guarantee the
+        // background occupier has actually registered on the turnstile queue yet, which
+        // makes the assertion flaky (observed: the occupier's Task.Run hadn't been
+        // scheduled yet, so the "second" caller was actually the first, and no fast-fail
+        // was expected to trigger at all).
+        using var reader = new PoolGovernor(PoolLabel.Reader, "qd-r", 1,
+            TimeSpan.FromSeconds(30), trackMetrics: true, turnstile: turnstile, holdTurnstile: false,
+            maxQueueDepth: 1);
+
+        // Occupy the one allowed queue slot with a waiter on its own thread (a blocking
+        // Acquire on a pool thread competes with the polling loop's continuations) that stays
+        // queued until the writer's slot is released at the end of the test.
+        var occupier = Task.Factory.StartNew(() =>
+        {
+            using var permit = reader.Acquire();
+        }, TaskCreationOptions.LongRunning);
+
+        // Deterministically wait for the occupier to actually be queued on the turnstile
+        // (rather than guessing with a fixed sleep) before firing the second caller.
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (reader.GetSnapshot().TurnstileQueued < 1)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("Occupier never registered on the turnstile queue.");
+            }
+
+            await Task.Delay(5);
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Throws<PoolSaturatedException>(() => reader.Acquire());
+        sw.Stop();
+
+        // Fast-fail must be near-instant — nowhere close to the 2s acquire timeout.
+        Assert.True(sw.ElapsedMilliseconds < 500,
+            $"Expected an immediate PoolSaturatedException from queue-depth admission control, " +
+            $"but the call took {sw.ElapsedMilliseconds}ms — it waited out (part of) the timeout instead.");
+
+        // Releasing the writer's slot lets the occupier through the turnstile.
+        wp.Dispose();
+        await occupier.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    // ── Cancellation during TryAcquire/TryAcquireAsync must not leak writer
+    // turnstile interest ────────────────────────────────────────────────────
+    // Wait(0, cancellationToken)/WaitAsync(0, cancellationToken) throw
+    // OperationCanceledException synchronously when the token is already
+    // cancelled, bypassing TryAcquire's manual (non-try/catch-wrapped) cleanup.
+    // If RegisterWriterTurnstileInterest's increment isn't undone, every
+    // future reader is incorrectly routed through the turnstile gate even
+    // though no real writer is active or waiting.
+
+    [Fact]
+    public void TryAcquire_CancelledDuringTurnstileWait_DoesNotLeakWriterInterest()
+    {
+        using var turnstile = new SemaphoreSlim(1, 1);
+
+        using var writer = new PoolGovernor(PoolLabel.Writer, "leak-w", 1,
+            TimeSpan.FromMilliseconds(50), turnstile: turnstile, holdTurnstile: true);
+
+        using var reader = new PoolGovernor(PoolLabel.Reader, "leak-r", 1,
+            TimeSpan.FromMilliseconds(50), turnstile: turnstile, holdTurnstile: false);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => writer.TryAcquire(out _, cts.Token));
+
+        // Hold the turnstile externally. With no leaked writer interest, the reader must
+        // bypass the (held) turnstile entirely and succeed immediately instead of waiting
+        // on it and timing out.
+        Assert.True(turnstile.Wait(0));
+        try
+        {
+            using var slot = reader.Acquire();
+            Assert.Equal(1, reader.GetSnapshot().InUse);
+            Assert.Equal(0, reader.GetSnapshot().TotalTurnstileTimeouts);
+        }
+        finally
+        {
+            turnstile.Release();
+        }
+    }
+
+    [Fact]
+    public async Task TryAcquireAsync_CancelledDuringTurnstileWait_DoesNotLeakWriterInterest()
+    {
+        using var turnstile = new SemaphoreSlim(1, 1);
+
+        using var writer = new PoolGovernor(PoolLabel.Writer, "leak-wa", 1,
+            TimeSpan.FromMilliseconds(50), turnstile: turnstile, holdTurnstile: true);
+
+        using var reader = new PoolGovernor(PoolLabel.Reader, "leak-ra", 1,
+            TimeSpan.FromMilliseconds(50), turnstile: turnstile, holdTurnstile: false);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => writer.TryAcquireAsync(cts.Token).AsTask());
+
+        Assert.True(turnstile.Wait(0));
+        try
+        {
+            var slot = await reader.AcquireAsync();
+            Assert.Equal(1, reader.GetSnapshot().InUse);
+            Assert.Equal(0, reader.GetSnapshot().TotalTurnstileTimeouts);
+            slot.Dispose();
+        }
+        finally
+        {
+            turnstile.Release();
+        }
     }
 
     // ── Constructor validation ─────────────────────────────────────────────

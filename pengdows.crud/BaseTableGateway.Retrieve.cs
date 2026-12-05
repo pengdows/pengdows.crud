@@ -75,9 +75,7 @@ public abstract partial class BaseTableGateway<TEntity>
         IReadOnlyCollection<string>? extraSelectExpressions = null)
     {
         var hasAlias = !string.IsNullOrWhiteSpace(alias);
-        var wrappedAliasPrefix = hasAlias
-            ? dialect.WrapSimpleName(alias) + dialect.CompositeIdentifierSeparator
-            : string.Empty;
+        var wrappedAliasPrefix = ColumnReferencePrefix(alias, dialect);
 
         var sb = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
         sb.Append("SELECT ");
@@ -88,8 +86,10 @@ public abstract partial class BaseTableGateway<TEntity>
                 sb.Append(", ");
             }
 
-            sb.Append(wrappedAliasPrefix);
-            sb.Append(dialect.WrapSimpleName(_tableInfo.OrderedColumns[i].Name));
+            var column = _tableInfo.OrderedColumns[i];
+            var wrappedName = dialect.WrapSimpleName(column.Name);
+            var reference = string.Concat(wrappedAliasPrefix, wrappedName);
+            sb.Append(dialect is SqlDialect sqlDialect ? sqlDialect.RenderColumnSelectFor(reference, wrappedName, column) : reference);
         }
 
         if (extraSelectExpressions != null)
@@ -146,7 +146,7 @@ public abstract partial class BaseTableGateway<TEntity>
         CheckParameterLimit(sc, listOfObjects!.Count * keys.Count);
 
         var parameters = new List<DbParameter>(listOfObjects.Count * keys.Count);
-        var wrappedAlias = BuildAliasPrefix(alias, dialect);
+        var wrappedAlias = ColumnReferencePrefix(alias, dialect);
         var sb = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
         try
         {

@@ -8,7 +8,9 @@
 // - Key advantages of UUIDv7 over UUIDv4:
 //   * Chronologically sortable (great for database indexes)
 //   * Contains timestamp (useful for debugging/auditing)
-//   * No index fragmentation issues like random UUIDs
+//   * Time-ordered, so new keys land near the end of an index instead of scattering across it as random
+//     UUIDs do (far fewer page splits). Whether stored values sort in time order depends on the database's
+//     own UUID or byte comparison (SQL Server sorts a uniqueidentifier by its last bytes, not its first).
 // - Performance optimizations:
 //   * Thread-local counters eliminate CAS contention
 //   * Buffered random bytes reduce syscall overhead
@@ -36,14 +38,15 @@ public enum Uuid7ClockMode
 {
     /// <summary>
     /// PTP/PHC disciplined clocks (±0.1–1.0 ms accuracy).
-    /// Tight skew tolerance, shorter spin waits, prefer fail-fast on burst.
+    /// Tight skew tolerance, shorter spin waits, and FailFastOnBurst on: NewUuid7 throws on burst
+    /// exhaustion instead of blocking.
     /// Ideal for: PTP-synced clusters (EKS Nitro, on-prem PTP).
     /// </summary>
     PtpSynced,
 
     /// <summary>
     /// Standard NTP synchronization (±1–10 ms accuracy).
-    /// Conservative skew tolerance, longer spin waits, blocking on burst.
+    /// Conservative skew tolerance, longer spin waits.
     /// Ideal for: Most cloud environments with good NTP.
     /// </summary>
     NtpSynced,
@@ -61,9 +64,11 @@ public enum Uuid7ClockMode
 /// </summary>
 /// <param name="Mode">Clock synchronization mode (PTP, NTP, or single instance)</param>
 /// <param name="MaxNegativeSkewMs">Maximum backward clock drift tolerated before using logical clock (ms)</param>
-/// <param name="MaxSpinCount">Maximum spin-wait cycles before sleeping on counter overflow</param>
-/// <param name="SleepMs">Sleep duration when spin limit exceeded (ms)</param>
-/// <param name="FailFastOnBurst">If true, TryNewUuid7 returns false on counter overflow instead of blocking</param>
+/// <param name="MaxSpinCount">Retained for compatibility. Counter overflow no longer waits, so this has no effect.</param>
+/// <param name="SleepMs">Retained for compatibility. Counter overflow no longer sleeps, so this has no effect.</param>
+/// <param name="FailFastOnBurst">If true, NewUuid7/NewUuid7RfcBytes throw InvalidOperationException
+/// on counter overflow instead of blocking for the next millisecond. TryNewUuid7 always returns
+/// false on overflow regardless of this setting — it never blocks in the first place.</param>
 public sealed record Uuid7Options(
     Uuid7ClockMode Mode = Uuid7ClockMode.NtpSynced,
     int MaxNegativeSkewMs = 5,
@@ -80,13 +85,16 @@ public sealed record Uuid7Options(
 /// - Thread-local counters to eliminate CAS contention
 /// - Buffered randomness to reduce syscall overhead
 /// - Bounded clock drift handling
-/// - Monotonic ordering within process scope (up to 4096 IDs/ms per thread)
+/// - Monotonic ordering per thread (up to 4096 IDs/ms per thread)
 /// - Configurable clock modes (PTP, NTP, SingleInstance) for different deployment scenarios
 ///
-/// Monotonicity scope: Within a process, per logical clock. Not guaranteed across machines.
+/// Monotonicity scope: Per thread. IDs from different threads within the same millisecond are not
+/// ordered relative to each other, and ordering is not guaranteed across machines.
 /// Throughput limit: 4096 IDs/ms per thread. Multiple threads can each generate 4096 IDs/ms independently.
 /// If multiple threads exhaust counters simultaneously, each waits independently.
-/// Clock rollback: Bounded drift with logical clock fallback.
+/// Clock rollback: bounded drift with logical clock fallback. Counter exhaustion advances the logical
+/// millisecond while it leads the wall clock by less than MaxLogicalLeadMs; at that limit the generator waits
+/// about one millisecond. A backward clock step beyond the limit makes NewUuid7 throw and TryNewUuid7 return false.
 /// </summary>
 public static partial class Uuid7Optimized
 {
@@ -96,7 +104,7 @@ public static partial class Uuid7Optimized
     private sealed class V7ThreadState
     {
         public long LastMs;
-        public int Counter; // 0..4095
+        public int Counter; // 0..4096 (4096 = exhausted for this millisecond)
         public ushort RandA; // 12-bit rand_a
         public ulong RandB; // 62-bit rand_b
         public readonly byte[] RandomBuffer = new byte[1024]; // Buffered random bytes - larger buffer for fewer refills
@@ -118,6 +126,9 @@ public static partial class Uuid7Optimized
     private static Uuid7Options _opts = DefaultsFor(Uuid7ClockMode.NtpSynced);
 
     // Counter limits (immutable)
+    // Largest amount the logical clock may lead the wall clock when a burst exhausts its counter.
+    internal const int MaxLogicalLeadMs = 10;
+
     private const int CounterBits = 12;
     private const int CounterMax = (1 << CounterBits) - 1; // 4095
     private const ushort RandAMask = 0x0FFF;
@@ -237,8 +248,10 @@ public static partial class Uuid7Optimized
         // Check counter overflow
         if (tls.Counter > CounterMax)
         {
+            ThrowIfFailFastOnBurst();
+
             // Counter exhausted: wait for next millisecond
-            usedMs = BoundedWaitNextMs(usedMs);
+            usedMs = NextMsAfterExhaustion(usedMs);
             tls.LastMs = usedMs;
             tls.Counter = 0;
             ReseedRandomState(tls);
@@ -298,7 +311,7 @@ public static partial class Uuid7Optimized
     }
 
     /// <summary>
-    /// Generate a UUIDv7 directly to a byte span (avoids Guid allocation in .NET 8+).
+    /// Generate a UUIDv7 and write it to a byte span.
     /// Writes in .NET Guid byte order (mixed-endian), not RFC/network order.
     /// </summary>
     /// <param name="dest">16-byte destination span</param>
@@ -342,7 +355,9 @@ public static partial class Uuid7Optimized
 
         if (tls.Counter > CounterMax)
         {
-            usedMs = BoundedWaitNextMs(usedMs);
+            ThrowIfFailFastOnBurst();
+
+            usedMs = NextMsAfterExhaustion(usedMs);
             tls.LastMs = usedMs;
             tls.Counter = 0;
             ReseedRandomState(tls);
@@ -383,40 +398,38 @@ public static partial class Uuid7Optimized
         return lastMs;
     }
 
-    private static long BoundedWaitNextMs(long currentMs)
+    // Returns the millisecond to use after the counter for usedMs is exhausted. The logical clock may lead
+    // the wall clock by at most MaxLogicalLeadMs. At that limit we wait for the wall clock (about one
+    // millisecond). A larger lead means the clock moved backward, so we fail rather than stall for the
+    // length of the step.
+    private static long NextMsAfterExhaustion(long exhaustedMs)
     {
-        var spinCount = 0;
-        long newMs;
-
-        do
+        var lead = exhaustedMs - UnixTimeMs();
+        if (lead > MaxLogicalLeadMs)
         {
-            if (spinCount < _opts.MaxSpinCount)
-            {
-                if (spinCount < 64)
-                {
-                    Thread.SpinWait(64); // Busy wait for first phase
-                }
-                else if (spinCount % 10 == 0)
-                {
-                    Thread.Yield(); // Be scheduler-friendly
-                }
-                else
-                {
-                    Thread.SpinWait(10);
-                }
+            throw new InvalidOperationException(
+                $"The clock moved back by {lead - MaxLogicalLeadMs} ms during a UUIDv7 burst. " +
+                "Generation resumes once the wall clock catches up; TryNewUuid7 reports this without throwing.");
+        }
 
-                spinCount++;
-            }
-            else
-            {
-                Thread.Sleep(_opts.SleepMs);
-                spinCount = 0; // Reset spin count after sleep
-            }
+        while (exhaustedMs - UnixTimeMs() >= MaxLogicalLeadMs)
+        {
+            Thread.Yield();
+        }
 
-            newMs = UnixTimeMs();
-        } while (newMs <= currentMs);
+        return exhaustedMs + 1;
+    }
 
-        return newMs;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ThrowIfFailFastOnBurst()
+    {
+        if (_opts.FailFastOnBurst)
+        {
+            throw new InvalidOperationException(
+                "UUIDv7 generation burst exhausted (4096 IDs already generated in the current " +
+                "millisecond on this thread) and FailFastOnBurst is enabled. Use TryNewUuid7 for " +
+                "non-throwing backoff, or disable FailFastOnBurst to block until the next millisecond.");
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

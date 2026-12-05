@@ -62,7 +62,7 @@ public class OrderGateway : TableGateway<Order, long>, IOrderGateway
         var sc = BuildBaseRetrieve("o");
 
         sc.Query.Append(" WHERE ");
-        sc.Query.Append(sc.WrapObjectName("o.customer_id"));
+        sc.Query.Append(sc.WrapObjectName("o." + ColumnName(nameof(Order.CustomerId))));
         sc.Query.Append(" = ");
         var param = sc.AddParameterWithValue("customerId", DbType.Int64, customerId);
         sc.Query.Append(sc.MakeParameterName(param));
@@ -119,7 +119,7 @@ TableGateway has three tiers of methods. Understanding which tier to use is key:
 `Build*` methods return an `ISqlContainer` holding generated SQL and parameters. Nothing is sent to the database. You inspect, modify, or execute the container yourself.
 
 ```csharp
-// All synchronous except BuildUpdateAsync
+// Standard build methods are synchronous; BuildUpdateAsync may load the existing row
 ISqlContainer BuildCreate(entity);            // INSERT statement
 ISqlContainer BuildBaseRetrieve("alias");     // SELECT with no WHERE (starting point for custom queries)
 ISqlContainer BuildRetrieve(ids, "alias");    // SELECT ... WHERE id IN (...)
@@ -136,7 +136,7 @@ IReadOnlyList<ISqlContainer> BuildBatchUpsert(entities);
 IReadOnlyList<ISqlContainer> BuildBatchDelete(ids);
 IReadOnlyList<ISqlContainer> BuildBatchDelete(entities);
 
-// ONLY async Build method (needs DB I/O when loadOriginal: true)
+// Async build method (loads the existing row when loadOriginal: true)
 ISqlContainer sc = await BuildUpdateAsync(entity);                     // UPDATE statement
 ISqlContainer sc = await BuildUpdateAsync(entity, loadOriginal: true); // Loads current row first
 ```
@@ -194,7 +194,7 @@ These append WHERE clauses to a container you already have:
 
 ```csharp
 // Appends WHERE column IN (@p0, @p1, ...) to an existing container
-BuildWhere("e.Id", ids, existingContainer);
+BuildWhere(existingContainer.WrapObjectName("e.Id"), ids, existingContainer);   // first argument is already-wrapped
 
 // Appends WHERE clause using [PrimaryKey] columns
 BuildWhereByPrimaryKey(entities, existingContainer, "e");
@@ -231,7 +231,7 @@ All execution methods return `ValueTask` (not `Task`) for reduced allocations:
 
 ```csharp
 ValueTask<int>             ExecuteNonQueryAsync(commandType);          // Row count
-ValueTask<T>               ExecuteScalarRequiredAsync<T>(commandType); // Single value — throws if no rows or null
+ValueTask<T>               ExecuteScalarRequiredAsync<T>(commandType); // Single value — throws if no rows; null throws for non-nullable T, returns default for nullable T
 ValueTask<T?>              ExecuteScalarOrNullAsync<T>(commandType);   // Single value — null if no rows or DBNull
 ValueTask<ScalarResult<T>> TryExecuteScalarAsync<T>(commandType);      // Unambiguous: None/Null/Value
 ValueTask<ITrackedReader>  ExecuteReaderAsync(commandType);            // Data reader
@@ -256,6 +256,7 @@ var clone = template.Clone(transactionContext);  // Different context (e.g., tra
 | `DatabaseContext` | **Singleton** | Manages connection pool, metrics, DbMode state |
 | `TableGateway<T,TId>` | **Singleton** | Stateless, caches compiled accessors |
 | `IAuditValueResolver` | **Singleton** | Must be thread-safe/AsyncLocal-based (e.g. `IHttpContextAccessor` inside); cannot be Scoped because gateways are Singletons |
+| `ITenantContextRegistry` | **Singleton** | Manages per-tenant DatabaseContext instances |
 
 ```csharp
 // Correct DI registration
@@ -264,10 +265,14 @@ services.AddSingleton<IDatabaseContext>(sp =>
 
 // Extended gateway as singleton
 services.AddSingleton<IOrderGateway>(sp =>
-    new OrderGateway(sp.GetRequiredService<IDatabaseContext>(), sp.GetRequiredService<IAuditValueResolver>()));
+    new OrderGateway(sp.GetRequiredService<IDatabaseContext>()));
 
 // AuditResolver is SINGLETON - must be thread-safe (use IHttpContextAccessor/AsyncLocal internally)
 services.AddSingleton<IAuditValueResolver, OidcAuditContextProvider>();
+
+// TenantContextRegistry is SINGLETON — services.AddMultiTenancy(configuration) registers it
+// (its constructor needs a resolver, a context factory and a logger factory, so don't hand-register it
+// with the bare AddSingleton<ITenantContextRegistry, TenantContextRegistry>() form)
 ```
 
 ## Extending TableGateway - THE CORRECT PATTERN
@@ -378,12 +383,12 @@ public class OidcAuditContextProvider : IAuditValueResolver
 [Table("orders")]
 public class Order
 {
-    [Id] [Column("id")] public long Id { get; set; }
+    [Id] [Column("id", DbType.Int64)] public long Id { get; set; }
 
-    [CreatedBy] [Column("created_by")] public string CreatedBy { get; set; }
-    [CreatedOn] [Column("created_at")] public DateTime CreatedAt { get; set; }
-    [LastUpdatedBy] [Column("updated_by")] public string UpdatedBy { get; set; }
-    [LastUpdatedOn] [Column("updated_at")] public DateTime UpdatedAt { get; set; }
+    [CreatedBy] [Column("created_by", DbType.String)] public string CreatedBy { get; set; }
+    [CreatedOn] [Column("created_at", DbType.DateTime)] public DateTime CreatedAt { get; set; }
+    [LastUpdatedBy] [Column("updated_by", DbType.String)] public string UpdatedBy { get; set; }
+    [LastUpdatedOn] [Column("updated_at", DbType.DateTime)] public DateTime UpdatedAt { get; set; }
 }
 ```
 
@@ -466,15 +471,15 @@ await _gateway.BatchUpdateAsync(entities, tenantCtx);
 public class OrderItem
 {
     [Id(false)]               // Surrogate for FK references
-    [Column("id")]
+    [Column("id", DbType.Int64)]
     public long Id { get; set; }
 
     [PrimaryKey(1)]           // Business key part 1
-    [Column("order_id")]
+    [Column("order_id", DbType.Int32)]
     public int OrderId { get; set; }
 
     [PrimaryKey(2)]           // Business key part 2
-    [Column("product_id")]
+    [Column("product_id", DbType.Int32)]
     public int ProductId { get; set; }
 }
 ```
@@ -482,6 +487,7 @@ public class OrderItem
 ### Custom SQL with SqlContainer
 
 **IMPORTANT:** Always use `WrapObjectName()` for column names and aliases to ensure proper quoting per database dialect.
+**IMPORTANT:** Always parameterize predicate and join values. `pengdows.crud.analyzers` flags raw predicate/join value injection as `PGC008`; `IS NULL` and `IS NOT NULL` are the normal exceptions.
 
 ```csharp
 // Inside your extended gateway class
@@ -509,11 +515,8 @@ public async ValueTask<List<Order>> GetRecentLargeOrdersAsync(decimal minTotal)
 }
 ```
 
-**WrapObjectName behavior by database:**
-- SQL Server: `[o].[total]`
-- PostgreSQL: `"o"."total"`
-- MySQL: `` `o`.`total` ``
-- Oracle: `"o"."total"`
+**WrapObjectName behavior by database:** ANSI double quotes (`"o"."total"`) on every dialect except Access, which uses `[o].[total]`.
+This includes SQL Server (the session forces `QUOTED_IDENTIFIER ON`) and MySQL/MariaDB (the session `sql_mode` includes `ANSI_QUOTES`) — never brackets or backticks.
 
 ## Connection Management (DbMode)
 
@@ -522,10 +525,10 @@ Use lowest number possible:
 | Mode | Use Case |
 |------|----------|
 | `Standard` (0) | **Production default** - pool per operation |
-| `KeepAlive` (1) | Sentinel connection that is NEVER used for operations — prevents engine/proxy idle timeout. Use cases: LocalDB, Aurora Serverless scaling-to-zero, RDS Proxy idle disconnection, long-running Lambda. NOT for connection reuse or efficiency. |
-| `SingleWriter` (2) | File-based SQLite/DuckDB |
-| `SingleConnection` (4) | In-memory `:memory:` databases |
-| `Best` (15) | Auto-select optimal mode for the database |
+| `PreventDatabaseUnload` (1) | Sentinel connection that is NEVER used for operations — keeps an embedded/local database (or a proxy/serverless endpoint) from unloading when idle. `Best` picks it for SQL Server LocalDB, Firebird and Db2 LUW. NOT for connection reuse or efficiency. `KeepAlive` is only an `[Obsolete]` alias of the same value. |
+| `SingleWriter` (2) | File-based SQLite/DuckDB/Access/pengdows.flatfile: serializes writes through a governor (ephemeral connections, no pinned writer) |
+| `SingleConnection` (4) | In-memory `:memory:` SQLite/DuckDB |
+| `Best` (15) | Auto-select optimal mode for the database and connection string; an explicit `Standard` is honored everywhere except SQLite and FlatFile, which coerce it to `SingleWriter` |
 
 ```csharp
 // Using IDatabaseContextConfiguration to specify DbMode with a factory
@@ -550,7 +553,8 @@ public async ValueTask<bool> CancelOrderAsync(long orderId)
     await using var txn = await Context.BeginTransactionAsync();
     try
     {
-        var order = await RetrieveOneAsync(orderId);
+        // Pass txn to every call that must take part in the transaction
+        var order = await RetrieveOneAsync(orderId, txn);
         if (order == null || order.Status == OrderStatus.Shipped)
         {
             await txn.RollbackAsync();
@@ -558,7 +562,7 @@ public async ValueTask<bool> CancelOrderAsync(long orderId)
         }
 
         order.Status = OrderStatus.Cancelled;
-        var affected = await UpdateAsync(order);
+        var affected = await UpdateAsync(order, txn);
 
         if (affected > 0)
         {
@@ -571,7 +575,11 @@ public async ValueTask<bool> CancelOrderAsync(long orderId)
     }
     catch
     {
-        await txn.RollbackAsync();
+        if (!txn.IsCompleted) // a failed commit has already completed the transaction
+        {
+            await txn.RollbackAsync();
+        }
+
         throw;
     }
 }
@@ -582,6 +590,12 @@ using var txn = Context.BeginTransaction(IsolationLevel.Serializable);
 // Async version with profile
 await using var txn = await Context.BeginTransactionAsync(IsolationProfile.SafeNonBlockingReads);
 ```
+
+**Isolation rules:**
+- A write transaction with neither a level nor a profile defaults to `ReadCommitted` (or `Serializable`, then the first supported level, where `ReadCommitted` is unsupported); only a read-only `BeginTransaction` uses the `SafeNonBlockingReads` mapping where the product honors it.
+- Isolation fails up, never down: an unsupported explicit `IsolationLevel` runs as the weakest supported level at least as strong, and throws `InvalidOperationException` if none exists (e.g. `Serializable` on TiDB/Snowflake/SingleStore).
+- An `IsolationProfile` throws `TransactionModeNotSupportedException` rather than run below its guarantee: `StrictConsistency` on TiDB/Snowflake/SingleStore/Access/FlatFile, `SafeNonBlockingReads` on SQL Server with neither snapshot isolation nor READ_COMMITTED_SNAPSHOT.
+- Savepoints (`SavepointAsync`/`RollbackToSavepointAsync`/`ReleaseSavepointAsync`) throw `NotSupportedException` where the dialect lacks the capability.
 
 **Resource Safety:**
 Always use `await using` for `ITransactionContext` and `ITrackedReader` to ensure connections are released correctly.
@@ -610,7 +624,7 @@ catch (SqlException ex) when (ex.Number == 2627) { }         // SQL Server only
 catch (NpgsqlException ex) when (ex.SqlState == "23505") { } // PostgreSQL only
 catch (MySqlException ex) when (ex.Number == 1062) { }       // MySQL only
 
-// CORRECT — uniform across all 13 databases
+// CORRECT — uniform across all 23 supported databases
 catch (UniqueConstraintViolationException ex) { }
 catch (ForeignKeyViolationException ex) { }
 catch (DeadlockException ex) { /* retry logic */ }
@@ -621,20 +635,34 @@ catch (CommandTimeoutException ex) { /* timeout handling */ }
 ### Exception Hierarchy
 
 ```
-DatabaseException (root — all translated DB failures)
+DatabaseException (abstract root — namespace pengdows.crud.exceptions)
     carries: Database, SqlState, ErrorCode, ConstraintName, IsTransient
     InnerException preserves raw provider exception for diagnostics
-├── ConstraintViolationException
-│   ├── UniqueConstraintViolationException  — duplicate key / PK / unique value
-│   ├── ForeignKeyViolationException        — missing reference or blocked delete
-│   ├── NotNullViolationException           — required field missing
-│   └── CheckConstraintViolationException   — database rule rejected values
-├── DeadlockException                       — DB chose this transaction as victim
-├── SerializationConflictException          — serializable/distributed write conflict
-├── CommandTimeoutException                 — command timed out
-└── ConcurrencyConflictException            — version-guarded UPDATE returned 0 rows
-                                              (framework-generated, not provider-translated)
+├── DatabaseOperationException              — runtime database failures
+│   ├── ConstraintViolationException (abstract)
+│   │   ├── UniqueConstraintViolationException  — duplicate key / PK / unique value
+│   │   ├── ForeignKeyViolationException        — missing reference or blocked delete
+│   │   ├── NotNullViolationException           — required field missing
+│   │   └── CheckConstraintViolationException   — database rule rejected values
+│   ├── TransientWriteConflictException     (IsTransient = true)
+│   │   ├── DeadlockException               — DB chose this transaction as victim
+│   │   └── SerializationConflictException  — serializable/distributed write conflict
+│   ├── AmbiguousResultException            — commit outcome unknown (IsTransient = false)
+│   ├── ConcurrencyConflictException        — version-guarded UPDATE returned 0 rows
+│   │                                         (framework-generated, not provider-translated)
+│   ├── CommandTimeoutException             — command timed out (IsTransient = true)
+│   ├── ConnectionException                 — connection-level failure
+│   │   ├── ConnectionFailedException       — DatabaseContext construction could not connect
+│   │   ├── FileLockContentionException     — embedded-file lock contention
+│   │   └── TooManyConnectionsException     — server at its connection limit (IsTransient = true)
+│   ├── ReadOnlyViolationException          — write refused by a read-only connection, transaction or database
+│   │                                         (many dialects, not just SQLite/DuckDB)
+│   └── TransactionException                — begin/commit/rollback failure
+├── SqlGenerationException                  — entity metadata programmer error (at registration/gateway construction)
+└── DataMappingException                    — value can't be converted to its property
 ```
+
+`OperationCanceledException` is never wrapped. `TransactionModeNotSupportedException` derives from `NotSupportedException`, not `DatabaseException`.
 
 ### Key Design Points
 
@@ -643,8 +671,9 @@ DatabaseException (root — all translated DB failures)
   is present and UPDATE affects 0 rows — it is NOT a translated provider exception
 - Non-database and internal exceptions propagate unchanged — this normalizes
   database failures, it does not wrap everything
-- Translation is per provider family: SQL Server, PostgreSQL/CockroachDB/YugabyteDB,
-  MySQL/MariaDB/TiDB, SQLite each have dedicated translators
+- Classification lives on each dialect (`IsUniqueViolation`/`IsForeignKeyViolation`/…, `TryClassifyProviderException`),
+  so every one of the 23 databases maps to the same hierarchy; `ISqlDialect.AnalyzeException(ex)` returns a provider-neutral
+  `DbExceptionInfo` (`Category`, `ConstraintKind`, `IsTransient`, `IsRetryable`) for control flow
 
 ### Common Patterns
 
@@ -687,7 +716,7 @@ catch (DeadlockException)
 
 ```csharp
 [Version]
-[Column("version")]
+[Column("version", DbType.Int32)]
 public int Version { get; set; }
 ```
 
@@ -706,6 +735,10 @@ public int Version { get; set; }
 | Optimistic lock version | `v{n}` | `v0`, `v1` |
 | JOIN conditions | `j{n}` | `j0`, `j1` |
 | Batch row values | `b{n}` | `b0`, `b1`, `b2` |
+
+Pass the base name (`"w0"`, not `"@w0"`) to `SetParameterValue`. The marker is dialect-specific and comes from
+`MakeParameterName`: `@` for SQL Server/PostgreSQL/MySQL/MariaDB and most others, `$` for DuckDB, `:` for Oracle/Snowflake/FlatFile,
+bare positional `?` for Informix/SAP HANA/Access. Never hard-code a marker.
 
 ```csharp
 // Reuse container with updated parameters
@@ -737,50 +770,55 @@ public class OrderGatewayTests
     }
 
     [Fact]
-    public void ConnectionFailure_ThrowsException()
+    public void ConnectionFailure_ThrowsFromTheConstructor()
     {
+        // The first open happens while the context initializes, so the context itself throws
         var factory = fakeDbFactory.CreateFailingFactory(
             SupportedDatabase.PostgreSql,
             ConnectionFailureMode.FailOnOpen);
-        var context = new DatabaseContext("test", factory);
+        var config = new DatabaseContextConfiguration { ConnectionString = "test", DbMode = DbMode.Standard };
 
-        Assert.Throws<InvalidOperationException>(() =>
-        {
-            using var container = context.CreateSqlContainer("SELECT 1");
-            container.ExecuteScalarRequiredAsync<int>().GetAwaiter().GetResult();
-        });
+        var ex = Assert.Throws<ConnectionFailedException>(() => new DatabaseContext(config, factory));
+        Assert.Equal("InitConnect", ex.Phase);
     }
 }
 ```
 
 ## Supported Databases
 
-SQL Server, PostgreSQL, Oracle, MySQL, MariaDB, SQLite, DuckDB, Firebird, CockroachDB, YugabyteDB, TiDB, Snowflake
-(+ AuroraMySql and AuroraPostgreSql — auto-detected at runtime, no extra setup)
+23 `SupportedDatabase` values: PostgreSql, SqlServer, Oracle, Firebird, CockroachDb, MariaDb, MySql, Sqlite, DuckDB,
+YugabyteDb, TiDb, Snowflake, AuroraMySql, AuroraPostgreSql (auto-detected at runtime, delegate to the MySQL/PostgreSQL dialect),
+Db2 (LUW only), FlatFile (pengdows.flatfile), SingleStore (detected as MySQL via `SHOW VARIABLES LIKE 'memsql_version'`, MySQL dialect),
+SybaseASE, Spanner (PostgreSQL interface), Informix, SapHana (opt-in suite), InterBase (opt-in suite), Access (Windows only).
+The original fourteen shipped in 2.0.0-2.0.5; Db2, FlatFile, SingleStore, SybaseASE, Spanner, Informix, SapHana, InterBase and Access are new in 2.0.6.
+Percona Server for MySQL, Citus, TimescaleDB and Fujitsu Enterprise Postgres need no code change (they are detected as
+their MySQL/PostgreSQL parent; no separate value).
 
-Each uses optimal SQL syntax (MERGE vs ON CONFLICT vs ON DUPLICATE KEY UPDATE).
+Each uses optimal SQL syntax: `MERGE` where the dialect supports it, else `INSERT ... ON CONFLICT`, else `ON DUPLICATE KEY UPDATE`
+(MySQL family); Firebird uses `UPDATE OR INSERT`; InterBase and Access have no upsert (`NotSupportedException`).
+Stored procedures use one of six call styles (`ProcWrappingStyle`: `Call`, `Exec`, `PostgreSQL`, `Oracle`, `ExecuteProcedure`, `Informix`; `None` means unsupported).
 
 ## Testing Requirements
 
 Tests are required. Coverage minimums are enforced in CI.
 
-- Minimum **83% branch coverage** (CI blocks merge if below)
+- Minimum **83% line coverage** (Cobertura `line-rate` checked by `.github/workflows/deploy.yml`; CI fails below the floor, and `COVERAGE_BASELINE` can raise it)
 - Target **95%+** for new features and public API changes
 - Write tests once the design stabilizes
 - NO skipped tests
 - `pengdows.crud.fakeDb` enables unit testing without a real database
-- Integration tests run against all 13 real databases
+- Integration tests run against real databases (always-on Docker matrix; Snowflake (`INCLUDE_SNOWFLAKE`), SAP HANA (`INCLUDE_SAPHANA`) and InterBase (`INCLUDE_INTERBASE`) are opt-in; Access runs whenever the OS is Windows, with no env var; Aurora needs `INCLUDE_AURORA=true`)
 
 ## Core Invariants
 
 1. **DatabaseContext is SINGLETON** - one per connection string
 2. **TableGateway is SINGLETON** - stateless, caches compiled accessors
 3. **Extend TableGateway** - put custom query methods in inherited class, not wrapper service
-4. **IAuditValueResolver is SINGLETON** - must be thread-safe/AsyncLocal-based; use IHttpContextAccessor or AsyncLocal internally to access per-request state
+4. **IAuditValueResolver is SINGLETON** - must be thread-safe/AsyncLocal-based to avoid captive dependencies in singleton gateways; use IHttpContextAccessor or AsyncLocal internally to access per-request state
 5. **TenantContextRegistry is SINGLETON** - manages per-tenant contexts
 6. **Transactions are operation-scoped** - create inside methods, never store as fields
 7. **ITrackedReader is a lease** - pins connection until disposed, dispose promptly
-8. **DbMode.Best auto-selects** - SQLite/DuckDB `:memory:` = SingleConnection; file-based SQLite/DuckDB = SingleWriter; LocalDB = KeepAlive; all others = Standard
+8. **DbMode.Best auto-selects** - isolated SQLite/DuckDB `:memory:` = SingleConnection; file-based SQLite/DuckDB/Access/FlatFile = SingleWriter; SQL Server LocalDB, Firebird and Db2 LUW = PreventDatabaseUnload; all others = Standard (an explicit `Standard` is honored except on SQLite and FlatFile, which coerce it to `SingleWriter`)
 9. **Always use WrapObjectName()** - for column names and aliases in custom SQL
 10. **NEVER use TransactionScope** - incompatible with connection management, use Context.BeginTransaction()
 11. **Execution methods return ValueTask** - not Task, for reduced allocations

@@ -7,17 +7,21 @@
 // - Supports PostgreSQL range types with inclusive/exclusive bounds and infinite ranges.
 // - Bracket notation: [lower,upper] inclusive, (lower,upper) exclusive, [lower,) open-ended.
 // - Provider-specific:
-//   * PostgreSQL/CockroachDB: Native range types (int4range, int8range, daterange, tsrange)
+//   * PostgreSQL/CockroachDB/YugabyteDB: Native range types (int4range, int8range, daterange, tsrange)
 //   * Others: Raw Range<T> value
-// - ConvertToProvider(): Returns bracket notation string for PostgreSQL.
+// - ConvertToProvider(): NpgsqlRange<T> for the PostgreSQL family when Npgsql is loaded
+//   (Range<T>.Empty → NpgsqlRange<T>.Empty); otherwise bracket notation / "empty" text.
 // - TryConvertFromProvider(): Handles Range<T>, string, NpgsqlRange<T>, Tuple<T?,T?>.
-// - Parse(): Parses "[1,10)", "(,100]", "[5,]", "empty" formats.
+// - Text is read by Range<T>.TryParseText and written by Range<T>.ToCanonicalText (one grammar, DRY-013).
 // - Common types: int4range, int8range, numrange, daterange, tsrange, tstzrange.
 // - Thread-safe and immutable value objects.
 // =============================================================================
 
 using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
+using pengdows.crud.@internal;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.valueobjects;
@@ -39,7 +43,7 @@ namespace pengdows.crud.types.converters;
 /// <para><strong>Supported conversions from database:</strong></para>
 /// <list type="bullet">
 /// <item><description>Range&lt;T&gt; → Range&lt;T&gt; (pass-through)</description></item>
-/// <item><description>string → Range&lt;T&gt; (parses "[1,10)", "(,100]", "[5,]", "empty", etc.)</description></item>
+/// <item><description>string → Range&lt;T&gt; (parses "[1,10)", "(,100]", "[5,]", etc., and the literal "empty")</description></item>
 /// <item><description>NpgsqlRange&lt;T&gt; → Range&lt;T&gt; (converts Npgsql provider-specific type via reflection)</description></item>
 /// <item><description>Tuple&lt;T?, T?&gt; → Range&lt;T&gt; (simple min/max tuple)</description></item>
 /// </list>
@@ -51,7 +55,6 @@ namespace pengdows.crud.types.converters;
 /// <item><description>(lower,upper] - Lower exclusive, upper inclusive</description></item>
 /// <item><description>[lower,] - Lower bound only (upper infinite)</description></item>
 /// <item><description>(,upper] - Upper bound only (lower infinite)</description></item>
-/// <item><description>empty - Empty range (no values)</description></item>
 /// </list>
 /// <para><strong>Common PostgreSQL range types:</strong></para>
 /// <list type="bullet">
@@ -112,119 +115,180 @@ internal sealed class PostgreSqlRangeConverter<T> : AdvancedTypeConverter<Range<
 {
     protected override object? ConvertToProvider(Range<T> value, SupportedDatabase provider)
     {
-        if (provider != SupportedDatabase.PostgreSql && provider != SupportedDatabase.CockroachDb)
+        if (!DatabaseTraits.For(provider).BindsNpgsqlValueTypes)
         {
             return value;
         }
 
-        return FormatRange(value);
+        // Npgsql can't write range text into a range column (PostgreSQL rejects text there), so
+        // send NpgsqlRange<T> when Npgsql is loaded, found by name since pengdows.crud takes no
+        // Npgsql dependency. Range text is only the fallback.
+        if (NpgsqlRangeType == null)
+        {
+            return value.ToCanonicalText();
+        }
+
+        if (value.IsEmptyRange)
+        {
+            // NpgsqlRange<T>.Empty is a static field.
+            return NpgsqlEmptyRange ?? value.ToCanonicalText();
+        }
+
+        if (NpgsqlRangeCtor == null)
+        {
+            return value.ToCanonicalText();
+        }
+
+        return NpgsqlRangeCtor(
+            ToProviderBound(value.Lower ?? default(T)),
+            value.IsLowerInclusive,
+            !value.HasLowerBound,
+            ToProviderBound(value.Upper ?? default(T)),
+            value.IsUpperInclusive,
+            !value.HasUpperBound);
+    }
+
+    private static readonly Type? NpgsqlRangeType =
+        Type.GetType("NpgsqlTypes.NpgsqlRange`1, Npgsql", throwOnError: false)?.MakeGenericType(typeof(T));
+
+    // Resolved once: the constructor as a compiled delegate (no GetConstructor, Invoke or argument array per value),
+    // and the static Empty member.
+    private static readonly Func<T, bool, bool, T, bool, bool, object>? NpgsqlRangeCtor =
+        NpgsqlRangeType == null ? null : ProviderMembers.Constructor<T, bool, bool, T, bool, bool>(NpgsqlRangeType);
+
+    private static readonly object? NpgsqlEmptyRange = NpgsqlRangeType == null
+        ? null
+        : NpgsqlRangeType.GetField("Empty", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+          ?? NpgsqlRangeType.GetProperty("Empty", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+
+    // Accessors for a provider range type, compiled once per type. A range type whose element differs from T
+    // (daterange as NpgsqlRange<DateTime>, tstzrange as UTC NpgsqlRange<DateTime>) is read boxed and coerced.
+    private sealed class ProviderRange
+    {
+        public Func<object, bool>? IsEmpty;
+        public Func<object, bool>? LowerInfinite;
+        public Func<object, bool>? UpperInfinite;
+        public Func<object, bool>? LowerInclusive;
+        public Func<object, bool>? UpperInclusive;
+        public Func<object, T>? LowerTyped;
+        public Func<object, T>? UpperTyped;
+        public Func<object, object?>? LowerBoxed;
+        public Func<object, object?>? UpperBoxed;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, ProviderRange> ProviderRanges = new();
+
+    private static ProviderRange AccessorsFor(Type type) => ProviderRanges.GetOrAdd(type, static t =>
+    {
+        var elementIsT = t.IsGenericType && t.GetGenericArguments()[0] == typeof(T);
+        return new ProviderRange
+        {
+            IsEmpty = ProviderMembers.Getter<bool>(t, "IsEmpty"),
+            LowerInfinite = ProviderMembers.Getter<bool>(t, "LowerBoundInfinite"),
+            UpperInfinite = ProviderMembers.Getter<bool>(t, "UpperBoundInfinite"),
+            LowerInclusive = ProviderMembers.Getter<bool>(t, "LowerBoundIsInclusive"),
+            UpperInclusive = ProviderMembers.Getter<bool>(t, "UpperBoundIsInclusive"),
+            LowerTyped = elementIsT ? ProviderMembers.Getter<T>(t, "LowerBound") : ConvertedBound(t, "LowerBound"),
+            UpperTyped = elementIsT ? ProviderMembers.Getter<T>(t, "UpperBound") : ConvertedBound(t, "UpperBound"),
+            LowerBoxed = ProviderMembers.Getter<object?>(t, "LowerBound"),
+            UpperBoxed = ProviderMembers.Getter<object?>(t, "UpperBound")
+        };
+    });
+
+    // A bound whose element type differs from T but has a typed coercion to it (DateTime into DateTimeOffset, as
+    // tstzrange needs) is converted without boxing the bound or the result. No typed coercion: null, and the bound
+    // is read boxed and coerced.
+    private static Func<object, T>? ConvertedBound(Type owner, string member)
+    {
+        var element = owner.IsGenericType ? owner.GetGenericArguments()[0] : null;
+        var coercion = element == null ? null : TypedCoercions.Find(element, typeof(T));
+        var property = owner.GetProperty(member, BindingFlags.Public | BindingFlags.Instance);
+        if (coercion == null || property == null || property.PropertyType != element)
+        {
+            return null;
+        }
+
+        var instance = System.Linq.Expressions.Expression.Parameter(typeof(object), "instance");
+        var call = System.Linq.Expressions.Expression.Call(coercion,
+            System.Linq.Expressions.Expression.Property(System.Linq.Expressions.Expression.Convert(instance, owner), property),
+            System.Linq.Expressions.Expression.Constant(TypeCoercionOptions.Default, typeof(TypeCoercionOptions)));
+        return System.Linq.Expressions.Expression.Lambda<Func<object, T>>(call, instance).Compile();
     }
 
     public override bool TryConvertFromProvider(object value, SupportedDatabase provider, out Range<T> result)
     {
-        try
+        if (value is Range<T> existing)
         {
-            if (value is Range<T> existing)
+            result = existing;
+            return true;
+        }
+
+        // DRY-013: the one range grammar; blank or other text is no range.
+        if (value is string text)
+        {
+            // Blank text is no range (DRY-013): a plain false. Other text that does not parse is malformed data and throws
+            // without echoing the value.
+            if (string.IsNullOrWhiteSpace(text))
             {
-                result = existing;
+                result = default!;
+                return false;
+            }
+
+            if (!Range<T>.TryParseText(text, out result))
+            {
+                throw new FormatException($"Not a valid range for {typeof(T).Name}.");
+            }
+
+            return true;
+        }
+
+        var type = value.GetType();
+        if (pengdows.crud.@internal.ProviderTypeNames.IsNpgsqlRange(type))
+        {
+            var accessors = AccessorsFor(type);
+            if (accessors.IsEmpty?.Invoke(value) is true)
+            {
+                result = Range<T>.Empty;
                 return true;
             }
 
-            if (value is string text)
-            {
-                result = Parse(text);
-                return true;
-            }
-
-            var type = value.GetType();
-            if (type.FullName?.StartsWith("NpgsqlTypes.NpgsqlRange", StringComparison.Ordinal) == true)
-            {
-                var lowerProp = type.GetProperty("LowerBound");
-                var upperProp = type.GetProperty("UpperBound");
-                var lowerInclusiveProp = type.GetProperty("LowerBoundIsInclusive");
-                var upperInclusiveProp = type.GetProperty("UpperBoundIsInclusive");
-                var lowerInfiniteProp = type.GetProperty("LowerBoundInfinite");
-                var upperInfiniteProp = type.GetProperty("UpperBoundInfinite");
-
-                var lower = lowerInfiniteProp != null && (bool)lowerInfiniteProp.GetValue(value)!
-                    ? default
-                    : (T?)lowerProp?.GetValue(value);
-                var upper = upperInfiniteProp != null && (bool)upperInfiniteProp.GetValue(value)!
-                    ? default
-                    : (T?)upperProp?.GetValue(value);
-                var lowerInclusive = (bool?)lowerInclusiveProp?.GetValue(value) ?? true;
-                var upperInclusive = (bool?)upperInclusiveProp?.GetValue(value) ?? false;
-                result = new Range<T>(lower, upper, lowerInclusive, upperInclusive);
-                return true;
-            }
-
-            if (value is Tuple<T?, T?> tuple)
-            {
-                result = new Range<T>(tuple.Item1, tuple.Item2);
-                return true;
-            }
-
-            result = default!;
-            return false;
+            // Npgsql's element type can differ from the property's (daterange as NpgsqlRange<DateTime>,
+            // tstzrange as UTC NpgsqlRange<DateTime>), so such a bound is coerced rather than unboxed.
+            var lower = accessors.LowerInfinite?.Invoke(value) is true
+                ? default
+                : accessors.LowerTyped != null ? accessors.LowerTyped(value) : CoerceBound(accessors.LowerBoxed?.Invoke(value));
+            var upper = accessors.UpperInfinite?.Invoke(value) is true
+                ? default
+                : accessors.UpperTyped != null ? accessors.UpperTyped(value) : CoerceBound(accessors.UpperBoxed?.Invoke(value));
+            var lowerInclusive = accessors.LowerInclusive?.Invoke(value) ?? true;
+            var upperInclusive = accessors.UpperInclusive?.Invoke(value) ?? false;
+            result = new Range<T>(lower, upper, lowerInclusive, upperInclusive);
+            return true;
         }
-        catch
+
+        if (value is Tuple<T?, T?> tuple)
         {
-            result = default!;
-            return false;
+            result = new Range<T>(tuple.Item1, tuple.Item2);
+            return true;
         }
+
+        result = default!;
+        return false;
     }
 
-    private static string FormatRange(Range<T> range)
+    private static T? CoerceBound(object? bound)
     {
-        var lowerBrace = range.IsLowerInclusive ? '[' : '(';
-        var upperBrace = range.IsUpperInclusive ? ']' : ')';
-        var lower = range.HasLowerBound ? FormatValue(range.Lower) : string.Empty;
-        var upper = range.HasUpperBound ? FormatValue(range.Upper) : string.Empty;
-        return string.Concat(
-            lowerBrace.ToString(),
-            lower,
-            ",",
-            upper,
-            upperBrace.ToString());
+        return bound switch
+        {
+            null => null,
+            T typed => typed,
+            _ => (T?)TypeCoercionHelper.Coerce(bound, bound.GetType(), typeof(T))
+        };
     }
 
-    private static Range<T> Parse(string text)
+    // Npgsql writes a DateTimeOffset to timestamptz only at offset 0.
+    private static T ToProviderBound(T bound)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length < 2)
-        {
-            return Range<T>.Empty;
-        }
-
-        var lowerInclusive = text[0] == '[';
-        var upperInclusive = text[^1] == ']';
-        var inner = text.Substring(1, text.Length - 2);
-        var parts = inner.Split(',', 2);
-
-        var lower = ParseValue(parts[0]);
-        var upper = parts.Length > 1 ? ParseValue(parts[1]) : default;
-
-        return new Range<T>(lower, upper, lowerInclusive, upperInclusive);
-    }
-
-    private static string FormatValue(T? value)
-    {
-        if (value == null)
-        {
-            return string.Empty;
-        }
-
-        return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
-    }
-
-    private static T? ParseValue(string text)
-    {
-        text = text.Trim();
-        if (text.Length == 0)
-        {
-            return default;
-        }
-
-        var converter = TypeDescriptor.GetConverter(typeof(T));
-        return (T?)converter.ConvertFromString(null, CultureInfo.InvariantCulture, text);
+        return bound is DateTimeOffset dto ? (T)(object)dto.ToUniversalTime() : bound;
     }
 }

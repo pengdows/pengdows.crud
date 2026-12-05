@@ -5,14 +5,14 @@ namespace pengdows.crud.metrics;
 /// </summary>
 /// <param name="Read">Metrics scoped to read operations.</param>
 /// <param name="Write">Metrics scoped to write operations.</param>
-/// <param name="ConnectionsCurrent">Current number of open connections held by the context.</param>
-/// <param name="PeakOpenConnections">Historical maximum number of concurrently open connections observed.</param>
-/// <param name="ConnectionsOpened">Total connections opened since context creation.</param>
-/// <param name="ConnectionsClosed">Total connections closed since context creation.</param>
-/// <param name="AvgConnectionHoldMs">Exponential weighted moving average of connection hold duration in milliseconds.</param>
+/// <param name="ConnectionsCurrent">Connection leases the context currently holds. A lease is a connection the context has handed out, from acquisition until it is disposed (opened or not); it is not a count of the provider's physical connections.</param>
+/// <param name="PeakOpenConnections">Most connection leases held at the same time since context creation.</param>
+/// <param name="ConnectionsOpened">Connection leases acquired since context creation.</param>
+/// <param name="ConnectionsClosed">Connection leases released since context creation.</param>
+/// <param name="AvgConnectionHoldMs">Exponential weighted moving average of how long a connection lease is held, in milliseconds.</param>
 /// <param name="AvgConnectionOpenMs">Exponential weighted moving average of connection open duration in milliseconds.</param>
 /// <param name="AvgConnectionCloseMs">Exponential weighted moving average of connection close duration in milliseconds.</param>
-/// <param name="LongLivedConnections">Count of connections held longer than the configured threshold.</param>
+/// <param name="LongLivedConnections">Count of connection leases held longer than the configured threshold.</param>
 /// <param name="CommandsExecuted">Total commands that completed successfully.</param>
 /// <param name="CommandsFailed">Total commands that failed.</param>
 /// <param name="CommandsTimedOut">Commands that failed due to a timeout.</param>
@@ -81,4 +81,36 @@ public sealed record DatabaseMetrics(
     long ErrorConstraintViolations,
     long SessionInitCount,
     double AvgSessionInitMs,
-    double AvgFailedCommandMs = 0d);
+    double AvgFailedCommandMs = 0d)
+{
+    /// <summary>Gets whether the command P95/P99 values contain percentile data.</summary>
+    public bool CommandPercentilesAvailable { get; init; }
+
+    /// <summary>Gets whether the transaction P95/P99 values contain percentile data.</summary>
+    public bool TransactionPercentilesAvailable { get; init; }
+
+    /// <summary>Gets the exponential weighted moving average from reader acquisition until its first row, in milliseconds.</summary>
+    public double AvgReaderTimeToFirstRowMs { get; init; }
+
+    /// <summary>Gets the exponential weighted moving average from the first row until reader disposal, in milliseconds.</summary>
+    public double AvgReaderConsumptionMs { get; init; }
+
+    /// <summary>Gets the exponential weighted moving average of the complete reader lease lifetime, in milliseconds.</summary>
+    public double AvgReaderLeaseMs { get; init; }
+
+    /// <summary>Gets cumulative read/write requests admitted by the context.</summary>
+    public long ReadRequests { get; init; }
+    public long WriteRequests { get; init; }
+
+    /// <summary>Gets cumulative requests that waited for a pool slot.</summary>
+    public long ReadPoolWaits { get; init; }
+    public long WritePoolWaits { get; init; }
+
+    /// <summary>Gets cumulative pool acquisition timeouts.</summary>
+    public long ReadPoolTimeouts { get; init; }
+    public long WritePoolTimeouts { get; init; }
+
+    /// <summary>Gets cumulative mode-lock waits and timeouts.</summary>
+    public long ModeWaits { get; init; }
+    public long ModeTimeouts { get; init; }
+}

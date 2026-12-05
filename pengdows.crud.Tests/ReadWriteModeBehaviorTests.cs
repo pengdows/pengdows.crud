@@ -1,6 +1,7 @@
 #region
 
 using System;
+using System.Reflection;
 using pengdows.crud.configuration;
 using pengdows.crud.enums;
 using pengdows.crud.exceptions;
@@ -59,8 +60,25 @@ public class ReadWriteModeBehaviorTests
         Assert.Equal(PoolLabel.Writer, ex.PoolLabel);
     }
 
+    // SwitchingFromReadOnlyToReadWrite_EnablesReadAndWrite removed: ReadWriteMode is write-once,
+    // set from DatabaseContextConfiguration.ReadWriteMode during construction only. A post-
+    // construction change would flip _isReadConnection/_isWriteConnection while the connection
+    // string, pool sizing, and connection-strategy selection - all baked in at construction from
+    // the original mode - stayed as they were. The public setter is retained (obsolete) only for
+    // binary compatibility with 2.0.5 and does nothing once the value has been set.
     [Fact]
-    public void SwitchingFromReadOnlyToReadWrite_EnablesReadAndWrite()
+    public void ReadWriteMode_PublicSetter_IsRetainedForBinaryCompatibilityAndObsolete()
+    {
+        var property = typeof(DatabaseContext).GetProperty(nameof(DatabaseContext.ReadWriteMode));
+        Assert.NotNull(property);
+        Assert.True(property!.SetMethod?.IsPublic ?? false,
+            "ReadWriteMode.set shipped publicly in 2.0.5; removing it breaks binary compatibility.");
+        Assert.NotNull(property.SetMethod!.GetCustomAttribute<ObsoleteAttribute>());
+        Assert.Null(property.GetMethod!.GetCustomAttribute<ObsoleteAttribute>());
+    }
+
+    [Fact]
+    public void ReadWriteMode_PublicSetter_IsIgnoredAfterConstruction()
     {
         var cfg = new DatabaseContextConfiguration
         {
@@ -71,9 +89,8 @@ public class ReadWriteModeBehaviorTests
 
         ctx.ReadWriteMode = ReadWriteMode.ReadWrite;
 
-        Assert.Equal(ReadWriteMode.ReadWrite, ctx.ReadWriteMode);
-        Assert.False(ctx.IsReadOnlyConnection);
-        ctx.AssertIsReadConnection();
-        ctx.AssertIsWriteConnection();
+        Assert.Equal(ReadWriteMode.ReadOnly, ctx.ReadWriteMode);
+        Assert.True(ctx.IsReadOnlyConnection);
+        Assert.Throws<InvalidOperationException>(() => ctx.AssertIsWriteConnection());
     }
 }

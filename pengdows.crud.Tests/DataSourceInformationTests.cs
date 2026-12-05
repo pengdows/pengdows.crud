@@ -38,6 +38,7 @@ public static class DataSourceTestData
             SupportedDatabase.SqlServer => "SQL Server",
             SupportedDatabase.MySql => "MySQL",
             SupportedDatabase.AuroraMySql => "MySQL",
+            SupportedDatabase.SingleStore => "MySQL",
             SupportedDatabase.MariaDb => "MariaDB",
             SupportedDatabase.PostgreSql => "PostgreSQL",
             SupportedDatabase.AuroraPostgreSql => "PostgreSQL",
@@ -48,6 +49,12 @@ public static class DataSourceTestData
             SupportedDatabase.Firebird => "Firebird",
             SupportedDatabase.Oracle => "Oracle Database",
             SupportedDatabase.Snowflake => "Snowflake",
+            SupportedDatabase.SybaseASE => "Adaptive Server Enterprise",
+            // CONFIRMED live: GetSchema("DataSourceInformation").DataSourceProductName returns
+            // "MS Jet" for a real .accdb — see AccessDialect.cs's file-level AI SUMMARY.
+            // SchemaProductTokens matches on "ms jet", not "access", so the generic db.ToString()
+            // fallback below ("Access") would not resolve detection to AccessDialect here.
+            SupportedDatabase.Access => "MS Jet",
             _ => db.ToString()
         };
 
@@ -78,6 +85,7 @@ public static class DataSourceTestData
             SupportedDatabase.SqlServer => new SqlServerDialect(factory, NullLogger.Instance),
             SupportedDatabase.MySql => new MySqlDialect(factory, NullLogger.Instance),
             SupportedDatabase.AuroraMySql => new MySqlDialect(factory, NullLogger.Instance, SupportedDatabase.AuroraMySql),
+            SupportedDatabase.SingleStore => new MySqlDialect(factory, NullLogger.Instance, SupportedDatabase.SingleStore),
             SupportedDatabase.MariaDb => new MariaDbDialect(factory, NullLogger.Instance),
             SupportedDatabase.TiDb => new TiDbDialect(factory, NullLogger.Instance),
             SupportedDatabase.PostgreSql => new PostgreSqlDialect(factory, NullLogger.Instance),
@@ -89,10 +97,23 @@ public static class DataSourceTestData
             SupportedDatabase.Oracle => new OracleDialect(factory, NullLogger.Instance),
             SupportedDatabase.DuckDB => new DuckDbDialect(factory, NullLogger.Instance),
             SupportedDatabase.Snowflake => new SnowflakeDialect(factory, NullLogger.Instance),
+            SupportedDatabase.FlatFile => new FlatFileDialect(factory, NullLogger.Instance),
+            SupportedDatabase.SybaseASE => new SybaseAseDialect(factory, NullLogger.Instance),
+            SupportedDatabase.Db2 => new Db2Dialect(factory, NullLogger.Instance),
+            SupportedDatabase.Informix => new InformixDialect(factory, NullLogger.Instance),
+            SupportedDatabase.SapHana => new HanaDialect(factory, NullLogger.Instance),
+            SupportedDatabase.InterBase => new InterBaseDialect(factory, NullLogger.Instance),
+            SupportedDatabase.Spanner => new SpannerDialect(factory, NullLogger.Instance),
+            SupportedDatabase.Access => new AccessDialect(factory, NullLogger.Instance),
             _ => new Sql92Dialect(factory, NullLogger.Instance)
         };
 
-        var versionSql = dialect.GetVersionQuery();
+        // Mirrors SqlDialect.GetDatabaseVersionAsync's own fallback: when a dialect doesn't
+        // override GetVersionQuery() (e.g. FlatFile, which has no dedicated dialect yet and falls
+        // back to Sql92Dialect's empty default), the real code queries "SELECT version()" instead —
+        // the canned scalar must be registered under whichever query actually gets executed.
+        var rawVersionQuery = dialect.GetVersionQuery();
+        var versionSql = string.IsNullOrWhiteSpace(rawVersionQuery) ? "SELECT version()" : rawVersionQuery;
 
         var versionString = db switch
         {
@@ -114,6 +135,10 @@ public static class DataSourceTestData
             const string pgSettingsProbe =
                 "SELECT name FROM pg_settings WHERE name = 'yb_enable_optimizer_statistics' LIMIT 1";
             scalars[pgSettingsProbe] = DBNull.Value;
+
+            // DatabaseDetectionService's Spanner-vs-PostgreSQL discriminator counts Spanner's system
+            // schema: 0 on ordinary PostgreSQL (verified live; real Spanner returns 1).
+            scalars[pengdows.crud.@internal.DatabaseDetectionService.SpannerProbe] = 0L;
         }
 
         return (schema, scalars);
@@ -147,14 +172,24 @@ public class DataSourceInformationTests
         {
             SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql
                 or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb => "@",
-            SupportedDatabase.Oracle or SupportedDatabase.Snowflake => ":",
+            // pengdows.flatfile binds ISO SQL ":name" parameters (see
+            // FlatFileDialect.SupportsNamedParameters), same marker as Oracle/Snowflake.
+            SupportedDatabase.Oracle or SupportedDatabase.Snowflake or SupportedDatabase.FlatFile => ":",
             SupportedDatabase.DuckDB => "$",
+            // Informix's ADO.NET driver has no named-parameter support at all - positional "?"
+            // only (see InformixDialect.SupportsNamedParameters). SAP HANA likewise (confirmed
+            // live via DataSourceInformation.ParameterMarkerFormat == "?"). Access's OLE DB
+            // provider is positional-only too (confirmed live: ParameterMarkerFormat == "?").
+            SupportedDatabase.Informix or SupportedDatabase.SapHana or SupportedDatabase.Access => "?",
             _ => "@"
         };
         Assert.Equal(expectedMarker, info.ParameterMarker);
 
         // Assert: major version parsing
-        var expectedMajor = (db == SupportedDatabase.PostgreSql || db == SupportedDatabase.AuroraPostgreSql) ? 15 : 1;
+        var expectedMajor = (db == SupportedDatabase.PostgreSql || db == SupportedDatabase.AuroraPostgreSql) ? 15
+            // Real ServerVersion observed live from a real .accdb: "04.00.0000".
+            : db == SupportedDatabase.Access ? 4
+            : 1;
         Assert.Equal(expectedMajor, info.ParsedVersion?.Major);
 
         // Assert: merge support
@@ -163,7 +198,13 @@ public class DataSourceInformationTests
                        || db == SupportedDatabase.Snowflake
                        || (db == SupportedDatabase.Firebird && info.ParsedVersion?.Major >= 2)
                        || ((db == SupportedDatabase.PostgreSql || db == SupportedDatabase.AuroraPostgreSql) && info.ParsedVersion?.Major > 14)
-                       || (db == SupportedDatabase.YugabyteDb && info.ParsedVersion?.Major > 14);
+                       || (db == SupportedDatabase.YugabyteDb && info.ParsedVersion?.Major > 14)
+                       || db == SupportedDatabase.SybaseASE
+                       || db == SupportedDatabase.Db2
+                       || db == SupportedDatabase.SapHana
+                       || db == SupportedDatabase.Informix
+                       // pengdows.flatfile implements SQL:2003 MERGE (see FlatFileDialect.SupportsMerge).
+                       || db == SupportedDatabase.FlatFile;
         Assert.Equal(canMerge, info.SupportsMerge);
         Assert.NotEqual(!canMerge, info.SupportsMerge);
 
@@ -174,39 +215,60 @@ public class DataSourceInformationTests
             SupportedDatabase.AuroraPostgreSql,
             SupportedDatabase.CockroachDb,
             SupportedDatabase.YugabyteDb,
+            // Verified against a real Spanner Omni + PGAdapter instance: `INSERT ... ON CONFLICT
+            // (id) DO UPDATE`/`DO NOTHING` both execute correctly against Spanner's PostgreSQL
+            // interface, unlike MERGE (see SpannerDialect.SupportsMerge).
+            SupportedDatabase.Spanner,
             SupportedDatabase.Sqlite,
             SupportedDatabase.DuckDB
         }.Contains(db);
         Assert.Equal(canConflict, info.SupportsInsertOnConflict);
 
+        // SingleStore supports ON DUPLICATE KEY UPDATE as part of its MySQL wire-compatible SQL
+        // surface (documented SingleStore feature, not just an assumption from delegating to
+        // MySqlDialect).
         var canOnDuplicateKey = new[]
         {
             SupportedDatabase.MySql,
             SupportedDatabase.AuroraMySql,
             SupportedDatabase.MariaDb,
-            SupportedDatabase.TiDb
+            SupportedDatabase.TiDb,
+            SupportedDatabase.SingleStore
         }.Contains(db);
         Assert.Equal(canOnDuplicateKey, info.SupportsOnDuplicateKey);
 
         // Assert: proc wrap style
         var expectedWrap = db switch
         {
-            SupportedDatabase.SqlServer => ProcWrappingStyle.Exec,
+            SupportedDatabase.SqlServer or SupportedDatabase.SybaseASE => ProcWrappingStyle.Exec,
             SupportedDatabase.Oracle => ProcWrappingStyle.Oracle,
             SupportedDatabase.MySql or SupportedDatabase.AuroraMySql
-                or SupportedDatabase.MariaDb or SupportedDatabase.Snowflake => ProcWrappingStyle.Call,
+                or SupportedDatabase.MariaDb or SupportedDatabase.Snowflake
+                or SupportedDatabase.SingleStore or SupportedDatabase.Db2
+                or SupportedDatabase.SapHana => ProcWrappingStyle.Call,
+            SupportedDatabase.Informix => ProcWrappingStyle.Informix,
             SupportedDatabase.TiDb => ProcWrappingStyle.None,
             SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql
                 or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb => ProcWrappingStyle.PostgreSQL,
-            SupportedDatabase.Firebird => ProcWrappingStyle.ExecuteProcedure,
+            SupportedDatabase.Firebird or SupportedDatabase.InterBase => ProcWrappingStyle.ExecuteProcedure,
             _ => ProcWrappingStyle.None
         };
         var expectedRequiresStoredProcParameterNameMatch = db switch
         {
+            // Informix has no named parameters at all (positional ? only) and no stored-procedure
+            // support (ProcWrappingStyle.None), so there is nothing to name-match against. FlatFile
+            // binds :name but has no stored procedures either. SAP HANA has no named parameters,
+            // even though it DOES support stored procedures (ProcWrappingStyle.Call) - same
+            // "nothing to name-match" conclusion for a different reason. Access matches Informix's
+            // reasoning exactly: positional ? only, no ADO.NET-invocable stored procedures at all.
+            SupportedDatabase.FlatFile or SupportedDatabase.Informix or SupportedDatabase.SapHana
+                or SupportedDatabase.Access => false,
             SupportedDatabase.Firebird or SupportedDatabase.Sqlite or SupportedDatabase.SqlServer
                 or SupportedDatabase.MySql or SupportedDatabase.AuroraMySql
                 or SupportedDatabase.MariaDb or SupportedDatabase.DuckDB
-                or SupportedDatabase.TiDb or SupportedDatabase.Snowflake => false,
+                or SupportedDatabase.TiDb or SupportedDatabase.Snowflake
+                or SupportedDatabase.SingleStore or SupportedDatabase.SybaseASE
+                or SupportedDatabase.Db2 or SupportedDatabase.InterBase => false,
             SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql
                 or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb
                 or SupportedDatabase.Oracle => true,
@@ -216,8 +278,14 @@ public class DataSourceInformationTests
         Assert.Equal(expectedWrap, info.ProcWrappingStyle);
 
         // Assert: named parameters flags
-        Assert.True(info.SupportsNamedParameters);
-        Assert.True(info.SupportsNamedParameters);
+        // Informix's ADO.NET driver has no named-parameter support at all (see
+        // InformixDialect.SupportsNamedParameters), nor does SAP HANA's (confirmed live via
+        // DataSourceInformation.ParameterMarkerFormat == "?"). Access's OLE DB provider is
+        // positional-only too (confirmed live: ParameterMarkerFormat == "?"). FlatFile binds
+        // ":name" (see FlatFileDialect.SupportsNamedParameters).
+        var expectedSupportsNamedParameters = db != SupportedDatabase.Informix && db != SupportedDatabase.SapHana
+            && db != SupportedDatabase.Access;
+        Assert.Equal(expectedSupportsNamedParameters, info.SupportsNamedParameters);
         Assert.Equal(expectedRequiresStoredProcParameterNameMatch, info.RequiresStoredProcParameterNameMatch);
 
         // Assert: output parameter limits
@@ -226,9 +294,10 @@ public class DataSourceInformationTests
             SupportedDatabase.SqlServer => 1024,
             SupportedDatabase.MySql or SupportedDatabase.AuroraMySql
                 or SupportedDatabase.MariaDb or SupportedDatabase.TiDb
-                or SupportedDatabase.Snowflake => 65535,
+                or SupportedDatabase.Snowflake or SupportedDatabase.SingleStore => 65535,
             SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql
-                or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb => 100,
+                or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb
+                or SupportedDatabase.Spanner => 100,
             SupportedDatabase.Oracle => 1024,
             SupportedDatabase.Sqlite => 0,
             SupportedDatabase.Firebird => 1499,
@@ -251,7 +320,18 @@ public class DataSourceInformationTests
         var info = new DataSourceInformation(dialect);
 
         var result = dialect.GetDatabaseVersion(tracked);
-        var expected = scalars.Values.First().ToString();
+
+        // FlatFile, InterBase, and Access have no version()-style SQL function at all — their
+        // dialects read ADO.NET's standard ServerVersion property directly instead of executing a
+        // canned scalar query (see FlatFileDialect.GetDatabaseVersionAsync; InterBaseDialect.cs's
+        // ServerVersion-based override — confirmed live that neither Firebird's rdb$get_context
+        // nor a mon$-table equivalent exists in InterBase 15; AccessDialect.cs's identical
+        // ServerVersion-based override — confirmed live that Jet SQL has no version()-style
+        // function either). Every other dialect still executes a dialect-specific SQL version
+        // query, matched against the canned scalar below.
+        var expected = db is SupportedDatabase.FlatFile or SupportedDatabase.InterBase or SupportedDatabase.Access
+            ? tracked.ServerVersion
+            : scalars.Values.First().ToString();
         Assert.Equal(expected, result);
     }
 

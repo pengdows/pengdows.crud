@@ -138,22 +138,24 @@ public class SqlContainerTests : SqlLiteContextTestBase, IDisposable
     }
 
     [Fact]
-    public void SetParameterValue_Decimal_DoesNotChangePrecisionOrScale()
+    public void SetParameterValue_Decimal_BindsAsTheDialectWould()
     {
-        // SQLite stores DECIMAL as REAL (double); the dialect converts DbType.Decimal →
-        // DbType.Double so the value binds correctly.  Precision/Scale are therefore 0.
-        // SetParameterValue must not modify those metadata fields.
+        // SQLite binds a decimal as a REAL when a double holds it exactly, else as exact text
+        // (TYPE-002/REV-058). A reassigned decimal switches representation and DbType with it:
+        // System.Data.SQLite binds by DbType, not by the value's type (confirmed live).
         var container = Context.CreateSqlContainer();
         var param = container.AddParameterWithValue(DbType.Decimal, 0m);
 
-        // SQLite decimal → double: no precision/scale semantics
         Assert.Equal(DbType.Double, param.DbType);
         Assert.Equal((byte)0, param.Precision);
         Assert.Equal((byte)0, param.Scale);
 
-        container.SetParameterValue(param.ParameterName, 19.99m);
+        container.SetParameterValue(param.ParameterName, -1234567890123456.0123456789m);
+        Assert.Equal("-1234567890123456.0123456789", param.Value);
+        Assert.Equal(DbType.String, param.DbType);
 
-        // Metadata unchanged after value update
+        container.SetParameterValue(param.ParameterName, 19.99m);
+        Assert.Equal(19.99d, param.Value);
         Assert.Equal(DbType.Double, param.DbType);
         Assert.Equal((byte)0, param.Precision);
         Assert.Equal((byte)0, param.Scale);

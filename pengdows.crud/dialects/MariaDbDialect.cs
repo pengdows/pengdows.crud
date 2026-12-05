@@ -14,7 +14,8 @@
 //   * OFFSET/FETCH syntax in 10.6+ (MySQL never supported it)
 //   * Version numbering is 10.x era (different from MySQL's simple major versioning);
 //     DetermineStandardCompliance uses MariaDB-specific major/minor thresholds
-// - Uses LAST_INSERT_ID() for returning generated IDs.
+// - Generated IDs: INSERT ... RETURNING from 10.5; before that the id is read from the
+//   INSERT's own reply (ReaderInsertedId). LAST_INSERT_ID() is only the fallback query.
 // - Session settings: Inherits ANSI_QUOTES mode from MySqlDialect.
 // - AUTO_INCREMENT for identity columns.
 // =============================================================================
@@ -22,6 +23,7 @@
 using System.Data.Common;
 using Microsoft.Extensions.Logging;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions.translators;
 using pengdows.crud.infrastructure;
 using pengdows.crud.wrappers;
 
@@ -45,11 +47,15 @@ namespace pengdows.crud.dialects;
 /// <item><description>No <c>INSERT ... AS</c> alias syntax for upserts</description></item>
 /// <item><description>Prepared statements enabled by default (vs conservative MySQL default)</description></item>
 /// <item><description>OFFSET/FETCH syntax supported in 10.6+ (MySQL never supported it)</description></item>
+/// <item><description><c>INSERT ... RETURNING</c> in 10.5+ (MySQL has none), used for generated ids</description></item>
 /// <item><description>Version numbering uses 10.x era scheme; <see cref="DetermineStandardCompliance"/> uses MariaDB-specific major/minor thresholds</description></item>
 /// </list>
 /// </remarks>
 internal class MariaDbDialect : MySqlDialect
 {
+    // MariaDB 11.7+ names its conversion functions VEC_FromText and VEC_ToText.
+    internal override string VectorFromTextFunction => "VEC_FromText";
+    internal override string VectorToTextFunction => "VEC_ToText";
     // MariaDB uses tx_read_only (the original MySQL name); transaction_read_only was added
     // as an alias in MySQL 5.7.20 but MariaDB never adopted it — using it on MariaDB 10.x
     // raises "Unknown system variable 'transaction_read_only'".
@@ -84,6 +90,25 @@ internal class MariaDbDialect : MySqlDialect
         return "SELECT LAST_INSERT_ID()";
     }
 
+    // MariaDB added INSERT ... RETURNING in 10.5. From there the generated id comes back inline;
+    // before that (or before detection) it is read from the INSERT's own reply. Same pattern as
+    // SqliteDialect's 3.35 RETURNING gate.
+    public override bool SupportsInsertReturning => IsInitialized && IsAtLeast(10, 5);
+
+    public override GeneratedKeyPlan GetGeneratedKeyPlan()
+    {
+        return SupportsInsertReturning ? GeneratedKeyPlan.Returning : GeneratedKeyPlan.ReaderInsertedId;
+    }
+
+    [System.Obsolete("Takes a raw DbCommand, and DbCommand.Connection exposes a connection, so this member leaves the public surface in 3.0 (it becomes internal). It is only used by the library for generated keys.")]
+    public override object? GetLastInsertedIdFromCommand(DbCommand? command)
+    {
+        var value = base.GetLastInsertedIdFromCommand(command);
+        return value is long signedValue && signedValue < 0
+            ? unchecked((ulong)signedValue)
+            : value;
+    }
+
     public override bool SupportsIdentityColumns => true; // AUTO_INCREMENT
 
     // MariaDB does not provide a native JSON type; JSON is mapped to LONGTEXT
@@ -96,9 +121,9 @@ internal class MariaDbDialect : MySqlDialect
     // MariaDB does not support INSERT ... AS alias for ON DUPLICATE KEY UPDATE.
     public override string? UpsertIncomingAlias => null;
 
-    public override async Task<string?> GetProductNameAsync(ITrackedConnection connection)
+    internal override async Task<string?> GetProductNameCoreAsync(ITrackedConnection connection, bool useAsync)
     {
-        var name = await base.GetProductNameAsync(connection).ConfigureAwait(false);
+        var name = await base.GetProductNameCoreAsync(connection, useAsync).ConfigureAwait(false);
         if (!string.IsNullOrEmpty(name) && name!.IndexOf("mysql", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             return "MariaDB";
@@ -136,31 +161,12 @@ internal class MariaDbDialect : MySqlDialect
         return SqlStandardLevel.Sql92;
     }
 
-    public override string GetFinalSessionSettings(bool readOnly)
-    {
-        // 1 RTT / 1 Command Optimization: Combine sql_mode and session-persistent read-only intent.
-        // MariaDB uses tx_read_only, so we MUST override the MySqlDialect implementation
-        // that hardcodes transaction_read_only.
-        var baseline = GetBaseSessionSettings();
-        var intent = readOnly ? MariaDbReadOnlySql : MariaDbReadWriteSql;
+    // MariaDB's variable is tx_read_only; the read-only diff itself is the MySQL-family rule.
+    protected override string ReadOnlyVariableName => "tx_read_only";
+    protected override string ReadOnlySwitchStatement => MariaDbReadOnlySql;
+    protected override string ReadWriteSwitchStatement => MariaDbReadWriteSql;
 
-        return baseline.TrimEnd(';') + "; " + intent;
-    }
-
-    public override string GetReadOnlySessionSettings() => MariaDbReadOnlySql;
-
-    internal override string? GetReadOnlyTransactionResetSql() => MariaDbReadWriteSql;
-
-    public override void TryEnterReadOnlyTransaction(ITransactionContext transaction)
-    {
-        TryExecuteReadOnlySql(transaction, MariaDbReadOnlySql, "MariaDB");
-    }
-
-    public override ValueTask TryEnterReadOnlyTransactionAsync(ITransactionContext transaction,
-        CancellationToken cancellationToken = default)
-    {
-        return TryExecuteReadOnlySqlAsync(transaction, MariaDbReadOnlySql, "MariaDB", cancellationToken);
-    }
+    protected override string? ReadOnlyTransactionSql => MariaDbReadOnlySql;
 
     private bool IsAtLeast(int major, int minor)
     {
@@ -177,4 +183,18 @@ internal class MariaDbDialect : MySqlDialect
     // SupportsExternalPooling, PoolingSettingName inherited from MySqlDialect -> base (true, "Pooling")
     public override string? MinPoolSizeSettingName => "Min Pool Size";
     public override string? MaxPoolSizeSettingName => "Max Pool Size";
+
+    // REV-039: MySQL's internal spatial format in both directions. MySQL's JSON mapping has never
+    // been keyed on MariaDB.
+    internal static DatabaseTraits CreateMariaDbTraits() =>
+        new(SupportedDatabase.MariaDb, MySqlFamilyExceptionTranslator)
+        {
+            NativeColumnRead = MySqlDialect.MySqlNativeColumnRead,
+            SpatialFormat = SpatialWireFormat.LittleEndianSridPrefixedWkb,
+            RegisterTypeMappings = registry =>
+            {
+                RegisterInternalFormatSpatialMappings(registry, SupportedDatabase.MariaDb);
+                MySqlDialect.RegisterBitStringMapping(registry, SupportedDatabase.MariaDb);
+            }
+        };
 }

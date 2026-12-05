@@ -14,7 +14,7 @@
 //   * Parse(): Validates and creates from JSON string
 //   * FromObject<T>(): Serializes any object to JsonValue
 // - ToObject<T>(): Deserializes JsonValue back to typed object.
-// - Implicit conversions to/from string, JsonDocument, JsonElement.
+// - Implicit conversions from string, JsonDocument, JsonElement, and to string.
 // - Optimized for PostgreSQL jsonb, MySQL JSON, SQL Server JSON support.
 // - Thread-safe and immutable (though JsonDocument needs care with disposal).
 // =============================================================================
@@ -57,6 +57,9 @@ public readonly struct JsonValue : IEquatable<JsonValue>
     /// <summary>
     /// Get the JSON as a string. Lazy serialization if from JsonDocument/JsonElement.
     /// </summary>
+    /// <summary>True for default(JsonValue), which holds no JSON at all.</summary>
+    internal bool IsDefault => _rawJson == null && _document == null && !_element.HasValue;
+
     public string AsString()
     {
         if (_rawJson != null)
@@ -101,8 +104,15 @@ public readonly struct JsonValue : IEquatable<JsonValue>
             return _element.Value;
         }
 
-        using var doc = AsDocument();
-        return doc.RootElement.Clone();
+        // The caller owns a document passed to the constructor — clone from it without disposing.
+        if (_document != null)
+        {
+            return _document.RootElement.Clone();
+        }
+
+        // Only a document parsed here is ours to dispose.
+        using var parsed = AsDocument();
+        return parsed.RootElement.Clone();
     }
 
     /// <summary>

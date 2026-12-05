@@ -311,6 +311,25 @@ public class PengdowsMetricsObserverTests
         Assert.Equal(2, seen.Count); // exactly one measurement per tracked context
     }
 
+    [Fact]
+    public void Track_TenantNamedContextsOnSameProvider_UsesOneBoundedDatabaseNameTag()
+    {
+        var meterName = "test.cardinality." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
+        using var first = new DatabaseContext(MakeConfig("tenant-a"), new fakeDbFactory(SupportedDatabase.Sqlite));
+        using var second = new DatabaseContext(MakeConfig("tenant-b"), new fakeDbFactory(SupportedDatabase.Sqlite));
+        using var observer = new PengdowsMetricsObserver(meter);
+        observer.Track(first);
+        observer.Track(second);
+
+        var seen = new List<string>();
+        using var listener = MakeGaugeListener(meterName, seen);
+        listener.RecordObservableInstruments();
+
+        Assert.Equal(2, seen.Count);
+        Assert.All(seen, tag => Assert.Equal("SQLite", tag, ignoreCase: true));
+    }
+
     // ── Default meter uses assembly version, not a hardcoded string ───────
     // RED: constructor hardcodes "2.0.1" — mismatch with assembly version.
     [Fact]
@@ -353,7 +372,9 @@ public class PengdowsMetricsObserverTests
             .BuildServiceProvider();
 
         foreach (var svc in sp.GetServices<IHostedService>())
+        {
             await svc.StartAsync(CancellationToken.None);
+        }
 
         using var ctx = new DatabaseContext(MakeConfig("created-tenant"), factory);
         fakeRegistry.SimulateContextCreated(ctx);
@@ -362,7 +383,9 @@ public class PengdowsMetricsObserverTests
         Assert.True(observer.IsTracking(ctx));
 
         foreach (var svc in sp.GetServices<IHostedService>().Reverse())
+        {
             await svc.StopAsync(CancellationToken.None);
+        }
     }
 
     // ── TelemetryService subscribes to ITenantContextRegistry.ContextRemoved ─
@@ -382,7 +405,9 @@ public class PengdowsMetricsObserverTests
             .BuildServiceProvider();
 
         foreach (var svc in sp.GetServices<IHostedService>())
+        {
             await svc.StartAsync(CancellationToken.None);
+        }
 
         using var ctx = new DatabaseContext(MakeConfig("removed-tenant"), factory);
         fakeRegistry.SimulateContextCreated(ctx);
@@ -394,7 +419,9 @@ public class PengdowsMetricsObserverTests
         Assert.False(observer.IsTracking(ctx));
 
         foreach (var svc in sp.GetServices<IHostedService>().Reverse())
+        {
             await svc.StopAsync(CancellationToken.None);
+        }
     }
 
     // ── TelemetryService unsubscribes from registry on stop ──────────────
@@ -414,9 +441,14 @@ public class PengdowsMetricsObserverTests
             .BuildServiceProvider();
 
         foreach (var svc in sp.GetServices<IHostedService>())
+        {
             await svc.StartAsync(CancellationToken.None);
+        }
+
         foreach (var svc in sp.GetServices<IHostedService>().Reverse())
+        {
             await svc.StopAsync(CancellationToken.None);
+        }
 
         // After stop, ContextCreated must no longer reach the observer
         using var ctx = new DatabaseContext(MakeConfig("after-stop-tenant"), factory);
@@ -468,7 +500,6 @@ public class PengdowsMetricsObserverTests
         await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
 
         await anySeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.Delay(50);
 
         Assert.Equal(1L, Interlocked.Read(ref totalDelta));
     }
@@ -605,6 +636,9 @@ public class PengdowsMetricsObserverTests
     [InlineData("pengdows.db.client.transactions.duration.p95")]
     [InlineData("pengdows.db.client.transactions.duration.p99")]
     [InlineData("pengdows.db.client.session.init_duration.avg")]
+    [InlineData("pengdows.db.client.reader.time_to_first_row.avg")]
+    [InlineData("pengdows.db.client.reader.consumption_duration.avg")]
+    [InlineData("pengdows.db.client.reader.lease_duration.avg")]
     [InlineData("pengdows.db.client.pool.hold_duration.avg")]
     // New int gauges
     [InlineData("pengdows.db.client.connections.peak")]
@@ -658,6 +692,9 @@ public class PengdowsMetricsObserverTests
     [InlineData("pengdows.db.client.transactions.duration.p95")]
     [InlineData("pengdows.db.client.transactions.duration.p99")]
     [InlineData("pengdows.db.client.session.init_duration.avg")]
+    [InlineData("pengdows.db.client.reader.time_to_first_row.avg")]
+    [InlineData("pengdows.db.client.reader.consumption_duration.avg")]
+    [InlineData("pengdows.db.client.reader.lease_duration.avg")]
     [InlineData("pengdows.db.client.pool.hold_duration.avg")]
     public void NewDoubleGauge_EmitsMeasurementOnPoll(string gaugeName)
     {
@@ -834,14 +871,15 @@ public class PengdowsMetricsObserverTests
 
         using (var txn = ctx.BeginTransaction())
         {
-            await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
+            // Read through the transaction: in DbMode.SingleConnection a read through the plain
+            // context while the transaction is open is rejected.
+            await txn.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
             txn.Commit();
         }
         // Second command fires MetricsUpdated with the post-commit snapshot
         await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
 
         await commandSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.Delay(50);
 
         Assert.True(Interlocked.Read(ref totalCommitted) >= 1,
             "Expected transactions.committed delta >= 1 after commit");
@@ -884,16 +922,277 @@ public class PengdowsMetricsObserverTests
 
         using (var txn = ctx.BeginTransaction())
         {
-            await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
+            // Read through the transaction: in DbMode.SingleConnection a read through the plain
+            // context while the transaction is open is rejected.
+            await txn.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
             txn.Rollback();
         }
         await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
 
         await commandSeen.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.Delay(50);
 
         Assert.True(Interlocked.Read(ref totalRolledBack) >= 1,
             "Expected transactions.rolled_back delta >= 1 after rollback");
+    }
+
+    // =========================================================================
+    // OTel semantic-convention metrics — additive, alongside the custom names above
+    // =========================================================================
+
+    // ── db.client.operation.duration histogram ─────────────────────────────
+    // RED: no such instrument exists yet — no measurement will ever be seen.
+    [Fact]
+    public async Task OperationDurationHistogram_RecordsMeasurement_ForTrackedContext_OnSuccess()
+    {
+        var meterName = "test.opdur.ok." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var ctx = new DatabaseContext(MakeConfig("opdur-ok"), factory);
+        using var observer = new PengdowsMetricsObserver(meter);
+        observer.Track(ctx);
+
+        double? seenDuration = null;
+        string? seenSystem = null;
+        string? seenErrorType = "unset";
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (inst, l) =>
+        {
+            if (inst.Meter.Name == meterName)
+            {
+                l.EnableMeasurementEvents(inst);
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((inst, val, tags, _) =>
+        {
+            if (inst.Name == "db.client.operation.duration")
+            {
+                seenDuration = val;
+                seenSystem = GetTagValue(tags, "db.system.name");
+                seenErrorType = GetTagValue(tags, "error.type");
+            }
+        });
+        listener.Start();
+
+        await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
+
+        Assert.NotNull(seenDuration);
+        Assert.True(seenDuration >= 0);
+        Assert.Equal("sqlite", seenSystem);
+        Assert.Null(seenErrorType);
+    }
+
+    // RED: no error.type tagging exists yet.
+    [Fact]
+    public async Task OperationDurationHistogram_RecordsErrorType_OnFailure()
+    {
+        var meterName = "test.opdur.err." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        factory.SetGlobalPersistentScalarException(new InvalidOperationException("boom"));
+        using var ctx = new DatabaseContext(MakeConfig("opdur-err"), factory);
+        using var observer = new PengdowsMetricsObserver(meter);
+        observer.Track(ctx);
+
+        string? seenErrorType = null;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (inst, l) =>
+        {
+            if (inst.Meter.Name == meterName)
+            {
+                l.EnableMeasurementEvents(inst);
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((inst, _, tags, _) =>
+        {
+            if (inst.Name == "db.client.operation.duration")
+            {
+                seenErrorType = GetTagValue(tags, "error.type");
+            }
+        });
+        listener.Start();
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+            await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>());
+
+        Assert.NotNull(seenErrorType);
+    }
+
+    // ── Isolation: Activities from an untracked context must not be recorded ──
+    // This is the reason the pengdows.context_id tag exists — without a per-context
+    // filter, this histogram would pick up every pengdows.crud Activity process-wide,
+    // including ones from concurrently-running, unrelated tests.
+    // RED: no filtering exists yet (instrument doesn't exist at all).
+    [Fact]
+    public async Task OperationDurationHistogram_IgnoresActivity_FromUntrackedContext()
+    {
+        var meterName = "test.opdur.untracked." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var trackedCtx = new DatabaseContext(MakeConfig("opdur-tracked"), factory);
+        using var untrackedCtx = new DatabaseContext(MakeConfig("opdur-untracked"), factory);
+        using var observer = new PengdowsMetricsObserver(meter);
+        observer.Track(trackedCtx); // untrackedCtx is deliberately never tracked
+
+        var measurementCount = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (inst, l) =>
+        {
+            if (inst.Meter.Name == meterName)
+            {
+                l.EnableMeasurementEvents(inst);
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((inst, _, _, _) =>
+        {
+            if (inst.Name == "db.client.operation.duration")
+            {
+                Interlocked.Increment(ref measurementCount);
+            }
+        });
+        listener.Start();
+
+        await untrackedCtx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
+
+        Assert.Equal(0, measurementCount);
+    }
+
+    // ── db.client.connection.* pool metrics (additive, alongside custom names) ─
+    [Theory]
+    [InlineData("db.client.connection.count")]
+    [InlineData("db.client.connection.max")]
+    [InlineData("db.client.connection.pending_requests")]
+    [InlineData("db.client.connection.timeouts")]
+    public void SemconvPoolInstrument_IsPublished(string instrumentName)
+    {
+        var meterName = "test.semconv.inst." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
+
+        var seen = false;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (inst, _) =>
+        {
+            if (inst.Meter.Name == meterName && inst.Name == instrumentName)
+            {
+                seen = true;
+            }
+        };
+        listener.Start();
+
+        using var observer = new PengdowsMetricsObserver(meter);
+
+        Assert.True(seen, $"Instrument '{instrumentName}' was not published");
+    }
+
+    [Fact]
+    public void ConnectionCount_EmitsUsedState_WithPoolNameTag()
+    {
+        var meterName = "test.semconv.count." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var ctx = new DatabaseContext(MakeConfig("semconv-count"), factory);
+        using var observer = new PengdowsMetricsObserver(meter);
+        observer.Track(ctx);
+
+        var states = new List<string?>();
+        var poolNames = new List<string?>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (inst, l) =>
+        {
+            if (inst.Meter.Name == meterName)
+            {
+                l.EnableMeasurementEvents(inst);
+            }
+        };
+        listener.SetMeasurementEventCallback<int>((inst, _, tags, _) =>
+        {
+            if (inst.Name == "db.client.connection.count")
+            {
+                states.Add(GetTagValue(tags, "db.client.connection.state"));
+                poolNames.Add(GetTagValue(tags, "db.client.connection.pool.name"));
+            }
+        });
+        listener.Start();
+        listener.RecordObservableInstruments();
+
+        Assert.Equal(2, states.Count); // reader + writer pool
+        Assert.All(states, s => Assert.Equal("used", s));
+        Assert.All(poolNames, Assert.NotNull);
+    }
+
+    [Fact]
+    public void ConnectionTimeouts_ObservableCounter_EmitsPerPool()
+    {
+        var meterName = "test.semconv.timeouts." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var ctx = new DatabaseContext(MakeConfig("semconv-timeouts"), factory);
+        using var observer = new PengdowsMetricsObserver(meter);
+        observer.Track(ctx);
+
+        var count = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (inst, l) =>
+        {
+            if (inst.Meter.Name == meterName)
+            {
+                l.EnableMeasurementEvents(inst);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((inst, _, _, _) =>
+        {
+            if (inst.Name == "db.client.connection.timeouts")
+            {
+                Interlocked.Increment(ref count);
+            }
+        });
+        listener.Start();
+        listener.RecordObservableInstruments();
+
+        Assert.Equal(2, count); // reader + writer pool
+    }
+
+    // ── db.system.name mapping ──────────────────────────────────────────────
+    [Theory]
+    [InlineData(SupportedDatabase.Sqlite, "sqlite")]
+    [InlineData(SupportedDatabase.PostgreSql, "postgresql")]
+    [InlineData(SupportedDatabase.SqlServer, "microsoft.sql_server")]
+    [InlineData(SupportedDatabase.Oracle, "oracle.db")]
+    [InlineData(SupportedDatabase.Firebird, "firebirdsql")]
+    [InlineData(SupportedDatabase.MySql, "mysql")]
+    [InlineData(SupportedDatabase.MariaDb, "mariadb")]
+    [InlineData(SupportedDatabase.CockroachDb, "cockroachdb")]
+    [InlineData(SupportedDatabase.DuckDB, "duckdb")]
+    [InlineData(SupportedDatabase.Db2, "ibm.db2")]
+    [InlineData(SupportedDatabase.SybaseASE, "sap.ase")]
+    [InlineData(SupportedDatabase.SingleStore, "singlestore")]
+    [InlineData(SupportedDatabase.FlatFile, "flatfile")]
+    [InlineData(SupportedDatabase.Unknown, "other_sql")]
+    public void DbSystemNameMapper_MapsToOTelRegistryValues(SupportedDatabase product, string expected)
+    {
+        Assert.Equal(expected, DbSystemNameMapper.Map(product));
+    }
+
+    /// <summary>
+    /// Guards against the exact silent-omission failure mode a hand-maintained switch invites:
+    /// a new <see cref="SupportedDatabase"/> value added without ever updating
+    /// <see cref="DbSystemNameMapper"/> compiles clean and silently falls through to the generic
+    /// <c>"other_sql"</c> fallback — indistinguishable from a deliberate choice. This test
+    /// iterates every real value (excluding <see cref="SupportedDatabase.Unknown"/>, whose
+    /// fallback IS the deliberate, correct answer) and fails loudly if any of them resolve to
+    /// the fallback instead of an explicit mapping.
+    /// </summary>
+    [Fact]
+    public void DbSystemNameMapper_NoRealProductSilentlyFallsThroughToOtherSql()
+    {
+        foreach (SupportedDatabase product in Enum.GetValues(typeof(SupportedDatabase)))
+        {
+            if (product == SupportedDatabase.Unknown)
+            {
+                continue;
+            }
+
+            Assert.NotEqual("other_sql", DbSystemNameMapper.Map(product));
+        }
     }
 
     // ── Test double for ITenantContextRegistry ────────────────────────────
@@ -905,8 +1204,12 @@ public class PengdowsMetricsObserverTests
         public event Action<IDatabaseContext>? ContextRemoved;
 
         public IDatabaseContext GetContext(string tenant) => throw new NotSupportedException();
+        public ITenantContextLease AcquireLease(string tenant) => throw new NotSupportedException();
         public void Invalidate(string tenant) => throw new NotSupportedException();
         public void InvalidateAll() => throw new NotSupportedException();
+
+        public Task<ITenantContextLease> AcquireLeaseAsync(string tenant, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         public void SimulateContextCreated(IDatabaseContext ctx) => ContextCreated?.Invoke(ctx);
         public void SimulateContextRemoved(IDatabaseContext ctx) => ContextRemoved?.Invoke(ctx);

@@ -59,7 +59,7 @@ public class ReadOnlySessionSettingsTests
         };
         var factory = new fakeDbFactory(db);
         using var ctx = new DatabaseContext(config, factory);
-        Assert.Contains(expected, ctx.GetSessionSettingsPreamble());
+        Assert.Contains(expected, ctx.GetBaseSessionSettings() + ctx.GetReadOnlySessionSettings());
     }
 
     [Theory]
@@ -77,13 +77,16 @@ public class ReadOnlySessionSettingsTests
         };
         var factory = new fakeDbFactory(db);
         using var ctx = new DatabaseContext(config, factory);
-        Assert.DoesNotContain(expected, ctx.GetSessionSettingsPreamble());
+        Assert.DoesNotContain(expected, ctx.GetBaseSessionSettings());
     }
 
     // Regression guard: these dialects must NOT produce session SQL for read-only enforcement —
     // they rely on connection string parameters (access_mode, Mode=ReadOnly) or server permissions.
+    // SQLite's session settings do carry "PRAGMA query_only = OFF" (put back on every checkout, because a caller can
+    // leave it ON on a pooled connection); turning it ON is what must never appear, since SQLite then refuses
+    // BEGIN IMMEDIATE and a read transaction could not begin (SqliteQueryOnlySessionTests).
     [Theory]
-    [InlineData(SupportedDatabase.Sqlite, "PRAGMA query_only")]
+    [InlineData(SupportedDatabase.Sqlite, "PRAGMA query_only = ON")]
     [InlineData(SupportedDatabase.DuckDB, "SET access_mode")]
     [InlineData(SupportedDatabase.Snowflake, "TRANSACTION_READ_ONLY")]
     public void GetFinalSessionSettings_ReadOnly_DoesNotContainRemovedSql(
@@ -122,8 +125,10 @@ public class ReadOnlySessionSettingsTests
         Assert.Contains("foreign_keys", settings, StringComparison.OrdinalIgnoreCase);
     }
 
+    // REL-005: journal_mode = WAL is stored in the database file, so it is not a per-connection
+    // setting; it runs once per context from GetDatabaseInitializationSql (never read-only).
     [Fact]
-    public void SqliteDialect_GetConnectionSessionSettings_ReadWrite_IncludesWalPragma()
+    public void SqliteDialect_GetConnectionSessionSettings_ReadWrite_ExcludesWalPragma()
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var dialect = new SqliteDialect(factory, NullLogger<SqliteDialect>.Instance);
@@ -131,8 +136,19 @@ public class ReadOnlySessionSettingsTests
 
         var settings = dialect.GetConnectionSessionSettings(ctx, readOnly: false);
 
-        Assert.Contains("journal_mode", settings, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("WAL", settings, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("journal_mode", settings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("foreign_keys", settings, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("journal_mode", dialect.GetFinalSessionSettings(false), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("journal_mode", dialect.GetFinalSessionSettings(true), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SqliteDialect_DatabaseInitializationSql_SetsWal()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        var dialect = new SqliteDialect(factory, NullLogger<SqliteDialect>.Instance);
+
+        Assert.Equal("PRAGMA journal_mode = WAL;", dialect.GetDatabaseInitializationSql());
     }
 
     private static SqlDialect CreateDialect(SupportedDatabase database, fakeDbFactory factory)

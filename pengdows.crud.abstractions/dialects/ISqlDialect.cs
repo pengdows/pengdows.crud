@@ -38,6 +38,7 @@ public interface ISqlDialect
     /// </summary>
     /// <param name="ordinal">Position of the parameter in the command.</param>
     /// <returns>Properly formatted parameter marker.</returns>
+    [Obsolete("Undocumented plumbing; removed in 3.0. Use ISqlContainer.MakeParameterName for a bound parameter.", false)]
     string ParameterMarkerAt(int ordinal);
 
     /// <summary>
@@ -65,7 +66,8 @@ public interface ISqlDialect
 
     /// <summary>
     /// Maximum number of rows allowed in a single multi-row INSERT statement.
-    /// SQL Server: 1000; most others: no specific row limit beyond parameter count.
+    /// Defaults to 1000 (including SQL Server); SQLite has no row limit beyond parameter count,
+    /// and Snowflake allows 16384.
     /// </summary>
     int MaxRowsPerBatch { get; }
 
@@ -73,6 +75,11 @@ public interface ISqlDialect
     /// Whether this dialect supports multi-row INSERT via VALUES (..., ...), (..., ...) syntax.
     /// </summary>
     bool SupportsBatchInsert { get; }
+
+    // SupportsArrayBinding lives on the internal SqlDialect base class, not here — like
+    // RequiresConnectionPoolResetForDdl/RequiresExplicitRollbackAfterFailedWrite, it's a
+    // SqlContainer/TableGateway execution-strategy implementation detail, not a caller-observable
+    // capability, so it deliberately stays off the public interface.
 
     /// <summary>
     /// Builds a multi-row INSERT statement structure for the dialect.
@@ -121,6 +128,7 @@ public interface ISqlDialect
     /// <summary>
     /// The highest SQL standard level this database/version supports.
     /// </summary>
+    [Obsolete("MaxSupportedStandard is a coarse heuristic, removed in 3.0; query the specific Supports* capability instead.", false)]
     SqlStandardLevel MaxSupportedStandard { get; }
 
     /// <summary>
@@ -147,7 +155,7 @@ public interface ISqlDialect
     /// True when the dialect has permanently disabled prepare at runtime due to a server-level
     /// exhaustion error (e.g. MySQL error 1461 — <c>max_prepared_stmt_count</c> reached).
     /// Unlike <see cref="PrepareStatements"/>, this veto overrides
-    /// <see cref="IDatabaseContext.ForceManualPrepare"/> because retrying after exhaustion
+    /// <see cref="CommandPrepareMode.Always"/> because retrying after exhaustion
     /// would only compound the problem. Default implementation returns <see langword="false"/>.
     /// </summary>
     bool IsPrepareExhausted => false;
@@ -210,7 +218,7 @@ public interface ISqlDialect
 
     /// <summary>
     /// The lowest isolation level that is semantically equivalent to READ COMMITTED for this database.
-    /// CockroachDB and DuckDB only support SERIALIZABLE; all others support READ COMMITTED.
+    /// SERIALIZABLE for CockroachDB, DuckDB, and Spanner; READ COMMITTED for all others.
     /// </summary>
     IsolationLevel ReadCommittedCompatibleIsolationLevel { get; }
 
@@ -222,7 +230,7 @@ public interface ISqlDialect
 
     /// <summary>
     /// True when the database enforces foreign key constraints at runtime.
-    /// SQLite and TiDB do not enforce FK constraints by default.
+    /// SQLite and TiDB do not enforce FK constraints by default; Snowflake never does.
     /// </summary>
     bool EnforcesForeignKeyConstraints { get; }
 
@@ -311,7 +319,7 @@ public interface ISqlDialect
 
     /// <summary>
     /// True when the ON CONFLICT DO UPDATE clause supports a WHERE predicate for optimistic
-    /// concurrency checks (PostgreSQL 9.5+, CockroachDB). False for SQLite, DuckDB, and all
+    /// concurrency checks (PostgreSQL 9.5+ and the dialects built on it, e.g. CockroachDB). False for SQLite, DuckDB, and all
     /// dialects that use MERGE or ON DUPLICATE KEY UPDATE instead.
     /// </summary>
     bool SupportsOnConflictWhere => false;
@@ -325,6 +333,14 @@ public interface ISqlDialect
     /// True when savepoint statements are supported.
     /// </summary>
     bool SupportsSavepoints { get; }
+
+    /// <summary>
+    /// Which savepoint operations this dialect actually supports — more granular than
+    /// <see cref="SupportsSavepoints"/>. See <see cref="SavepointCapabilities"/>.
+    /// </summary>
+    SavepointCapabilities SavepointCapabilities => SupportsSavepoints
+        ? SavepointCapabilities.Create | SavepointCapabilities.Rollback | SavepointCapabilities.Release
+        : SavepointCapabilities.None;
 
     /// <summary>
     /// True when the database supports DROP TABLE IF EXISTS syntax.
@@ -563,7 +579,8 @@ public interface ISqlDialect
     /// <summary>
     /// Gets the database-specific query for retrieving the last inserted identity value.
     /// </summary>
-    /// <returns>SQL query to get the last inserted identity value, or empty string if not supported.</returns>
+    /// <returns>SQL query to get the last inserted identity value.</returns>
+    /// <exception cref="NotSupportedException">The dialect has no last-inserted-id query (default implementation).</exception>
     string GetLastInsertedIdQuery();
 
     /// <summary>
@@ -582,7 +599,8 @@ public interface ISqlDialect
     /// <returns>
     /// Dialect-specific SQL fragment ready for direct concatenation into an INSERT statement,
     /// for example <c>" RETURNING &quot;id&quot;"</c> or <c>"OUTPUT INSERTED.[id]"</c>.
-    /// Returns an empty string when <see cref="SupportsInsertReturning"/> is false.
+    /// Returns an empty string when <see cref="SupportsInsertReturning"/> is false, and for dialects
+    /// with no trailing-clause form (e.g. Db2, whose <c>FINAL TABLE</c> wrapping is done by the gateway).
     /// </returns>
     string RenderInsertReturningClause(string idColumnWrapped);
 
@@ -618,6 +636,7 @@ public interface ISqlDialect
     /// Returns <c>null</c> when the provider does not expose this property or the command is null.
     /// Used by the <see cref="GeneratedKeyPlan.ReaderInsertedId"/> path.
     /// </summary>
+    [System.Obsolete("Takes a raw DbCommand, and DbCommand.Connection exposes a connection, so this member leaves the public surface in 3.0 (it becomes internal). It is only used by the library for generated keys.")]
     object? GetLastInsertedIdFromCommand(System.Data.Common.DbCommand? command) => null;
 
     /// <summary>
@@ -688,15 +707,17 @@ public interface ISqlDialect
 
     /// <summary>
     /// Appends dialect-appropriate paging SQL to the supplied query builder.
-    /// Uses <c>OFFSET n ROWS FETCH NEXT m ROWS ONLY</c> when <see cref="SupportsOffsetFetch"/>
-    /// is true, otherwise falls back to <c>LIMIT m OFFSET n</c>.
+    /// By default uses <c>OFFSET n ROWS FETCH NEXT m ROWS ONLY</c> when <see cref="SupportsOffsetFetch"/>
+    /// is true, otherwise <c>LIMIT m OFFSET n</c>; some dialects override this with their own syntax.
     /// </summary>
     /// <param name="query">The <see cref="ISqlQueryBuilder"/> to append to.</param>
     /// <param name="offset">Number of rows to skip (0 = no skip, limit-only).</param>
     /// <param name="limit">Maximum number of rows to return.</param>
     /// <remarks>
     /// SQL Server requires an ORDER BY clause before OFFSET/FETCH — callers are responsible
-    /// for appending ORDER BY before calling this method.
+    /// for appending ORDER BY before calling this method (SQL Server throws
+    /// <see cref="InvalidOperationException"/> otherwise). Sybase ASE has no appendable paging
+    /// syntax and throws <see cref="NotSupportedException"/>.
     /// When <paramref name="offset"/> is 0 and the dialect uses LIMIT/OFFSET, the OFFSET
     /// clause is omitted from the generated SQL.
     /// </remarks>
@@ -716,11 +737,23 @@ public interface ISqlDialect
     /// The default implementation uses message heuristics; database-specific dialects
     /// should override this to use error codes for accurate classification.
     /// </returns>
+    // SqlDialect (the base every shipped dialect derives from) overrides this with a stronger
+    // implementation that checks constraint-kind first via IsXxxViolation and uses the internal
+    // DbExceptionTranslationSupport.LooksLikeTimeout helper. This default is kept structurally in
+    // sync (constraint-kind before the message fallbacks) for an external ISqlDialect
+    // implementation that doesn't override it.
     DbErrorCategory ClassifyException(Exception exception)
     {
         if (exception is OperationCanceledException)
         {
             return DbErrorCategory.None;
+        }
+
+        if (exception is DbException dbEx &&
+            (IsUniqueViolation(dbEx) || IsForeignKeyViolation(dbEx) || IsNotNullViolation(dbEx) ||
+             IsCheckConstraintViolation(dbEx)))
+        {
+            return DbErrorCategory.ConstraintViolation;
         }
 
         var message = exception.Message;

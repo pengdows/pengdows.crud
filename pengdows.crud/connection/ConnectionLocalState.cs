@@ -7,6 +7,7 @@ namespace pengdows.crud.connection;
 /// <summary>
 /// Per-connection state for tracking prepare behavior and caching
 /// </summary>
+[Obsolete("ConnectionLocalState is internal connection bookkeeping, retained for 2.x compatibility and removed in 3.0.", false)]
 public sealed class ConnectionLocalState : IConnectionLocalState
 {
     /// <summary>
@@ -24,7 +25,7 @@ public sealed class ConnectionLocalState : IConnectionLocalState
     private const int _maxPrepared = 32;
 
     /// <summary>
-    /// Computes a hash of the command's SQL text and parameter types for shape caching
+    /// Returns the shape key for prepare caching: the command's SQL text (not a hash; parameter types are not included)
     /// </summary>
     public static string ComputeShapeHash(DbCommand cmd)
     {
@@ -32,7 +33,7 @@ public sealed class ConnectionLocalState : IConnectionLocalState
     }
 
     /// <summary>
-    /// Checks if the command shape matches the last prepared shape
+    /// Checks whether the shape is among the shapes prepared on this connection (bounded, oldest evicted first)
     /// </summary>
     public bool IsAlreadyPreparedForShape(string shapeHash)
     {

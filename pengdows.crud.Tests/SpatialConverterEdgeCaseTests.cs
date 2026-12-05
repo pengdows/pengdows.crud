@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Buffers.Binary;
 using pengdows.crud.enums;
@@ -16,14 +17,13 @@ public class SpatialConverterEdgeCaseTests
     // ===== ConvertToProvider edge cases =====
 
     [Fact]
-    public void ConvertToProvider_OracleNoProviderValue_Throws()
+    public void ConvertToProvider_Oracle_IsEwktEvenForSridZero()
     {
+        // TYPE-021: the SRID is always present so the server-side SUBSTR parse has one shape.
         var converter = new GeometryConverter();
         var geometry = Geometry.FromWellKnownText("POINT(1 2)", 0);
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            converter.ToProviderValue(geometry, SupportedDatabase.Oracle));
-        Assert.Contains("Oracle", ex.Message);
+        Assert.Equal("SRID=0;POINT(1 2)", converter.ToProviderValue(geometry, SupportedDatabase.Oracle));
     }
 
     [Fact]
@@ -62,7 +62,8 @@ public class SpatialConverterEdgeCaseTests
         var geometry = Geometry.FromWellKnownText("POINT(1 2)", 0);
 
         var result = converter.ToProviderValue(geometry, SupportedDatabase.PostgreSql);
-        Assert.Equal("POINT(1 2)", result);
+        // TYPE-002: bound as bytea, so WKT is encoded to WKB (verified live on PostGIS).
+        Assert.Equal(WellKnownTextEncoder.Encode("POINT(1 2)"), result);
     }
 
     [Fact]
@@ -72,8 +73,9 @@ public class SpatialConverterEdgeCaseTests
         var json = "{\"type\":\"Point\",\"coordinates\":[1,2]}";
         var geometry = Geometry.FromGeoJson(json, 0);
 
-        var result = converter.ToProviderValue(geometry, SupportedDatabase.PostgreSql);
-        Assert.Equal(json, result);
+        // TYPE-002: GeoJSON text can't be bound as bytea (verified live on PostGIS).
+
+        Assert.Throws<NotSupportedException>(() => converter.ToProviderValue(geometry, SupportedDatabase.PostgreSql));
     }
 
     [Fact]
@@ -88,16 +90,17 @@ public class SpatialConverterEdgeCaseTests
     }
 
     [Fact]
-    public void ConvertToProvider_MySql_WktPath_ReturnsUtf8Bytes()
+    public void ConvertToProvider_MySql_WktPath_ReturnsSridPrefixedWkb()
     {
+        // MySQL's internal format: 4-byte little-endian SRID, then WKB (encoded from the WKT).
         var converter = new GeometryConverter();
         var geometry = Geometry.FromWellKnownText("POINT(1 2)", 0);
 
         var result = converter.ToProviderValue(geometry, SupportedDatabase.MySql);
-        Assert.IsType<byte[]>(result);
-        var bytes = (byte[])result!;
-        var text = System.Text.Encoding.UTF8.GetString(bytes);
-        Assert.Equal("POINT(1 2)", text);
+
+        Assert.Equal(new byte[] { 0, 0, 0, 0, 1, 1, 0, 0, 0 }
+            .Concat(BitConverter.GetBytes(1.0)).Concat(BitConverter.GetBytes(2.0)).ToArray(),
+            Assert.IsType<byte[]>(result));
     }
 
     [Fact]
@@ -117,7 +120,7 @@ public class SpatialConverterEdgeCaseTests
         var converter = new GeometryConverter();
         var geometry = Geometry.FromWellKnownText("POINT(1 2)", 0);
 
-        var result = converter.ToProviderValue(geometry, SupportedDatabase.Sqlite);
+        var result = converter.ToProviderValue(geometry, SupportedDatabase.Firebird);
         Assert.Equal("POINT(1 2)", result);
     }
 
@@ -128,7 +131,7 @@ public class SpatialConverterEdgeCaseTests
         var json = "{\"type\":\"Point\",\"coordinates\":[1,2]}";
         var geometry = Geometry.FromGeoJson(json, 0);
 
-        var result = converter.ToProviderValue(geometry, SupportedDatabase.Sqlite);
+        var result = converter.ToProviderValue(geometry, SupportedDatabase.Firebird);
         Assert.Equal(json, result);
     }
 
@@ -356,8 +359,8 @@ public class SpatialConverterEdgeCaseTests
         var wkb = new byte[] { 1, 2, 3 };
         var geography = Geography.FromWellKnownBinary(wkb, 4326);
 
-        var result = converter.ToProviderValue(geography, SupportedDatabase.PostgreSql);
-        Assert.IsType<byte[]>(result);
+        // Three bytes cannot carry an SRID header; writing them with no SRID would be a silent drop.
+        Assert.Throws<ArgumentException>(() => converter.ToProviderValue(geography, SupportedDatabase.PostgreSql));
     }
 
     [Fact]
@@ -367,17 +370,19 @@ public class SpatialConverterEdgeCaseTests
         var geography = Geography.FromWellKnownText("POINT(1 2)", 4326);
 
         var result = converter.ToProviderValue(geography, SupportedDatabase.PostgreSql);
-        Assert.Equal("POINT(1 2)", result);
+        // TYPE-002: bound as bytea, so WKT is encoded to EWKB (verified live on PostGIS).
+        Assert.Equal(GeometryConverter.AddSridToWkb(WellKnownTextEncoder.Encode("POINT(1 2)"), 4326), result);
     }
 
     [Fact]
-    public void GeographyConverter_ConvertToProvider_OracleThrows()
+    public void GeographyConverter_ConvertToProvider_Oracle_EwktFromWkbOrEwkt()
     {
         var converter = new GeographyConverter();
-        var geography = Geography.FromWellKnownText("POINT(1 2)", 4326);
+        var fromText = Geography.FromWellKnownText("SRID=4326;POINT(1 2)", 4326);
+        var fromBinary = Geography.FromWellKnownBinary(WellKnownTextEncoder.Encode("POINT(1 2)"), 4326);
 
-        Assert.Throws<InvalidOperationException>(() =>
-            converter.ToProviderValue(geography, SupportedDatabase.Oracle));
+        Assert.Equal("SRID=4326;POINT(1 2)", converter.ToProviderValue(fromText, SupportedDatabase.Oracle));
+        Assert.Equal("SRID=4326;POINT (1 2)", converter.ToProviderValue(fromBinary, SupportedDatabase.Oracle));
     }
 
     [Fact]
@@ -390,7 +395,7 @@ public class SpatialConverterEdgeCaseTests
         var geometry = Geometry.FromWellKnownBinary(Array.Empty<byte>(), 0);
 
         // Postgres path: no WKB, no WKT, no GeoJSON
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<NotSupportedException>(() =>
             converter.ToProviderValue(geometry, SupportedDatabase.PostgreSql));
     }
 
@@ -400,7 +405,7 @@ public class SpatialConverterEdgeCaseTests
         var converter = new GeometryConverter();
         var geometry = Geometry.FromWellKnownBinary(Array.Empty<byte>(), 0);
 
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<NotSupportedException>(() =>
             converter.ToProviderValue(geometry, SupportedDatabase.MySql));
     }
 

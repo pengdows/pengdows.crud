@@ -33,6 +33,8 @@ public class BasicFakeDbTests
 }
 ```
 
+Tests should target `TableGateway<TEntity, TRowID>` (not `EntityHelper`, which was the 1.0 name).
+
 ## Queueing Fake Results
 
 Use `fakeDbConnection` queue APIs for deterministic command results:
@@ -71,18 +73,41 @@ public async Task QueuedScalarAndReaderResults_AreReturnedInOrder()
 
 ```csharp
 [Fact]
-public void OpenFailure_IsConfigurable()
+public void OpenFailure_ThrowsFromTheConstructor()
 {
+    // The first open happens while the context initializes, so the context itself throws
     var factory = fakeDbFactory.CreateFailingFactory(
         SupportedDatabase.Sqlite,
         ConnectionFailureMode.FailOnOpen);
+    var config = new DatabaseContextConfiguration { ConnectionString = "Data Source=test", DbMode = DbMode.Standard };
 
-    var context = new DatabaseContext("test", factory);
+    var ex = Assert.Throws<ConnectionFailedException>(() => new DatabaseContext(config, factory));
+    Assert.Equal("InitConnect", ex.Phase);
+}
 
-    using var sc = context.CreateSqlContainer("SELECT 1");
-    Assert.ThrowsAny<Exception>(() => sc.ExecuteScalarRequiredAsync<int>().GetAwaiter().GetResult());
+[Fact]
+public async Task CommandFailure_ThrowsOnExecute()
+{
+    var factory = fakeDbFactory.CreateFailingFactory(
+        SupportedDatabase.Sqlite,
+        ConnectionFailureMode.FailOnCommand);
+    var config = new DatabaseContextConfiguration { ConnectionString = "Data Source=test", DbMode = DbMode.Standard };
+
+    using var context = new DatabaseContext(config, factory);
+    using var sc = context.CreateSqlContainer("UPDATE widgets SET name = 'x'");
+    await Assert.ThrowsAsync<InvalidOperationException>(async () => await sc.ExecuteNonQueryAsync());
 }
 ```
+
+`ConnectionFailedException` is in `pengdows.crud.exceptions`. The failure modes on `ConnectionFailureMode` are `None` plus:
+
+| Mode | Behavior |
+|------|----------|
+| `FailOnOpen` | Throws when the connection is opened |
+| `FailOnCommand` | Throws when any command is executed |
+| `FailOnTransaction` | Throws when a transaction is begun |
+| `FailAfterCount` | Succeeds for N opens, then throws |
+| `Broken` | Simulates a fully broken/unusable connection |
 
 Additional failure controls are available on `fakeDbConnection`, including:
 
@@ -92,7 +117,13 @@ Additional failure controls are available on `fakeDbConnection`, including:
 - `SetFailAfterOpenCount(...)` — corresponds to `ConnectionFailureMode.FailAfterCount`
 - `SetCustomFailureException(...)` — override the exception thrown on failure
 
-The `ConnectionFailureMode` enum values are: `FailOnOpen`, `FailOnCommand`, `FailOnTransaction`, `FailAfterCount`, `Broken`.
+Custom exception injection is supported — pass a specific exception instance to `SetCustomFailureException` to control exactly what is thrown. Connection tracking and disposal verification are also available for asserting correct resource cleanup.
+
+## Emulating Any Supported Database
+
+`new fakeDbFactory(SupportedDatabase.X)` (or the string overload, or `EmulatedProduct=...` in the connection string) makes the fake provider answer the
+dialect's schema/version probes as that product, so the same test can run against the quoting, parameter markers and SQL shape of any of the 23
+`SupportedDatabase` values. Full capability list (result injection, failure injection, parameter capture, `FakeDataStore`): `docs/testing-with-fakedb.md`.
 
 ## Recommended Coverage Pattern
 

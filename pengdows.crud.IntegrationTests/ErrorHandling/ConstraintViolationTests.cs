@@ -1,3 +1,4 @@
+using System.Linq;
 using pengdows.crud.enums;
 using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
@@ -31,9 +32,10 @@ public class ConstraintViolationTests : DatabaseTestBase
 
     protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
     {
-        if (provider == SupportedDatabase.Snowflake)
+        if (!context.Dialect.EnforcesConstraints)
         {
-            // Snowflake constraints are not enforced; skip setup to avoid unsupported FK/unique assertions.
+            // Constraints are declared but not enforced (Snowflake); every test here is skipped for
+            // that capability, so there is no table to set up.
             return;
         }
 
@@ -42,6 +44,80 @@ public class ConstraintViolationTests : DatabaseTestBase
 
         // Create a second table with foreign key for FK tests
         await CreateRelatedTableAsync(provider, context);
+    }
+
+    // A constraint name is an identifier, or it is null. A phrase such as "fails" or a quoted or
+    // parenthesised fragment from the message text is never a name (see ConstraintNameExtractionTests).
+    [SkippableFact]
+    public async Task UniqueViolation_ConstraintName_IsAnIdentifierOrNull()
+    {
+        await RunTestAgainstAllProvidersAsync(async (provider, context) =>
+        {
+            if (!context.Dialect.EnforcesConstraints)
+            {
+                Output.WriteLine($"Skipping constraint test for {provider} (constraints are not enforced)");
+                return;
+            }
+
+            var helper = CreateTableGateway(context);
+            var entity1 = CreateTestEntity(NameEnum.Test, 100);
+            await helper.CreateAsync(entity1, context);
+
+            var duplicate = CreateTestEntity(NameEnum.Test2, 200);
+            duplicate.Id = entity1.Id;
+
+            var ex = await Assert.ThrowsAsync<UniqueConstraintViolationException>(async () =>
+            {
+                await using var container = helper.BuildCreate(duplicate, context);
+                await container.ExecuteNonQueryAsync();
+            });
+
+            AssertNameIsNullOrQuotedInMessage(provider, ex);
+        });
+    }
+
+    // A reported name is null, or it appears in the message delimited the way providers delimit
+    // identifiers: "name", 'name', `name`, (SCHEMA.name) or .name). A bare word such as "fails" from
+    // "a foreign key constraint fails" is never delimited, so it is rejected.
+    private static void AssertNameIsNullOrQuotedInMessage(SupportedDatabase provider, ConstraintViolationException ex)
+    {
+        var name = ex.ConstraintName;
+        if (name is null)
+        {
+            return;
+        }
+
+        var message = ex.Message;
+        var delimitedInMessage =
+            message.Contains("\"" + name + "\"", StringComparison.Ordinal) ||
+            message.Contains("'" + name + "'", StringComparison.Ordinal) ||
+            message.Contains("`" + name + "`", StringComparison.Ordinal) ||
+            message.Contains("." + name + ")", StringComparison.Ordinal);
+        Assert.True(delimitedInMessage, $"{provider} reported ConstraintName '{name}', which the message does not delimit as a name.");
+    }
+
+    // Foreign-key messages carry the word "constraint" in prose ("a foreign key constraint fails" on
+    // MySQL), which is exactly where a message-based fallback once produced a phrase as a name.
+    [SkippableFact]
+    public async Task ForeignKeyViolation_ConstraintName_IsAnIdentifierOrNull()
+    {
+        await RunTestAgainstAllProvidersAsync(async (provider, context) =>
+        {
+            if (!context.Dialect.EnforcesConstraints || !context.Dialect.EnforcesForeignKeyConstraints)
+            {
+                Output.WriteLine($"Skipping FK name test for {provider} (foreign keys are not enforced)");
+                return;
+            }
+
+            var ex = await Assert.ThrowsAsync<ForeignKeyViolationException>(async () =>
+            {
+                await using var container = context.CreateSqlContainer();
+                AppendInsertRelatedTable(container, provider, -99999L, "Related Item");
+                await container.ExecuteNonQueryAsync();
+            });
+
+            AssertNameIsNullOrQuotedInMessage(provider, ex);
+        });
     }
 
     [SkippableFact]
@@ -71,6 +147,10 @@ public class ConstraintViolationTests : DatabaseTestBase
                 await using var container = helper.BuildCreate(entity2, context);
                 await container.ExecuteNonQueryAsync();
             });
+
+            // The context stays usable after the failed statement (no poisoned connection).
+            var stillThere = await helper.RetrieveOneAsync(entity1.Id, context);
+            Assert.Equal(entity1.Value, stillThere?.Value);
         });
     }
 
@@ -100,10 +180,10 @@ public class ConstraintViolationTests : DatabaseTestBase
 
             Assert.Equal(provider, ex.Database);
             Assert.IsType<UniqueConstraintViolationException>(ex);
-            var info = context.GetDialect().AnalyzeException(ExtractInnerDbException(ex));
+            var info = context.GetDialect().AnalyzeException(ExtractInnerProviderException(ex));
             Assert.Equal(DbErrorCategory.ConstraintViolation, info.Category);
             Assert.Equal(DbConstraintKind.Unique, info.ConstraintKind);
-            Assert.True(context.GetDialect().IsUniqueViolation(ExtractInnerDbException(ex)));
+            Assert.True(IsUniqueViolation(context, ExtractInnerProviderException(ex)));
         });
     }
 
@@ -240,10 +320,10 @@ public class ConstraintViolationTests : DatabaseTestBase
             var ex = await CaptureDatabaseExceptionAsync(() => helper.CreateAsync(entity2, context).AsTask());
 
             Assert.IsType<UniqueConstraintViolationException>(ex);
-            var info = context.GetDialect().AnalyzeException(ExtractInnerDbException(ex));
+            var info = context.GetDialect().AnalyzeException(ExtractInnerProviderException(ex));
             Assert.Equal(DbErrorCategory.ConstraintViolation, info.Category);
             Assert.Equal(DbConstraintKind.Unique, info.ConstraintKind);
-            Assert.True(context.GetDialect().IsUniqueViolation(ExtractInnerDbException(ex)));
+            Assert.True(IsUniqueViolation(context, ExtractInnerProviderException(ex)));
         });
     }
 
@@ -303,10 +383,10 @@ public class ConstraintViolationTests : DatabaseTestBase
             });
 
             Assert.IsType<ForeignKeyViolationException>(ex);
-            var info = context.GetDialect().AnalyzeException(ExtractInnerDbException(ex));
+            var info = context.GetDialect().AnalyzeException(ExtractInnerProviderException(ex));
             Assert.Equal(DbErrorCategory.ConstraintViolation, info.Category);
             Assert.Equal(DbConstraintKind.ForeignKey, info.ConstraintKind);
-            Assert.False(context.GetDialect().IsUniqueViolation(ExtractInnerDbException(ex)));
+            Assert.False(IsUniqueViolation(context, ExtractInnerProviderException(ex)));
         });
     }
 
@@ -432,10 +512,10 @@ public class ConstraintViolationTests : DatabaseTestBase
             });
 
             Assert.IsType<NotNullViolationException>(ex);
-            var info = context.GetDialect().AnalyzeException(ExtractInnerDbException(ex));
+            var info = context.GetDialect().AnalyzeException(ExtractInnerProviderException(ex));
             Assert.Equal(DbErrorCategory.ConstraintViolation, info.Category);
             Assert.Equal(DbConstraintKind.NotNull, info.ConstraintKind);
-            Assert.False(context.GetDialect().IsUniqueViolation(ExtractInnerDbException(ex)));
+            Assert.False(IsUniqueViolation(context, ExtractInnerProviderException(ex)));
         });
     }
 
@@ -545,10 +625,10 @@ public class ConstraintViolationTests : DatabaseTestBase
             });
 
             Assert.IsType<CheckConstraintViolationException>(ex);
-            var info = context.GetDialect().AnalyzeException(ExtractInnerDbException(ex));
+            var info = context.GetDialect().AnalyzeException(ExtractInnerProviderException(ex));
             Assert.Equal(DbErrorCategory.ConstraintViolation, info.Category);
             Assert.Equal(DbConstraintKind.Check, info.ConstraintKind);
-            Assert.False(context.GetDialect().IsUniqueViolation(ExtractInnerDbException(ex)));
+            Assert.False(IsUniqueViolation(context, ExtractInnerProviderException(ex)));
         });
     }
 
@@ -696,14 +776,20 @@ public class ConstraintViolationTests : DatabaseTestBase
             return;
         }
 
-        // Firebird has no CREATE TABLE IF NOT EXISTS; catch "already exists" instead
-        if (provider == SupportedDatabase.Firebird)
+        // Firebird has no CREATE TABLE IF NOT EXISTS; catch "already exists" instead. InterBase
+        // likewise, and has neither BIGINT (NUMERIC(18,0)) nor identity columns, so its inserts
+        // supply the id (AppendInsertRelatedTable) (HARN-011).
+        if (provider is SupportedDatabase.Firebird or SupportedDatabase.InterBase)
         {
             var qpFb = context.QuotePrefix;
             var qsFb = context.QuoteSuffix;
+            var idDecl = provider == SupportedDatabase.InterBase
+                ? "NUMERIC(18,0) NOT NULL PRIMARY KEY"
+                : "BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY";
+            var fkType = provider == SupportedDatabase.InterBase ? "NUMERIC(18,0)" : "BIGINT";
             var fbSql = $@"CREATE TABLE {qpFb}test_related{qsFb} (
-                {qpFb}id{qsFb} BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-                {qpFb}test_table_id{qsFb} BIGINT NOT NULL,
+                {qpFb}id{qsFb} {idDecl},
+                {qpFb}test_table_id{qsFb} {fkType} NOT NULL,
                 {qpFb}name{qsFb} VARCHAR(255) NOT NULL,
                 FOREIGN KEY ({qpFb}test_table_id{qsFb}) REFERENCES {qpFb}test_table{qsFb}({qpFb}id{qsFb})
             )";
@@ -730,9 +816,30 @@ public class ConstraintViolationTests : DatabaseTestBase
                     name TEXT NOT NULL,
                     FOREIGN KEY (test_table_id) REFERENCES test_table(id)
                 )",
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb => @"
+            // pengdows.flatfile has no auto-increment/identity/sequence concept at all (see
+            // TestTableCreator.CreateFlatFileTableSql's plain "id BIGINT PRIMARY KEY") — same
+            // client-supplied-id shape as Spanner, so AppendInsertRelatedTable below treats it the
+            // same way. "TEXT"/vendor syntax is rejected (ISO SQL only - see
+            // pengdows.flatfile/SQL_STANDARDS_STATUS.md), hence VARCHAR(255) here.
+            SupportedDatabase.FlatFile => @"
+                CREATE TABLE IF NOT EXISTS test_related (
+                    id BIGINT PRIMARY KEY,
+                    test_table_id BIGINT NOT NULL,
+                    name VARCHAR(255) NOT NULL,
+                    FOREIGN KEY (test_table_id) REFERENCES test_table(id)
+                )",
+            SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb => @"
                 CREATE TABLE IF NOT EXISTS test_related (
                     id BIGSERIAL PRIMARY KEY,
+                    test_table_id BIGINT NOT NULL,
+                    name VARCHAR(255) NOT NULL,
+                    FOREIGN KEY (test_table_id) REFERENCES test_table(id)
+                )",
+            // Spanner's PostgreSQL interface has no SERIAL/sequence support the same way real
+            // Postgres does — plain BIGINT PRIMARY KEY, matching TestTableCreator.CreateSpannerTableSql().
+            SupportedDatabase.Spanner => @"
+                CREATE TABLE IF NOT EXISTS test_related (
+                    id BIGINT PRIMARY KEY,
                     test_table_id BIGINT NOT NULL,
                     name VARCHAR(255) NOT NULL,
                     FOREIGN KEY (test_table_id) REFERENCES test_table(id)
@@ -745,12 +852,22 @@ public class ConstraintViolationTests : DatabaseTestBase
                     [name] NVARCHAR(255) NOT NULL,
                     FOREIGN KEY ([test_table_id]) REFERENCES [dbo].[test_table]([id])
                 )",
-            SupportedDatabase.MySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb => @"
+            SupportedDatabase.MySql or SupportedDatabase.AuroraMySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb => @"
                 CREATE TABLE IF NOT EXISTS test_related (
                     id BIGINT AUTO_INCREMENT PRIMARY KEY,
                     test_table_id BIGINT NOT NULL,
                     name VARCHAR(255) NOT NULL,
                     FOREIGN KEY (test_table_id) REFERENCES test_table(id)
+                )",
+            // SingleStore rejects a FOREIGN KEY clause at CREATE TABLE time outright (confirmed
+            // live: "Foreign keys are not supported...") — see
+            // MySqlDialect.EnforcesForeignKeyConstraints's SingleStore comment. No FK clause here;
+            // the FK-specific tests below skip themselves via that flag instead.
+            SupportedDatabase.SingleStore => @"
+                CREATE TABLE IF NOT EXISTS test_related (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    test_table_id BIGINT NOT NULL,
+                    name VARCHAR(255) NOT NULL
                 )",
             SupportedDatabase.Oracle => string.Format(@"
                 DECLARE
@@ -767,6 +884,48 @@ public class ConstraintViolationTests : DatabaseTestBase
                             )';
                     END IF;
                 END;", qp, qs),
+            // Db2 has no CREATE TABLE IF NOT EXISTS — the shared reset step already drops
+            // "test_related" before this runs (tolerating SQL0204N if it never existed).
+            SupportedDatabase.Db2 => string.Format(@"
+                CREATE TABLE {0}test_related{1} (
+                    {0}id{1} BIGINT NOT NULL GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                    {0}test_table_id{1} BIGINT NOT NULL,
+                    {0}name{1} VARCHAR(255) NOT NULL,
+                    CONSTRAINT fk_test_related FOREIGN KEY ({0}test_table_id{1}) REFERENCES {0}test_table{1}({0}id{1})
+                )", qp, qs),
+            SupportedDatabase.Informix => string.Format(@"
+                CREATE TABLE IF NOT EXISTS {0}test_related{1} (
+                    {0}id{1} BIGSERIAL NOT NULL PRIMARY KEY,
+                    {0}test_table_id{1} BIGINT NOT NULL,
+                    {0}name{1} VARCHAR(255) NOT NULL,
+                    FOREIGN KEY ({0}test_table_id{1}) REFERENCES {0}test_table{1}({0}id{1})
+                )", qp, qs),
+            // No CREATE TABLE IF NOT EXISTS in ASE; the shared reset drops test_related first.
+            SupportedDatabase.SybaseASE => string.Format(@"
+                CREATE TABLE {0}test_related{1} (
+                    {0}id{1} BIGINT IDENTITY NOT NULL PRIMARY KEY,
+                    {0}test_table_id{1} BIGINT NOT NULL,
+                    {0}name{1} VARCHAR(255) NOT NULL,
+                    CONSTRAINT fk_test_related FOREIGN KEY ({0}test_table_id{1}) REFERENCES {0}test_table{1}({0}id{1})
+                )", qp, qs),
+            // Access: COUNTER is the AutoNumber column; no CREATE TABLE IF NOT EXISTS (the shared
+            // reset drops test_related first). test_table_id is DECIMAL(19,0) to match test_table's id.
+            SupportedDatabase.Access => string.Format(@"
+                CREATE TABLE {0}test_related{1} (
+                    {0}id{1} COUNTER NOT NULL PRIMARY KEY,
+                    {0}test_table_id{1} DECIMAL(19,0) NOT NULL,
+                    {0}name{1} TEXT(255) NOT NULL,
+                    CONSTRAINT fk_test_related FOREIGN KEY ({0}test_table_id{1}) REFERENCES {0}test_table{1}({0}id{1})
+                )", qp, qs),
+            // SAP HANA: column store, identity by default; no CREATE TABLE IF NOT EXISTS (the shared
+            // reset drops test_related first) (HARN-011).
+            SupportedDatabase.SapHana => string.Format(@"
+                CREATE COLUMN TABLE {0}test_related{1} (
+                    {0}id{1} BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                    {0}test_table_id{1} BIGINT NOT NULL,
+                    {0}name{1} NVARCHAR(255) NOT NULL,
+                    CONSTRAINT fk_test_related FOREIGN KEY ({0}test_table_id{1}) REFERENCES {0}test_table{1}({0}id{1})
+                )", qp, qs),
             _ => throw new NotSupportedException($"Provider {provider} not supported for related table")
         };
 
@@ -781,15 +940,56 @@ public class ConstraintViolationTests : DatabaseTestBase
         var fkColumn = container.WrapObjectName("test_table_id");
         var nameColumn = container.WrapObjectName("name");
 
-        container.Query.Append("INSERT INTO ")
-            .Append(table)
-            .Append(" (")
-            .Append(fkColumn)
-            .Append(", ")
-            .Append(nameColumn)
-            .Append(") VALUES (");
-        container.Query.Append(container.MakeParameterName("fk_id")).Append(", ");
-        container.Query.Append(container.MakeParameterName("name")).Append(")");
+        // Verified live: omitting "id" here relies on auto-generation, which every other provider
+        // has (BIGSERIAL/AUTO_INCREMENT/IDENTITY/sequence) but Spanner's and FlatFile's plain
+        // "id BIGINT PRIMARY KEY" does not (see CreateRelatedTableAsync's Spanner/FlatFile
+        // branches above). For Spanner, the resulting NOT-NULL-with-no-default insert doesn't fail fast the way a
+        // real Postgres NOT NULL violation would — PGAdapter hangs until the command timeout
+        // instead, which is what made every FK/constraint test using this helper look like an
+        // unrelated "Spanner is slow to detect constraint violations" issue. Reproduced with a
+        // minimal raw Npgsql insert with no pengdows.crud involved at all, confirming this is a
+        // platform-level gap, not a connection/pooling/prepare-caching issue on our side.
+        //
+        // Supplying an explicit id was first tried unconditionally (matching every other insert
+        // in this file), on the assumption an explicit id is harmless for a
+        // generated-by-default/serial/auto_increment column everywhere. That assumption is wrong
+        // for exactly one provider: SQL Server's IDENTITY, unlike every other engine's "GENERATED
+        // BY DEFAULT"-style semantics (Oracle/Db2/Firebird all use BY DEFAULT, not ALWAYS; MySQL/
+        // MariaDb/TiDb AUTO_INCREMENT and Postgres-family BIGSERIAL never restrict explicit values
+        // at all), unconditionally rejects an explicit value into an identity column unless
+        // IDENTITY_INSERT is turned on for that table — verified live via the exact regression
+        // this caused: "Cannot insert explicit value for identity column in table 'test_related'
+        // when IDENTITY_INSERT is set to OFF." Scope the explicit id to Spanner/FlatFile
+        // specifically, leaving every other provider's own auto-generation working as it always did.
+        if (provider is SupportedDatabase.Spanner or SupportedDatabase.FlatFile or SupportedDatabase.InterBase)
+        {
+            var idColumn = container.WrapObjectName("id");
+            container.Query.Append("INSERT INTO ")
+                .Append(table)
+                .Append(" (")
+                .Append(idColumn)
+                .Append(", ")
+                .Append(fkColumn)
+                .Append(", ")
+                .Append(nameColumn)
+                .Append(") VALUES (");
+            container.Query.Append(container.MakeParameterName("id")).Append(", ");
+            container.Query.Append(container.MakeParameterName("fk_id")).Append(", ");
+            container.Query.Append(container.MakeParameterName("name")).Append(")");
+            container.AddParameterWithValue("id", DbType.Int64, Interlocked.Increment(ref _nextId));
+        }
+        else
+        {
+            container.Query.Append("INSERT INTO ")
+                .Append(table)
+                .Append(" (")
+                .Append(fkColumn)
+                .Append(", ")
+                .Append(nameColumn)
+                .Append(") VALUES (");
+            container.Query.Append(container.MakeParameterName("fk_id")).Append(", ");
+            container.Query.Append(container.MakeParameterName("name")).Append(")");
+        }
 
         container.AddParameterWithValue("fk_id", DbType.Int64, testTableId);
         container.AddParameterWithValue("name", DbType.String, name);
@@ -801,14 +1001,41 @@ public class ConstraintViolationTests : DatabaseTestBase
         var qs = context.QuoteSuffix;
         var sql = provider switch
         {
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb =>
+            SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb =>
                 "ALTER TABLE test_table ADD CONSTRAINT uq_name UNIQUE (name)",
             SupportedDatabase.SqlServer => "ALTER TABLE test_table ADD CONSTRAINT uq_name UNIQUE ([name])",
-            SupportedDatabase.MySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb =>
+            SupportedDatabase.MySql or SupportedDatabase.AuroraMySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb =>
                 "ALTER TABLE test_table ADD CONSTRAINT uq_name UNIQUE (name)",
+            // SingleStore is NOT handled here — ISqlDialect.SupportsUniqueConstraints is false
+            // for it (confirmed live: any unique key beyond the table's shard key is rejected,
+            // "unique keys must contain all columns of the shard key"), so every call site gates
+            // on that flag before ever reaching this method. Falls through to `_ => null`.
             SupportedDatabase.Oracle =>
                 string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT uq_name UNIQUE ({0}name{1})", qp, qs),
-            SupportedDatabase.Firebird =>
+            SupportedDatabase.Firebird or SupportedDatabase.InterBase or SupportedDatabase.SapHana =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT uq_name UNIQUE ({0}name{1})", qp, qs),
+            SupportedDatabase.Db2 =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT uq_name UNIQUE ({0}name{1})", qp, qs),
+            // Spanner rejects a table-level UNIQUE constraint via ALTER TABLE the same way it
+            // rejects one inline in CREATE TABLE ("P0001: <UNIQUE> constraint is not supported,
+            // create a unique index instead.") — see IntegrationObjectNameHelper.SpannerUniqueIndexSql
+            // for the same fix applied elsewhere. This was previously missing entirely (fell to the
+            // `_ => null` default), meaning no unique constraint was ever added for Spanner at all —
+            // the real root cause of the Unique-classification gap tracked as CLAUDE.md item 21.
+            SupportedDatabase.Spanner => "CREATE UNIQUE INDEX uq_name ON test_table (name)",
+            // pengdows.flatfile's SqlParser accepts ALTER TABLE ADD CONSTRAINT ... UNIQUE, but
+            // DefaultFlatFileQueryExecutor.ExecuteAlterTableAddConstraint only implements CHECK and
+            // FOREIGN KEY there (confirmed live: "ALTER TABLE ADD CONSTRAINT only supports CHECK
+            // and FOREIGN KEY constraints right now, not 'UniqueConstraintNode'"). CREATE UNIQUE
+            // INDEX is the route pengdows.flatfile's own CLAUDE.md documents as fully supported
+            // for adding uniqueness over pre-existing data — same fix as the Spanner case above.
+            SupportedDatabase.FlatFile => "CREATE UNIQUE INDEX uq_name ON test_table (name)",
+            // Informix names a constraint after its definition.
+            SupportedDatabase.Informix =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT UNIQUE ({0}name{1}) CONSTRAINT uq_name", qp, qs),
+            SupportedDatabase.SybaseASE =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT uq_name UNIQUE ({0}name{1})", qp, qs),
+            SupportedDatabase.Access =>
                 string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT uq_name UNIQUE ({0}name{1})", qp, qs),
             _ => null
         };
@@ -833,15 +1060,39 @@ public class ConstraintViolationTests : DatabaseTestBase
         var qs = context.QuoteSuffix;
         var sql = provider switch
         {
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb =>
+            SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb =>
                 "ALTER TABLE test_table ADD CONSTRAINT chk_value_positive CHECK (value >= 0)",
             SupportedDatabase.SqlServer =>
                 "ALTER TABLE test_table ADD CONSTRAINT chk_value_positive CHECK (value >= 0)",
-            SupportedDatabase.MySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb =>
+            SupportedDatabase.MySql or SupportedDatabase.AuroraMySql or SupportedDatabase.MariaDb or SupportedDatabase.TiDb =>
                 "ALTER TABLE test_table ADD CONSTRAINT chk_value_positive CHECK (value >= 0)",
+            // SingleStore is NOT handled here — ISqlDialect.SupportsCheckConstraints is false for
+            // it (confirmed live: "Feature 'Check constraints' is not supported by SingleStore."),
+            // so every call site gates on that flag before ever reaching this method. Falls
+            // through to `_ => null`.
             SupportedDatabase.Oracle =>
                 string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT chk_value_positive CHECK ({0}value{1} >= 0)", qp, qs),
-            SupportedDatabase.Firebird =>
+            SupportedDatabase.Firebird or SupportedDatabase.InterBase or SupportedDatabase.SapHana =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT chk_value_positive CHECK ({0}value{1} >= 0)", qp, qs),
+            SupportedDatabase.Db2 =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT chk_value_positive CHECK ({0}value{1} >= 0)", qp, qs),
+            // Unlike UNIQUE (see AddUniqueConstraintAsync above), Spanner's PostgreSQL interface
+            // has no documented restriction on table-level CHECK constraints via ALTER TABLE —
+            // this was simply missing (fell to the `_ => null` default), never verified either
+            // way. Uses the same syntax as PostgreSql/CockroachDb/YugabyteDb; verify live.
+            SupportedDatabase.Spanner =>
+                "ALTER TABLE test_table ADD CONSTRAINT chk_value_positive CHECK (value >= 0)",
+            // Same ANSI ALTER TABLE ADD CONSTRAINT ... CHECK support as UNIQUE above.
+            SupportedDatabase.FlatFile =>
+                "ALTER TABLE test_table ADD CONSTRAINT chk_value_positive CHECK (value >= 0)",
+            // Informix names a constraint after its definition.
+            SupportedDatabase.Informix =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT CHECK ({0}value{1} >= 0) CONSTRAINT chk_value_positive", qp, qs),
+            // Access/ACE accepts table-level CHECK through OLE DB (ANSI-92 mode); "value" is reserved,
+            // hence the wrapped column.
+            SupportedDatabase.Access =>
+                string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT chk_value_positive CHECK ({0}value{1} >= 0)", qp, qs),
+            SupportedDatabase.SybaseASE =>
                 string.Format("ALTER TABLE {0}test_table{1} ADD CONSTRAINT chk_value_positive CHECK ({0}value{1} >= 0)", qp, qs),
             _ => null
         };
@@ -860,9 +1111,21 @@ public class ConstraintViolationTests : DatabaseTestBase
         }
     }
 
-    private static DbException ExtractInnerDbException(DatabaseException exception)
+    /// <summary>
+    /// The raw provider exception every DatabaseException preserves. Not always a DbException:
+    /// AdoNetCore.AseClient's AseException (Sybase ASE) derives from Exception directly.
+    /// </summary>
+    private static Exception ExtractInnerProviderException(DatabaseException exception)
     {
-        return Assert.IsAssignableFrom<DbException>(exception.InnerException);
+        Assert.NotNull(exception.InnerException);
+        return exception.InnerException!;
+    }
+
+    // SqlDialect.IsUniqueViolation(Exception) covers provider exceptions that are not DbExceptions
+    // (Sybase); for a DbException it defers to the ISqlDialect.IsUniqueViolation(DbException) path.
+    private static bool IsUniqueViolation(IDatabaseContext context, Exception providerException)
+    {
+        return ((pengdows.crud.dialects.SqlDialect)context.GetDialect()).IsUniqueViolation(providerException);
     }
 
     private static async Task<DatabaseException> CaptureDatabaseExceptionAsync(Func<Task> action)

@@ -103,7 +103,10 @@ public class CodeReviewFixTests
         await using var tx = context.BeginTransaction();
         // This should complete promptly (the sync path has a timeout, async should too)
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var commitTask = Task.Run(() => tx.Commit(), cts.Token);
+        // A dedicated thread, so the bound measures the commit, not how long a starved thread pool
+        // takes to start a work item under a full parallel run.
+        var commitTask = Task.Factory.StartNew(() => tx.Commit(), cts.Token, TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
         var completed = await Task.WhenAny(commitTask, Task.Delay(TimeSpan.FromSeconds(5)));
         Assert.Equal(commitTask, completed); // Should complete, not timeout
     }
@@ -138,7 +141,7 @@ public class CodeReviewFixTests
     [Fact]
     public void IsolationResolver_CockroachDb_FastWithRisks_Should_Not_Throw()
     {
-        var resolver = new IsolationResolver(SupportedDatabase.CockroachDb, false, false);
+        var resolver = new IsolationResolver(pengdows.crud.Tests.isolation.IsolationTestDialectFactory.Create(SupportedDatabase.CockroachDb), false, false);
 
         // Should resolve without throwing NotSupportedException
         var result = resolver.ResolveWithDetail(IsolationProfile.FastWithRisks);
@@ -154,7 +157,7 @@ public class CodeReviewFixTests
     [InlineData(SupportedDatabase.DuckDB)]
     public void IsolationResolver_AllDatabases_Should_Map_FastWithRisks(SupportedDatabase product)
     {
-        var resolver = new IsolationResolver(product, false, false);
+        var resolver = new IsolationResolver(pengdows.crud.Tests.isolation.IsolationTestDialectFactory.Create(product), false, false);
 
         // All databases should handle FastWithRisks without throwing
         var result = resolver.ResolveWithDetail(IsolationProfile.FastWithRisks);

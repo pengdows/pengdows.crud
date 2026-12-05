@@ -8,8 +8,8 @@
 // - Dispose(): Releases permit back to governor (once only).
 // - PoolSlotToken: Inner class ensuring single release via Interlocked.
 // - Usage: using var slot = await governor.AcquireAsync();
-// - Struct design: efficient, stack-allocated, no heap pressure.
-// - Null token (default struct) is valid no-op for disabled governors.
+// - Struct wrapper; each real acquisition allocates one PoolSlotToken.
+// - Null token (default struct) is a no-op slot (no governor); disabled governors hand out tracking-only slots.
 // =============================================================================
 
 using System.Diagnostics;
@@ -44,11 +44,11 @@ internal readonly struct PoolSlot : IDisposable, IAsyncDisposable
         private readonly bool _releaseWriterTurnstileInterest;
         private int _released;
 
-        internal PoolSlotToken(PoolGovernor governor, long waitStart, bool releaseWriterTurnstileInterest)
+        internal PoolSlotToken(PoolGovernor governor, long waitStart, long acquiredAt, bool releaseWriterTurnstileInterest)
         {
             _governor = governor;
             _waitStart = waitStart;
-            _acquiredAt = Stopwatch.GetTimestamp();
+            _acquiredAt = acquiredAt;
             _releaseWriterTurnstileInterest = releaseWriterTurnstileInterest;
         }
 
@@ -56,8 +56,7 @@ internal readonly struct PoolSlot : IDisposable, IAsyncDisposable
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
             {
-                var releasedAt = Stopwatch.GetTimestamp();
-                _governor.ReleaseToken(_waitStart, _acquiredAt, releasedAt, _releaseWriterTurnstileInterest);
+                _governor.ReleaseToken(_waitStart, _acquiredAt, _releaseWriterTurnstileInterest);
             }
         }
     }

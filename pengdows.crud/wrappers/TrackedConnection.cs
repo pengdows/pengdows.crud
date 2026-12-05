@@ -7,8 +7,7 @@
 // - Lifecycle tracking:
 //   * WasOpened: Tracks if connection was ever opened
 //   * onFirstOpen callback: For session settings application
-//   * onStateChange callback: For metrics state tracking
-//   * onDispose callback: For connection counting
+//   * onDispose callback: Notified as the connection is disposed
 // - Two-level locking strategy:
 //   * Shared connections (persistent): RealAsyncLocker with SemaphoreSlim
 //   * Ephemeral connections (per-op): NoOpAsyncLocker, zero overhead
@@ -18,9 +17,10 @@
 //   * AttachSlot(): Associates governor slot with connection
 //   * ReleaseSlot(): Returns slot on dispose (once only)
 // - Metrics collection:
-//   * Open/close duration timing
-//   * Connection hold duration
-//   * State change tracking
+//   * Open/close duration timing, measured around the provider calls
+//   * Connection counts and hold duration come from the pool slot (the lease), not from the
+//     provider's StateChange events, which drivers report inconsistently (Snowflake raises none,
+//     MySql.Data raises Open -> Open, a Close that throws reports nothing)
 // - Extends SafeAsyncDisposableBase for proper cleanup.
 // - DisposeManaged/Async: Closes connection, invokes callbacks, releases permit.
 // =============================================================================
@@ -57,12 +57,13 @@ namespace pengdows.crud.wrappers;
 ///   <item><description>
 ///     <b>Shared connections (isSharedConnection=true):</b> Returns <see cref="RealAsyncLocker"/> backed by
 ///     <see cref="SemaphoreSlim"/>. This serializes access to the connection, ensuring only one operation
-///     at a time can use it. Used in SingleWriter and SingleConnection modes.
+///     at a time can use it. Used for SingleConnection's persistent connection and the
+///     PreventDatabaseUnload sentinel.
 ///   </description></item>
 ///   <item><description>
 ///     <b>Ephemeral connections (isSharedConnection=false):</b> Returns <see cref="NoOpAsyncLocker"/>.
-///     No locking overhead since each operation gets its own connection. Used in Standard and KeepAlive modes
-///     (and for read connections in SingleWriter mode).
+///     No locking overhead since each operation gets its own connection. Used for per-operation connections
+///     in Standard, PreventDatabaseUnload, and SingleWriter modes.
 ///   </description></item>
 /// </list>
 /// <para>
@@ -73,8 +74,7 @@ namespace pengdows.crud.wrappers;
 /// </para>
 /// <list type="bullet">
 ///   <item><description><b>First open:</b> onFirstOpen callback (used for session settings)</description></item>
-///   <item><description><b>State changes:</b> onStateChange callback (used for metrics)</description></item>
-///   <item><description><b>Disposal:</b> onDispose callback (used for connection counting)</description></item>
+///   <item><description><b>Disposal:</b> onDispose callback, then the pool slot (the lease) is released</description></item>
 /// </list>
 /// <para>
 /// <strong>Shared vs Ephemeral:</strong>
@@ -106,20 +106,34 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
     private readonly Action<DbConnection>? _onDispose;
     private readonly Action<ITrackedConnection>? _onFirstOpen;
     private readonly Func<ITrackedConnection, CancellationToken, Task>? _onFirstOpenAsync;
-    private readonly StateChangeEventHandler? _onStateChange;
+
+    // Told of every failed open (the context's connection-failure counters).
+    private readonly Action<Exception>? _onOpenFailed;
     private readonly SemaphoreSlim? _semaphoreSlim;
     private static readonly TimeSpan SharedDisposeTimeout = TimeSpan.FromSeconds(5);
+    private readonly TimeSpan _sharedDisposeTimeout;
 
     private int _wasOpened;
     private readonly MetricsCollector? _metricsCollector;
-    private readonly StateChangeEventHandler? _metricsHandler;
-    private long _openTimestamp;
+    private readonly TimeProvider _timeProvider;
     private readonly ModeContentionStats? _modeContentionStats;
     private readonly DbMode _mode;
     private readonly TimeSpan? _modeLockTimeout;
     private PoolSlot _slot;
-    private int _slotAttached;
-    private int _slotReleased;
+
+    // G4: the connection's slot moves through one lifecycle, forward only.
+    //   None -> Attaching -> Attached -> Released, or None -> Released when no slot was ever attached.
+    // Attaching exists so a release racing an attach can never miss the slot being stored.
+    private const int SlotNone = 0;
+    private const int SlotAttaching = 1;
+    private const int SlotAttached = 2;
+    private const int SlotReleased = 3;
+    private int _slotState;
+
+    // Test-only hook (see AttachSlot): null in every production path.
+#if PENGDOWS_CRUD_TEST_HOOKS
+    internal Action? TestOnlyAfterSlotFieldSetBeforeAttachedCas { get; set; }
+#endif
 
     // IConnectionLocalState — inlined to eliminate one heap allocation per connection checkout
 
@@ -129,8 +143,13 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
     /// <inheritdoc/>
     public bool SessionSettingsApplied { get; set; }
 
+    // A checkout usually prepares one statement, so the first shape lives in a field and the
+    // collections are built only for a second (REL-005: they cost about 1.5 KB per checkout).
+    // Once built they hold every shape, the first included, oldest first.
+    private string? _firstPrepared;
     private ConcurrentDictionary<string, byte>? _prepared;
     private ConcurrentQueue<string>? _order;
+    private readonly object _preparedGate = new();
     private const int _maxPrepared = 32;
 
     /// <inheritdoc/>
@@ -143,19 +162,47 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
     public bool IsAlreadyPreparedForShape(string shapeHash)
     {
         var prepared = Volatile.Read(ref _prepared);
-        return prepared != null && prepared.ContainsKey(shapeHash);
+        return prepared != null
+            ? prepared.ContainsKey(shapeHash)
+            : string.Equals(Volatile.Read(ref _firstPrepared), shapeHash, StringComparison.Ordinal);
     }
 
     /// <inheritdoc/>
     public (bool Added, int Evicted) MarkShapePrepared(string shapeHash)
     {
-        var prepared = GetPreparedCache();
-        var order = GetPreparedOrder();
+        if (Volatile.Read(ref _prepared) == null)
+        {
+            var first = Interlocked.CompareExchange(ref _firstPrepared, shapeHash, null);
+            if (first == null)
+            {
+                return (true, 0);
+            }
+
+            if (string.Equals(first, shapeHash, StringComparison.Ordinal))
+            {
+                return (false, 0);
+            }
+
+            lock (_preparedGate)
+            {
+                if (_prepared == null)
+                {
+                    var order = new ConcurrentQueue<string>();
+                    var dictionary = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+                    dictionary.TryAdd(first, 0);
+                    order.Enqueue(first);
+                    _order = order;
+                    Volatile.Write(ref _prepared, dictionary);
+                }
+            }
+        }
+
+        var prepared = _prepared!;
         if (prepared.TryAdd(shapeHash, 0))
         {
-            order.Enqueue(shapeHash);
+            _order!.Enqueue(shapeHash);
             var evicted = 0;
-            while (prepared.Count > _maxPrepared && order.TryDequeue(out var old))
+            while (prepared.Count > _maxPrepared && _order.TryDequeue(out var old))
             {
                 if (prepared.TryRemove(old, out _))
                 {
@@ -172,39 +219,15 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
     /// <inheritdoc/>
     public void Reset()
     {
-        var order = Volatile.Read(ref _order);
-        while (order != null && order.TryDequeue(out _))
+        lock (_preparedGate)
         {
+            Volatile.Write(ref _prepared, null);
+            _order = null;
+            Volatile.Write(ref _firstPrepared, null);
         }
 
-        var prepared = Volatile.Read(ref _prepared);
-        prepared?.Clear();
         // Don't reset PrepareDisabled - that should persist for the physical connection
         SessionSettingsApplied = false;
-    }
-
-    private ConcurrentDictionary<string, byte> GetPreparedCache()
-    {
-        var prepared = Volatile.Read(ref _prepared);
-        if (prepared != null)
-        {
-            return prepared;
-        }
-        prepared = new ConcurrentDictionary<string, byte>();
-        var existing = Interlocked.CompareExchange(ref _prepared, prepared, null);
-        return existing ?? prepared;
-    }
-
-    private ConcurrentQueue<string> GetPreparedOrder()
-    {
-        var order = Volatile.Read(ref _order);
-        if (order != null)
-        {
-            return order;
-        }
-        order = new ConcurrentQueue<string>();
-        var existing = Interlocked.CompareExchange(ref _order, order, null);
-        return existing ?? order;
     }
 
     /// <summary>
@@ -215,7 +238,6 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
 
     internal TrackedConnection(
         DbConnection conn,
-        StateChangeEventHandler? onStateChange = null,
         Action<ITrackedConnection>? onFirstOpen = null,
         Action<DbConnection>? onDispose = null,
         ILogger<TrackedConnection>? logger = null,
@@ -226,11 +248,15 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         TimeSpan? modeLockTimeout = null,
         PoolSlot? slot = null,
         string? namePrefix = null,
-        Func<ITrackedConnection, CancellationToken, Task>? onFirstOpenAsync = null
+        Func<ITrackedConnection, CancellationToken, Task>? onFirstOpenAsync = null,
+        TimeSpan? sharedDisposeTimeout = null,
+        Action<Exception>? onOpenFailed = null,
+        TimeProvider? timeProvider = null
     )
     {
+        _timeProvider = MetricsClock.Resolve(timeProvider);
+        _onOpenFailed = onOpenFailed;
         _connection = conn ?? throw new ArgumentNullException(nameof(conn));
-        _onStateChange = onStateChange;
         _onFirstOpen = onFirstOpen;
         _onFirstOpenAsync = onFirstOpenAsync;
         _onDispose = onDispose;
@@ -240,21 +266,11 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         _modeContentionStats = modeContentionStats;
         _mode = mode;
         _modeLockTimeout = modeLockTimeout;
+        _sharedDisposeTimeout = sharedDisposeTimeout ?? SharedDisposeTimeout;
         if (isSharedConnection)
         {
             _isSharedConnection = true;
             _semaphoreSlim = new SemaphoreSlim(1, 1);
-        }
-
-        if (_onStateChange != null)
-        {
-            _connection.StateChange += _onStateChange;
-        }
-
-        if (_metricsCollector != null)
-        {
-            _metricsHandler = HandleMetricsStateChange;
-            _connection.StateChange += _metricsHandler;
         }
 
         if (slot.HasValue)
@@ -263,37 +279,9 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         }
     }
 
-    private void HandleMetricsStateChange(object? sender, StateChangeEventArgs args)
-    {
-        if (_metricsCollector == null)
-        {
-            return;
-        }
-
-        switch (args.CurrentState)
-        {
-            case ConnectionState.Open:
-                {
-                    _metricsCollector.ConnectionOpened();
-                    Interlocked.Exchange(ref _openTimestamp, Stopwatch.GetTimestamp());
-                    break;
-                }
-            case ConnectionState.Closed:
-            case ConnectionState.Broken:
-                {
-                    var openedAt = Interlocked.Exchange(ref _openTimestamp, 0);
-                    var duration = openedAt == 0
-                        ? 0d
-                        : MetricsCollector.ToMilliseconds(Stopwatch.GetTimestamp() - openedAt);
-                    _metricsCollector.ConnectionClosed(duration);
-                    break;
-                }
-        }
-    }
-
     // Test convenience constructor: allow specifying a name and logger directly
     internal TrackedConnection(DbConnection conn, string name, ILogger logger)
-        : this(conn, null, null, null, logger as ILogger<TrackedConnection> ?? NullLogger<TrackedConnection>.Instance)
+        : this(conn, null, null, logger as ILogger<TrackedConnection> ?? NullLogger<TrackedConnection>.Instance)
     {
         if (!string.IsNullOrWhiteSpace(name))
         {
@@ -321,30 +309,45 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
 
     public void Open()
     {
+        // Idempotent by design: a caller that already holds an open TrackedConnection (e.g. one
+        // handed out pre-opened by a connection strategy) may legitimately call Open() again
+        // without checking state first. Real ADO.NET providers throw InvalidOperationException on
+        // a genuine double-open, so this guard — not provider leniency — is what makes that safe.
+        if (_connection.State == ConnectionState.Open)
+        {
+            return;
+        }
+
         var debugEnabled = _logger.IsEnabled(LogLevel.Debug);
         var shouldTime = debugEnabled || _metricsCollector != null;
-        Stopwatch? stopwatch = null;
+        // A timestamp, not a Stopwatch per open, and fractional milliseconds: a pooled open takes
+        // microseconds, which ElapsedMilliseconds recorded as 0 and the metric dropped (COR-010).
+        var startedAt = 0L;
         if (shouldTime)
         {
             OpenTimingHook?.Invoke();
-            stopwatch = Stopwatch.StartNew();
+            startedAt = _timeProvider.GetTimestamp();
         }
 
         try
         {
             _connection.Open();
         }
+        catch (Exception ex) when (ReportOpenFailure(ex))
+        {
+            throw; // unreachable: ReportOpenFailure returns false
+        }
         finally
         {
-            if (stopwatch != null)
+            if (shouldTime)
             {
-                stopwatch.Stop();
+                var elapsedMs = MetricsCollector.ToMilliseconds(_timeProvider.GetTimestamp() - startedAt);
                 if (debugEnabled)
                 {
-                    _logger.LogDebug("Connection opened in {ElapsedMilliseconds} ms", stopwatch.ElapsedMilliseconds);
+                    _logger.LogDebug("Connection opened in {ElapsedMilliseconds} ms", elapsedMs);
                 }
 
-                _metricsCollector?.RecordConnectionOpenDuration(stopwatch.ElapsedMilliseconds);
+                _metricsCollector?.RecordConnectionOpenDuration(elapsedMs);
             }
         }
 
@@ -410,8 +413,11 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         if (Interlocked.Exchange(ref _wasOpened, 1) == 0)
         {
             if (_onFirstOpen != null)
+            {
                 _onFirstOpen.Invoke(this);
+            }
             else if (_onFirstOpenAsync != null)
+            {
                 // Invariant: callers that register an async-only handler must never call
                 // the synchronous Open() path (e.g. must use OpenAsync). Violating this
                 // would block a thread-pool thread via GetAwaiter().GetResult() and risk
@@ -419,6 +425,7 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
                 throw new InvalidOperationException(
                     "A synchronous Open() was called on a TrackedConnection that has only an " +
                     "async first-open handler registered. Use OpenAsync() instead.");
+            }
         }
     }
 
@@ -430,37 +437,60 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         }
 
         if (_onFirstOpenAsync != null)
+        {
             await _onFirstOpenAsync(this, cancellationToken).ConfigureAwait(false);
+        }
         else
+        {
             _onFirstOpen?.Invoke(this);
+        }
+    }
+
+    // An exception filter: reports the failure without catching it, so the stack is untouched.
+    private bool ReportOpenFailure(Exception exception)
+    {
+        _onOpenFailed?.Invoke(exception);
+        return false;
     }
 
     public async ValueTask OpenAsync(CancellationToken cancellationToken = default)
     {
+        // See the sync Open() guard above for the full rationale — same idempotency contract.
+        if (_connection.State == ConnectionState.Open)
+        {
+            return;
+        }
+
         var debugEnabled = _logger.IsEnabled(LogLevel.Debug);
         var shouldTime = debugEnabled || _metricsCollector != null;
-        Stopwatch? stopwatch = null;
+        // A timestamp, not a Stopwatch per open, and fractional milliseconds: a pooled open takes
+        // microseconds, which ElapsedMilliseconds recorded as 0 and the metric dropped (COR-010).
+        var startedAt = 0L;
         if (shouldTime)
         {
             OpenTimingHook?.Invoke();
-            stopwatch = Stopwatch.StartNew();
+            startedAt = _timeProvider.GetTimestamp();
         }
 
         try
         {
             await _connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         }
+        catch (Exception ex) when (ReportOpenFailure(ex))
+        {
+            throw; // unreachable: ReportOpenFailure returns false
+        }
         finally
         {
-            if (stopwatch != null)
+            if (shouldTime)
             {
-                stopwatch.Stop();
+                var elapsedMs = MetricsCollector.ToMilliseconds(_timeProvider.GetTimestamp() - startedAt);
                 if (debugEnabled)
                 {
-                    _logger.LogDebug("Connection opened in {ElapsedMilliseconds} ms", stopwatch.ElapsedMilliseconds);
+                    _logger.LogDebug("Connection opened in {ElapsedMilliseconds} ms", elapsedMs);
                 }
 
-                _metricsCollector?.RecordConnectionOpenDuration(stopwatch.ElapsedMilliseconds);
+                _metricsCollector?.RecordConnectionOpenDuration(elapsedMs);
             }
         }
 
@@ -504,7 +534,7 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
             return;
         }
 
-        if (await _semaphoreSlim.WaitAsync(SharedDisposeTimeout).ConfigureAwait(false))
+        if (await _semaphoreSlim.WaitAsync(_sharedDisposeTimeout).ConfigureAwait(false))
         {
             try
             {
@@ -514,28 +544,72 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
             {
                 _semaphoreSlim.Release();
             }
+
+            return;
         }
-        else
+
+        if (_logger.IsEnabled(LogLevel.Warning))
         {
-            if (_logger.IsEnabled(LogLevel.Warning))
+            _logger.LogWarning(
+                "Timed out waiting to dispose shared connection {Name}; retrying once more before giving up.",
+                GetName());
+        }
+
+        // Second attempt is ALSO bounded — never wait unboundedly here. Every other acquirer of
+        // this same semaphore (RealAsyncLocker, used for ordinary command execution) is bounded
+        // and fails loudly; disposal must not be the one exception that can hang a caller's
+        // Dispose()/DisposeAsync() forever if whatever is holding the lock never releases it
+        // (e.g. a hung command with no CommandTimeout).
+        if (await _semaphoreSlim.WaitAsync(_sharedDisposeTimeout).ConfigureAwait(false))
+        {
+            try
             {
-                _logger.LogWarning(
-                    "Timed out waiting to dispose shared connection {Name}; retrying once lock is released.",
-                    GetName());
+                await DisposeConnectionAsyncCore().ConfigureAwait(false);
+            }
+            finally
+            {
+                _semaphoreSlim.Release();
             }
 
-            await Task.Run(async () =>
+            return;
+        }
+
+        // Do not dispose underneath the operation that owns the lock. Continue the cleanup in
+        // the background and wait without a timeout there: once the holder finishes, the normal
+        // disposal path closes the connection and releases its governor slot. The bounded waits
+        // above preserve Dispose/DisposeAsync's non-hanging behavior for a permanently stuck
+        // operation, while the deferred wait prevents that bounded shutdown policy from becoming
+        // a permanent resource leak.
+        if (_logger.IsEnabled(LogLevel.Error))
+        {
+            _logger.LogError(
+                "Deferring disposal of shared connection {Name} after {TotalSeconds}s total until the active operation releases its lock.",
+                GetName(), _sharedDisposeTimeout.TotalSeconds * 2);
+        }
+
+        _ = DisposeSharedConnectionAfterLockAsync();
+    }
+
+    private async Task DisposeSharedConnectionAfterLockAsync()
+    {
+        try
+        {
+            await _semaphoreSlim!.WaitAsync().ConfigureAwait(false);
+            try
             {
-                await _semaphoreSlim.WaitAsync().ConfigureAwait(false);
-                try
-                {
-                    await DisposeConnectionAsyncCore().ConfigureAwait(false);
-                }
-                finally
-                {
-                    _semaphoreSlim.Release();
-                }
-            }).ConfigureAwait(false);
+                await DisposeConnectionAsyncCore().ConfigureAwait(false);
+            }
+            finally
+            {
+                _semaphoreSlim.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            // The original Dispose/DisposeAsync call has already completed. Do not create an
+            // unobserved task exception if a provider or lifecycle callback fails during the
+            // eventual cleanup; the connection remains governed and the failure is diagnosable.
+            _logger.LogError(ex, "Deferred disposal of shared connection {Name} failed.", GetName());
         }
     }
 
@@ -559,7 +633,7 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         }
 
         LocalState.Reset();
-        _onDispose?.Invoke(_connection);
+        InvokeOnDispose();
         try
         {
             _connection.Dispose();
@@ -570,7 +644,6 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         }
         finally
         {
-            DetachMetricsHandler();
             ReleaseSlot();
         }
     }
@@ -600,7 +673,7 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
         }
 
         LocalState.Reset();
-        _onDispose?.Invoke(_connection);
+        InvokeOnDispose();
         try
         {
             await _connection.DisposeAsync().ConfigureAwait(false);
@@ -613,34 +686,72 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
             {
                 _connection?.Dispose();
             }
-            catch
+            catch (Exception fallback)
             {
-                // Connection is already disposed or in invalid state, ignore
+                // Already disposed or in an invalid state; the failure is logged, not rethrown.
+                _logger.LogError(fallback, "Synchronous fallback dispose of the connection also failed.");
             }
         }
-
-        DetachMetricsHandler();
-        ReleaseSlot();
-    }
-
-    private void DetachMetricsHandler()
-    {
-        if (_metricsHandler != null)
+        finally
         {
-            _connection.StateChange -= _metricsHandler;
+            ReleaseSlot();
         }
     }
 
+    // The owner's callback must not decide whether the governor permit comes back: a throw here skipped the
+    // connection's own dispose and ReleaseSlot, leaking the permit until every later caller saw PoolSaturatedException.
+    private void InvokeOnDispose()
+    {
+        try
+        {
+            _onDispose?.Invoke(_connection);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error in the connection's dispose callback.");
+        }
+    }
+
+    /// <summary>
+    /// Attaches the governor slot this connection will return when it is disposed. Takes ownership of
+    /// <paramref name="slot"/> in every case: a connection holds at most one slot for its life, so a second
+    /// attach, or an attach after the slot was released, returns the incoming slot to its governor and throws
+    /// <see cref="InvalidOperationException"/> instead of leaking it (G4).
+    /// </summary>
     internal void AttachSlot(PoolSlot slot)
     {
+        var previous = Interlocked.CompareExchange(ref _slotState, SlotAttaching, SlotNone);
+        if (previous != SlotNone)
+        {
+            slot.Dispose();
+            throw new InvalidOperationException(previous == SlotReleased
+                ? "A pool slot cannot be attached after this connection has released its slot."
+                : "A pool slot is already attached to this connection.");
+        }
+
         _slot = slot;
-        Interlocked.Exchange(ref _slotAttached, 1);
+
+        // G4 (CONCURRENCY.md): lets a test force the exact interleaving a real race would only
+        // produce by luck -- a release landing after the slot field is set but before the second
+        // CAS below observes it. Null in production; never invoked outside tests.
+#if PENGDOWS_CRUD_TEST_HOOKS
+        TestOnlyAfterSlotFieldSetBeforeAttachedCas?.Invoke();
+#endif
+
+        if (Interlocked.CompareExchange(ref _slotState, SlotAttached, SlotAttaching) == SlotReleased)
+        {
+            // A release ran while this attach was in progress. It saw Attaching and left the slot to us.
+            slot.Dispose();
+            throw new InvalidOperationException(
+                "A pool slot cannot be attached after this connection has released its slot.");
+        }
     }
 
     private void ReleaseSlot()
     {
-        if (Interlocked.Exchange(ref _slotReleased, 1) == 0 &&
-            Interlocked.CompareExchange(ref _slotAttached, 0, 0) == 1)
+        // Exactly once: only the transition out of Attached releases. None and Attaching leave nothing to
+        // release here (an in-progress attach releases its own slot when it sees Released).
+        if (Interlocked.Exchange(ref _slotState, SlotReleased) == SlotAttached)
         {
             _slot.Dispose();
         }
@@ -711,15 +822,16 @@ internal class TrackedConnection : SafeAsyncDisposableBase, ITrackedConnection, 
             return;
         }
 
-        var stopwatch = Stopwatch.StartNew();
+        // Only the metrics collector consumes the close duration, so nothing is timed without one.
+        var startedAt = _metricsCollector != null ? _timeProvider.GetTimestamp() : 0;
         try
         {
             _connection.Close();
         }
         finally
         {
-            stopwatch.Stop();
-            _metricsCollector?.RecordConnectionCloseDuration(stopwatch.ElapsedMilliseconds);
+            _metricsCollector?.RecordConnectionCloseDuration(
+                MetricsCollector.ToMilliseconds(_timeProvider.GetTimestamp() - startedAt));
         }
     }
 }

@@ -17,7 +17,7 @@ SqlContainer is responsible for:
 Instances of SqlContainer are constructed internally by `DatabaseContext` or `TransactionContext`, both implement `IDatabaseContext`.
 
 ```csharp
-var sc = context.CreateSqlContainer();
+await using var sc = context.CreateSqlContainer();
 ```
 
 You may also optionally pass a pre-existing query string.
@@ -35,7 +35,7 @@ An `ISqlQueryBuilder` used to build the SQL command text. It is a pooled, high-p
 
 Used to bind parameters to the command.
 
-- Automatically supports `@name`, `:name`, or positional `?`
+- The marker is per dialect: `@name` (SQL Server, PostgreSQL family, MySQL family, SQLite, Firebird, InterBase, Db2, Sybase ASE), `$name` (DuckDB), `:name` (Oracle, Snowflake, FlatFile), positional `?` (Informix, SAP HANA, Access). Always get it from `MakeParameterName`
 - Parameters are created using `DbProviderFactory`
 - `AddParameterWithValue` creates and adds parameter in one call
 - Overloads with `ParameterDirection` support output/return parameters
@@ -55,17 +55,32 @@ sc.Query.Append(sc.MakeParameterName(param));
 var outParam = sc.AddParameterWithValue("result", DbType.Int32, 0, ParameterDirection.Output);
 ```
 
+### Reusing one parameter in the same statement
+
+`MakeParameterName()` yields a bare `?` on positional providers (Informix, Access, SAP HANA), and
+Oracle rejects a repeated `:name`. For a value used more than once, write the `{P}name` token at
+each use and add the parameter once; the container renders one marker (and, where needed, one bound
+copy) per use:
+
+```csharp
+sc.Query.Append(" WHERE ").Append(sc.WrapObjectName("created_by")).Append(" = {P}user")
+    .Append(" OR ").Append(sc.WrapObjectName("updated_by")).Append(" = {P}user");
+sc.AddParameterWithValue("user", DbType.String, userName);
+```
+
+See `docs/parameter-naming-convention.md` ("Using one parameter more than once").
+
 ## Execution Methods
 
 All execution methods return `ValueTask` (not `Task`) for reduced allocations. All have `CancellationToken` overloads and `ExecutionType` overloads for explicit read/write pool routing.
 
 | Method | Returns | Purpose |
 |--------|---------|---------|
-| `ExecuteNonQueryAsync(CommandType?, ExecutionType?, ct?)` | `ValueTask<int>` | Returns affected row count |
-| `ExecuteScalarRequiredAsync<T>(CommandType?, ExecutionType?, ct?)` | `ValueTask<T>` | Returns value — throws if no rows or null |
-| `ExecuteScalarOrNullAsync<T>(CommandType?, ExecutionType?, ct?)` | `ValueTask<T?>` | Returns value or null if no rows / DBNull |
-| `TryExecuteScalarAsync<T>(CommandType?, ExecutionType?, ct?)` | `ValueTask<ScalarResult<T>>` | Unambiguous: distinguishes None / Null / Value |
-| `ExecuteReaderAsync(CommandType?, ExecutionType?, ct?)` | `ValueTask<ITrackedReader>` | Runs query, returns reader (extends IDataReader) |
+| `ExecuteNonQueryAsync(ExecutionType?, CommandType?, ct?)` | `ValueTask<int>` | Returns affected row count |
+| `ExecuteScalarRequiredAsync<T>(ExecutionType?, CommandType?, ct?)` | `ValueTask<T>` | Returns value — throws if no rows; a null value throws for non-nullable T and returns default for nullable T |
+| `ExecuteScalarOrNullAsync<T>(ExecutionType?, CommandType?, ct?)` | `ValueTask<T?>` | Returns value or null if no rows / DBNull |
+| `TryExecuteScalarAsync<T>(ExecutionType?, CommandType?, ct?)` | `ValueTask<ScalarResult<T>>` | Unambiguous: distinguishes None / Null / Value |
+| `ExecuteReaderAsync(ExecutionType?, CommandType?, ct?)` | `ValueTask<ITrackedReader>` | Runs query, returns reader (extends IDataReader) |
 
 ## ScalarResult\<T\>
 
@@ -143,13 +158,17 @@ Returns the wrapped SQL string. The `captureReturn` parameter enables capturing 
 
 ### Procedure Wrapping Syntax by Database
 
-| Database | Syntax Used |
-|----------|-------------|
-| SQL Server | `EXEC procName` |
-| Oracle | `BEGIN procName; END;` |
-| PostgreSQL | `CALL procName()` or `SELECT * FROM procName()` |
-| MySQL / MariaDB | `CALL procName()` |
-| Firebird | `EXECUTE PROCEDURE procName` |
+Six call styles (`ProcWrappingStyle`); `None` means unsupported (`WrapForStoredProc` throws `NotSupportedException`). Detail: `docs/stored-procedures.md`.
+
+| Style | Databases | Generated call |
+|-------|-----------|----------------|
+| `Call` | MySQL, MariaDB, Aurora MySQL, SingleStore, Db2, SAP HANA, Snowflake | `CALL procName(args)` |
+| `Exec` | SQL Server, Sybase ASE | `EXEC procName arg1, arg2` (space-separated); `captureReturn: true` works only here |
+| `Oracle` | Oracle | `BEGIN procName(args); END;` |
+| `PostgreSQL` | PostgreSQL, CockroachDB, YugabyteDB, Aurora PostgreSQL | write: `CALL procName(args)`; read: `SELECT * FROM funcName(args)` |
+| `Informix` | Informix | `EXECUTE PROCEDURE procName(args)` |
+| `ExecuteProcedure` | Firebird, InterBase | write: `EXECUTE PROCEDURE procName(args)`; read: `SELECT * FROM procName(args)` |
+| `None` | SQLite, DuckDB, Access, TiDB, Spanner, FlatFile | not supported |
 
 ### Not Supported
 
@@ -157,13 +176,13 @@ Returns the wrapped SQL string. The `captureReturn` parameter enables capturing 
 
 ## Reader Behavior
 
-- If in `TransactionContext` or `SingleConnection` mode, connection stays open
-- Otherwise, `CommandBehavior.CloseConnection` is used to auto-close
+- If in `TransactionContext` or `SingleConnection` mode (or a pinned connection), connection stays open
+- Otherwise, `CommandBehavior.CloseConnection` is used to auto-close (DuckDB's provider gets a plain reader instead; the connection is still closed after the reader and command are disposed)
 - **ITrackedReader is a lease** — it pins the connection for its lifetime. Always use `await using` and dispose promptly.
 
 ## Logging
 
-- SQL is logged through `ILogger` at Information level
+- SQL is logged through `ILogger` at Debug level
 - Parameter values are NOT logged unless the consumer does so explicitly
 
 ## Disposal and Cleanup
@@ -179,21 +198,40 @@ Wraps table or column names using the database's quote character. This will spli
 
 ```csharp
 var name = sc.WrapObjectName("MyTable");
-// Returns "MyTable" or [MyTable] or `MyTable` or similarly appropriate value
+// Returns "MyTable" (ANSI double quotes on every dialect except Access, which returns [MyTable])
 
 var schemaAndName = sc.WrapObjectName("dbo.mytable");
-// Returns "dbo"."mytable" or [dbo].[mytable] or `dbo`.`mytable`
+// Returns "dbo"."mytable" (Access: [dbo].[mytable])
 
 var aliasedColumn = sc.WrapObjectName("o.total");
-// Returns "o"."total" or [o].[total] or `o`.`total`
+// Returns "o"."total" (Access: [o].[total])
 ```
 
+SQL Server and MySQL/MariaDB also use double quotes: their sessions set `QUOTED_IDENTIFIER ON` and an `sql_mode` including `ANSI_QUOTES`.
+
 **IMPORTANT:** Always use `WrapObjectName()` for all table names, column names, and aliases in custom SQL to ensure proper quoting per database dialect.
+
+### Mapped column names: `ColumnName`
+
+Don't hard-code a column name that `[Column]` already declares. `ColumnName(nameof(...))` returns the
+mapped (unquoted) name, so renaming the property or the column can't leave custom SQL behind:
+
+```csharp
+// Inside a gateway subclass: this gateway's entity
+sc.Query.Append(sc.WrapObjectName("o." + ColumnName(nameof(Order.CustomerId))));   // "o"."customer_id"
+
+// Any entity, e.g. a joined table: an IDatabaseContext (or transaction) extension
+sc.Query.Append(sc.WrapObjectName("c." + ctx.ColumnName<Customer>(nameof(Customer.Name))));
+```
+
+`nameof` is a compile-time constant (no expression tree, no allocation) and the lookup is cached per
+entity. An unknown or unmapped property throws `ArgumentException`; names are case-sensitive.
+Methods that take a column name, like `CountWhereEqualsAsync`, accept the result as well.
 
 ## Complete Example
 
 ```csharp
-var sc = context.CreateSqlContainer();
+await using var sc = context.CreateSqlContainer();
 
 // Build SELECT with proper identifier quoting
 sc.Query.Append("SELECT * FROM ");
@@ -258,7 +296,7 @@ await foreach (var user in gateway.LoadStreamAsync(sc))
 ## Stored Procedure Example
 
 ```csharp
-var sc = context.CreateSqlContainer();
+await using var sc = context.CreateSqlContainer();
 sc.Query.Append("GetUsersByRole");
 
 var roleParam = sc.AddParameterWithValue("role", DbType.String, "Admin");

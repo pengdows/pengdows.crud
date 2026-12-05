@@ -59,6 +59,35 @@ public class MariaDbDialectTests
     }
 
     [Fact]
+    public void GeneratedKeyPlan_UsesReaderInsertedId()
+    {
+        Assert.Equal(GeneratedKeyPlan.ReaderInsertedId, CreateDialect().GetGeneratedKeyPlan());
+    }
+
+    // MariaDB added INSERT ... RETURNING in 10.5. From there the generated id comes back inline
+    // (GeneratedKeyPlan.Returning); older servers, and a dialect not yet initialized, read it from
+    // the INSERT's own reply (ReaderInsertedId).
+    [Theory]
+    [InlineData(10, 4, false)]
+    [InlineData(10, 5, true)]
+    [InlineData(10, 11, true)]
+    [InlineData(11, 4, true)]
+    public void InsertReturning_DependsOnVersion(int major, int minor, bool expected)
+    {
+        var d = CreateDialect();
+        Assert.False(d.SupportsInsertReturning);
+
+        SetVersion(d, new Version(major, minor));
+
+        Assert.Equal(expected, d.SupportsInsertReturning);
+        Assert.Equal(expected ? GeneratedKeyPlan.Returning : GeneratedKeyPlan.ReaderInsertedId, d.GetGeneratedKeyPlan());
+        if (expected)
+        {
+            Assert.Equal("RETURNING \"id\"", d.GetInsertReturningClause("id"));
+        }
+    }
+
+    [Fact]
     public void FeatureGates_Depends_On_Version()
     {
         var d = CreateDialect();
@@ -175,6 +204,26 @@ public class MariaDbDialectTests
         // Individual overrides
         Assert.Equal("SET SESSION tx_read_only = 1;", d.GetReadOnlySessionSettings());
         Assert.Equal("SET SESSION tx_read_only = 0;", d.GetReadOnlyTransactionResetSql());
+    }
+
+    [Fact]
+    public async Task SessionSettings_ForMariaDb10_11_KeepZeroDateProtection()
+    {
+        var d = CreateDialect();
+        var factory = new fakeDbFactory(SupportedDatabase.MariaDb);
+        var connection = factory.CreateConnection();
+        var schema = DataSourceInformation.BuildEmptySchema(
+            "MariaDB", "10.11.0", "@p[0-9]+", "@{0}", 64, @"@\w+", @"@\w+", true);
+        using var tracked = new FakeTrackedConnection(connection, schema, new Dictionary<string, object>
+        {
+            ["SELECT VERSION()"] = "10.11.0-MariaDB"
+        });
+        await d.DetectDatabaseInfoAsync(tracked);
+
+        var settings = d.GetFinalSessionSettings(readOnly: false);
+
+        Assert.Contains("NO_ZERO_DATE", settings, StringComparison.Ordinal);
+        Assert.Contains("NO_ZERO_IN_DATE", settings, StringComparison.Ordinal);
     }
 
     [Fact]

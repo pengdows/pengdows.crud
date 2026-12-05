@@ -18,6 +18,7 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
     private readonly Meter _meter;
     private readonly bool _ownsMeter;
     private readonly ConcurrentDictionary<Guid, DatabaseMetrics> _lastSnapshots = new();
+    private readonly object _snapshotGate = new();
     private readonly ConcurrentDictionary<Guid, IDatabaseContext> _contexts = new();
 
     // ── Aggregate delta counters ──────────────────────────────────────────
@@ -53,6 +54,11 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
     private readonly ObservableGauge<double> _commandDurationAvg;
     private readonly ObservableGauge<double> _commandFailedDurationAvg;
 
+    // ── Observable gauges — reader lifecycle ─────────────────────────────
+    private readonly ObservableGauge<double> _readerTimeToFirstRowAvg;
+    private readonly ObservableGauge<double> _readerConsumptionDurationAvg;
+    private readonly ObservableGauge<double> _readerLeaseDurationAvg;
+
     // ── Observable gauges — transactions ─────────────────────────────────
     private readonly ObservableGauge<int> _transactionsActive;
     private readonly ObservableGauge<int> _transactionsPeak;
@@ -80,6 +86,14 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
     private readonly ObservableCounter<long> _poolSlotTimeoutsTotal;
     private readonly ObservableCounter<long> _poolTurnstileTimeoutsTotal;
     private readonly ObservableCounter<long> _poolCanceledWaitsTotal;
+
+    // ── OTel semantic-convention instruments (additive — alongside the pengdows.* names above) ─
+    private readonly Histogram<double> _operationDuration;
+    private readonly ObservableUpDownCounter<int> _semconvConnectionCount;
+    private readonly ObservableUpDownCounter<int> _semconvConnectionMax;
+    private readonly ObservableUpDownCounter<int> _semconvConnectionPendingRequests;
+    private readonly ObservableCounter<long> _semconvConnectionTimeouts;
+    private readonly ActivityListener _activityListener;
 
     public PengdowsMetricsObserver()
         : this(new Meter(MeterName,
@@ -138,6 +152,15 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
         _commandFailedDurationAvg = _meter.CreateObservableGauge("pengdows.db.client.command.failed_duration.avg",
             () => GetGauges(m => m.AvgFailedCommandMs), "ms", "EMA of failed command duration");
 
+        // Reader command execution ends when the provider returns the cursor. These gauges expose
+        // the caller-visible lifetime separately: acquisition to first row, consumption, and lease.
+        _readerTimeToFirstRowAvg = _meter.CreateObservableGauge("pengdows.db.client.reader.time_to_first_row.avg",
+            () => GetGauges(m => m.AvgReaderTimeToFirstRowMs), "ms", "EMA from reader acquisition to first row");
+        _readerConsumptionDurationAvg = _meter.CreateObservableGauge("pengdows.db.client.reader.consumption_duration.avg",
+            () => GetGauges(m => m.AvgReaderConsumptionMs), "ms", "EMA from first row to reader disposal");
+        _readerLeaseDurationAvg = _meter.CreateObservableGauge("pengdows.db.client.reader.lease_duration.avg",
+            () => GetGauges(m => m.AvgReaderLeaseMs), "ms", "EMA of total reader lease duration");
+
         // Transaction gauges
         _transactionsActive = _meter.CreateObservableGauge("pengdows.db.client.transactions.active",
             () => GetGauges(m => m.TransactionsActive), "{transaction}", "Currently active transactions");
@@ -181,12 +204,189 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
             () => GetPoolCounters(s => s.TotalTurnstileTimeouts), "{timeout}", "Total turnstile acquisition timeouts");
         _poolCanceledWaitsTotal = _meter.CreateObservableCounter("pengdows.db.client.pool.canceled_waits_total",
             () => GetPoolCounters(s => s.TotalCanceledWaits), "{cancellation}", "Total canceled pool wait operations");
+
+        // ── OTel semantic-convention instruments ──────────────────────────
+        // https://opentelemetry.io/docs/specs/semconv/db/database-metrics/
+        _operationDuration = _meter.CreateHistogram("db.client.operation.duration", "s",
+            "Duration of database client operations",
+            advice: new InstrumentAdvice<double>
+            {
+                HistogramBucketBoundaries = new[] { 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10 }
+            });
+        _semconvConnectionCount = _meter.CreateObservableUpDownCounter("db.client.connection.count",
+            GetSemconvConnectionCount, "{connection}",
+            "The number of connections currently in state described by the state attribute");
+        _semconvConnectionMax = _meter.CreateObservableUpDownCounter("db.client.connection.max",
+            () => GetSemconvPoolGauges(s => s.MaxSlots), "{connection}",
+            "The maximum number of open connections allowed");
+        _semconvConnectionPendingRequests = _meter.CreateObservableUpDownCounter("db.client.connection.pending_requests",
+            () => GetSemconvPoolGauges(s => s.Queued), "{request}",
+            "The number of current pending requests for an open connection");
+        _semconvConnectionTimeouts = _meter.CreateObservableCounter("db.client.connection.timeouts",
+            () => GetSemconvPoolCounters(s => s.TotalSlotTimeouts + s.TotalTurnstileTimeouts), "{timeout}",
+            "The number of connection timeouts that have occurred trying to obtain a connection from the pool");
+
+        // Derives db.client.operation.duration from the same ActivitySource("pengdows.crud")
+        // spans SqlContainer already emits for tracing — no new per-call plumbing in core.
+        // Filtered to Track()ed contexts via the pengdows.context_id tag so that unrelated,
+        // concurrently-running activity (e.g. other tests) is never recorded here.
+        _activityListener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "pengdows.crud",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = OnActivityStopped
+        };
+        ActivitySource.AddActivityListener(_activityListener);
+    }
+
+    private IEnumerable<Measurement<int>> GetSemconvConnectionCount()
+    {
+        foreach (var kv in _contexts)
+        {
+            var context = kv.Value;
+            if (context.IsDisposed)
+            {
+                Untrack(context);
+                continue;
+            }
+
+            foreach (var label in new[] { PoolLabel.Reader, PoolLabel.Writer })
+            {
+                var snapshot = context.GetPoolStatisticsSnapshot(label);
+                var tags = new TagList
+                {
+                    { "db.client.connection.pool.name", $"{context.Name}.{label.ToString().ToLowerInvariant()}" },
+                    { "db.client.connection.state", "used" }
+                };
+                yield return new Measurement<int>(snapshot.InUse, tags);
+            }
+        }
+    }
+
+    private IEnumerable<Measurement<int>> GetSemconvPoolGauges(Func<PoolStatisticsSnapshot, int> selector)
+    {
+        foreach (var kv in _contexts)
+        {
+            var context = kv.Value;
+            if (context.IsDisposed)
+            {
+                Untrack(context);
+                continue;
+            }
+
+            foreach (var label in new[] { PoolLabel.Reader, PoolLabel.Writer })
+            {
+                var snapshot = context.GetPoolStatisticsSnapshot(label);
+                var tags = new TagList
+                {
+                    { "db.client.connection.pool.name", $"{context.Name}.{label.ToString().ToLowerInvariant()}" }
+                };
+                yield return new Measurement<int>(selector(snapshot), tags);
+            }
+        }
+    }
+
+    private IEnumerable<Measurement<long>> GetSemconvPoolCounters(Func<PoolStatisticsSnapshot, long> selector)
+    {
+        foreach (var kv in _contexts)
+        {
+            var context = kv.Value;
+            if (context.IsDisposed)
+            {
+                Untrack(context);
+                continue;
+            }
+
+            foreach (var label in new[] { PoolLabel.Reader, PoolLabel.Writer })
+            {
+                var snapshot = context.GetPoolStatisticsSnapshot(label);
+                var tags = new TagList
+                {
+                    { "db.client.connection.pool.name", $"{context.Name}.{label.ToString().ToLowerInvariant()}" }
+                };
+                yield return new Measurement<long>(selector(snapshot), tags);
+            }
+        }
+    }
+
+    private void OnActivityStopped(Activity activity)
+    {
+        if (activity.Source.Name != "pengdows.crud")
+        {
+            return;
+        }
+
+        var contextIdTag = activity.GetTagItem("pengdows.context_id") as string;
+        if (contextIdTag == null || !Guid.TryParse(contextIdTag, out var rootId) || !_contexts.ContainsKey(rootId))
+        {
+            return; // not a Track()ed context — do not record (see the ActivityListener note in the constructor)
+        }
+
+        var dbSystemTag = activity.GetTagItem("db.system") as string;
+        var dbNameTag = activity.GetTagItem("db.name") as string;
+        var dbOperationTag = activity.GetTagItem("db.operation") as string;
+
+        var tags = new TagList
+        {
+            { "db.system.name", MapDbSystemNameTag(dbSystemTag) },
+            { "db.namespace", dbNameTag },
+            { "db.operation.name", dbOperationTag }
+        };
+
+        if (activity.Status == ActivityStatusCode.Error)
+        {
+            tags.Add("error.type", FindExceptionTypeTag(activity) ?? "unknown");
+        }
+
+        _operationDuration.Record(activity.Duration.TotalSeconds, tags);
+    }
+
+    private static string MapDbSystemNameTag(string? dbSystemTag)
+    {
+        if (dbSystemTag == null)
+        {
+            return "other_sql";
+        }
+
+        foreach (var product in Enum.GetValues<SupportedDatabase>())
+        {
+            if (product != SupportedDatabase.Unknown &&
+                string.Equals(product.ToString(), dbSystemTag, StringComparison.OrdinalIgnoreCase))
+            {
+                return DbSystemNameMapper.Map(product);
+            }
+        }
+
+        return dbSystemTag;
+    }
+
+    private static string? FindExceptionTypeTag(Activity activity)
+    {
+        foreach (var evt in activity.Events)
+        {
+            if (evt.Name != "exception")
+            {
+                continue;
+            }
+
+            foreach (var tag in evt.Tags)
+            {
+                if (tag.Key == "exception.type")
+                {
+                    return tag.Value as string;
+                }
+            }
+        }
+
+        return null;
     }
 
     public void Track(IDatabaseContext context)
     {
         if (!_contexts.TryAdd(context.RootId, context))
+        {
             return;
+        }
 
         _lastSnapshots[context.RootId] = context.Metrics;
         context.MetricsUpdated += HandleMetricsUpdated;
@@ -195,7 +395,9 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
     public void Untrack(IDatabaseContext context)
     {
         if (!_contexts.TryRemove(context.RootId, out _))
+        {
             return;
+        }
 
         _lastSnapshots.TryRemove(context.RootId, out _);
         context.MetricsUpdated -= HandleMetricsUpdated;
@@ -207,10 +409,9 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
     private void HandleMetricsUpdated(object? sender, DatabaseMetrics e)
     {
         if (sender is not IDatabaseContext context)
+        {
             return;
-
-        if (!_lastSnapshots.TryGetValue(context.RootId, out var last))
-            return;
+        }
 
         var tags = new TagList
         {
@@ -218,38 +419,61 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
             { "db.system", context.Product.ToString().ToLowerInvariant() }
         };
 
-        // Commands
-        EmitDelta(_commandsExecuted, e.CommandsExecuted, last.CommandsExecuted, tags);
-        EmitDelta(_commandsFailed, e.CommandsFailed, last.CommandsFailed, tags);
-        EmitDelta(_commandsTimedOut, e.CommandsTimedOut, last.CommandsTimedOut, tags);
-        EmitDelta(_commandsCancelled, e.CommandsCancelled, last.CommandsCancelled, tags);
-        EmitDelta(_commandsSlow, e.SlowCommandsTotal, last.SlowCommandsTotal, tags);
+        // Read the baseline, emit the deltas, and write the new baseline as one step. Handlers for one
+        // context can run on several threads; without this lock two of them could emit the same delta.
+        lock (_snapshotGate)
+        {
+            if (!_lastSnapshots.TryGetValue(context.RootId, out var last))
+            {
+                return;
+            }
 
-        // Rows
-        EmitDelta(_rowsRead, e.RowsReadTotal, last.RowsReadTotal, tags);
-        EmitDelta(_rowsAffected, e.RowsAffectedTotal, last.RowsAffectedTotal, tags);
+            // A snapshot older than the baseline arrived late. Moving the baseline back would make the
+            // next event re-emit the gap, so it is dropped.
+            if (IsOlderThan(e, last))
+            {
+                return;
+            }
 
-        // Connections
-        EmitDelta(_connectionsOpened, e.ConnectionsOpened, last.ConnectionsOpened, tags);
-        EmitDelta(_connectionsClosed, e.ConnectionsClosed, last.ConnectionsClosed, tags);
-        EmitDelta(_connectionsLongLived, e.LongLivedConnections, last.LongLivedConnections, tags);
+            // Commands
+            EmitDelta(_commandsExecuted, e.CommandsExecuted, last.CommandsExecuted, tags);
+            EmitDelta(_commandsFailed, e.CommandsFailed, last.CommandsFailed, tags);
+            EmitDelta(_commandsTimedOut, e.CommandsTimedOut, last.CommandsTimedOut, tags);
+            EmitDelta(_commandsCancelled, e.CommandsCancelled, last.CommandsCancelled, tags);
+            EmitDelta(_commandsSlow, e.SlowCommandsTotal, last.SlowCommandsTotal, tags);
 
-        // Transactions
-        EmitDelta(_transactionsCommitted, e.TransactionsCommitted, last.TransactionsCommitted, tags);
-        EmitDelta(_transactionsRolledBack, e.TransactionsRolledBack, last.TransactionsRolledBack, tags);
+            // Rows
+            EmitDelta(_rowsRead, e.RowsReadTotal, last.RowsReadTotal, tags);
+            EmitDelta(_rowsAffected, e.RowsAffectedTotal, last.RowsAffectedTotal, tags);
 
-        // Errors
-        EmitDelta(_errorsDeadlocks, e.ErrorDeadlocks, last.ErrorDeadlocks, tags);
-        EmitDelta(_errorsSerializationFailures, e.ErrorSerializationFailures, last.ErrorSerializationFailures, tags);
-        EmitDelta(_errorsConstraintViolations, e.ErrorConstraintViolations, last.ErrorConstraintViolations, tags);
+            // Connections
+            EmitDelta(_connectionsOpened, e.ConnectionsOpened, last.ConnectionsOpened, tags);
+            EmitDelta(_connectionsClosed, e.ConnectionsClosed, last.ConnectionsClosed, tags);
+            EmitDelta(_connectionsLongLived, e.LongLivedConnections, last.LongLivedConnections, tags);
 
-        // Statements / session
-        EmitDelta(_statementsPrepared, e.PreparedStatements, last.PreparedStatements, tags);
-        EmitDelta(_statementsEvicted, e.StatementsEvicted, last.StatementsEvicted, tags);
-        EmitDelta(_sessionInits, e.SessionInitCount, last.SessionInitCount, tags);
+            // Transactions
+            EmitDelta(_transactionsCommitted, e.TransactionsCommitted, last.TransactionsCommitted, tags);
+            EmitDelta(_transactionsRolledBack, e.TransactionsRolledBack, last.TransactionsRolledBack, tags);
 
-        _lastSnapshots[context.RootId] = e;
+            // Errors
+            EmitDelta(_errorsDeadlocks, e.ErrorDeadlocks, last.ErrorDeadlocks, tags);
+            EmitDelta(_errorsSerializationFailures, e.ErrorSerializationFailures, last.ErrorSerializationFailures, tags);
+            EmitDelta(_errorsConstraintViolations, e.ErrorConstraintViolations, last.ErrorConstraintViolations, tags);
+
+            // Statements / session
+            EmitDelta(_statementsPrepared, e.PreparedStatements, last.PreparedStatements, tags);
+            EmitDelta(_statementsEvicted, e.StatementsEvicted, last.StatementsEvicted, tags);
+            EmitDelta(_sessionInits, e.SessionInitCount, last.SessionInitCount, tags);
+
+            _lastSnapshots[context.RootId] = e;
+        }
     }
+
+    private static bool IsOlderThan(DatabaseMetrics e, DatabaseMetrics last) =>
+        e.CommandsExecuted < last.CommandsExecuted ||
+        e.RowsReadTotal < last.RowsReadTotal ||
+        e.ConnectionsOpened < last.ConnectionsOpened ||
+        e.TransactionsCommitted < last.TransactionsCommitted;
 
     private static void EmitDelta(Counter<long> counter, long current, long last, TagList tags)
     {
@@ -265,7 +489,9 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
         foreach (var kv in _lastSnapshots)
         {
             if (!_contexts.TryGetValue(kv.Key, out var context))
+            {
                 continue;
+            }
 
             if (context.IsDisposed)
             {
@@ -363,6 +589,8 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
         {
             context.MetricsUpdated -= HandleMetricsUpdated;
         }
+
+        _activityListener.Dispose();
 
         if (_ownsMeter)
         {

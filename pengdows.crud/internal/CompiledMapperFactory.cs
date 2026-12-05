@@ -1,3 +1,4 @@
+using pengdows.crud.dialects;
 using System.Data;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -16,19 +17,25 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
 {
     private static readonly MethodInfo IsDbNullMethod = typeof(IDataRecord).GetMethod(nameof(IDataRecord.IsDBNull))!;
 
-    private static readonly MethodInfo CoerceMethod = typeof(TypeCoercionHelper).GetMethod(
-        nameof(TypeCoercionHelper.Coerce),
-        BindingFlags.Public | BindingFlags.Static,
-        null,
-        new[] { typeof(object), typeof(Type), typeof(Type), typeof(TypeCoercionOptions) },
-        null)!;
+    private static readonly MethodInfo NullabilityRulesRejectNullOnFailureMethod = typeof(NullabilityRules).GetMethod(
+        nameof(NullabilityRules.RejectNullOnFailure), BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    private static readonly MethodInfo NormalizeDateTimeMethod = typeof(TypeCoercionHelper).GetMethod(
-        nameof(TypeCoercionHelper.NormalizeDateTime),
-        BindingFlags.NonPublic | BindingFlags.Static,
-        null,
-        new[] { typeof(DateTime) },
-        null)!;
+    private static readonly MethodInfo NullIntoNonNullableMethod = typeof(NullabilityRules).GetMethod(
+        nameof(NullabilityRules.NullIntoNonNullableException), BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    // The one NULL decision for a gateway read: a present value is assigned; a NULL into a non-nullable property throws the
+    // mapper's DataMappingException (naming the column); a NULL into a nullable property leaves it alone.
+    private static Expression NullGuard(Expression isPresent, Expression assignment, ParameterExpression readerParam,
+        Expression ordinal, PropertyInfo property, Type targetType)
+    {
+        if (!NullabilityRules.IsNonNullable(property))
+        {
+            return Expression.IfThen(isPresent, assignment);
+        }
+
+        return Expression.IfThenElse(isPresent, assignment, Expression.Throw(Expression.Call(NullIntoNonNullableMethod,
+            readerParam, ordinal, Expression.Constant(property.Name), Expression.Constant(targetType))));
+    }
 
     public static Func<TReader, TEntity> Create<TReader>(
         TReader reader,
@@ -37,10 +44,14 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
         string[] fieldNames,
         Type[] fieldTypes,
         Func<string, string>? namePolicy = null,
-        bool strict = false) where TReader : IDataRecord
+        bool strict = false,
+        TypeCoercionOptions? coercionOptions = null) where TReader : IDataRecord
     {
         var readerParam = Expression.Parameter(typeof(TReader), "reader");
         var entityVar = Expression.Variable(typeof(TEntity), "entity");
+        // The ordinal being read, so a conversion failure names its column without re-reading the
+        // row (DEC-013: a sequential-access reader can't go back). A local store per column.
+        var ordinalVar = Expression.Variable(typeof(int), "ordinal");
 
         var expressions = new List<Expression>
         {
@@ -65,7 +76,8 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
             var ordinalExpr = Expression.Constant(i);
             var notDbNull = Expression.Not(Expression.Call(readerParam, IsDbNullMethod, ordinalExpr));
 
-            // Define the assignment logic first so we can wrap it in a try-catch
+            // Build the value-read expression; only the lenient-enum branch wraps it in its own try-catch
+            // (conversion failures are caught once, below, and tagged with the column).
             Expression valueReadExpr;
             // Set to true in the else branch for non-nullable value types to skip the
             // IsDBNull guard — see comment near the end of the else block below.
@@ -73,43 +85,56 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
 
             if (column.IsJsonType)
             {
-                var getString = typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetString))!;
-                var jsonStr = Expression.Call(readerParam, getString, ordinalExpr);
-
-                // Use JsonSerializer.Deserialize<T>(string, JsonSerializerOptions)
-                var deserializeMethod = ResolveJsonDeserializeMethod(targetType);
-                valueReadExpr = Expression.Call(deserializeMethod, jsonStr, Expression.Constant(column.JsonSerializerOptions));
-
-                // For JSON, we return default (null for objects) on error to match old behavior
-                var catchBlock = Expression.Catch(typeof(JsonException), Expression.Default(targetType));
-                valueReadExpr = Expression.TryCatch(valueReadExpr, catchBlock);
+                // Every JSON target, value type (JsonElement, JsonValue) or reference type (JsonDocument, a [Json] POCO),
+                // takes this one path: the raw value is read once and its DBNull is the null check, and its JSON text comes
+                // from JsonCoercion, the same extraction every other read uses. GetString was wrong for bytes (UTF-8 JSON
+                // and binary JSON alike), and a second text extraction here disagreed with JsonCoercion's.
+                var jsonStored = Expression.Variable(typeof(object), "value");
+                var jsonText = Expression.Call(
+                    typeof(pengdows.crud.types.coercion.JsonCoercion).GetMethod(nameof(pengdows.crud.types.coercion.JsonCoercion.JsonTextOrNullLiteral),
+                        BindingFlags.NonPublic | BindingFlags.Static)!,
+                    Expression.Call(SingleReadColumns.JsonTextFromValueMethod, jsonStored,
+                        Expression.Constant(coercionOptions, typeof(TypeCoercionOptions))));
+                // Invalid JSON is not swallowed (DEC-008): the JsonException reaches the gateway,
+                // which reports a DataMappingException naming the column (TYPE-008).
+                // A JsonValue holds the JSON text itself; deserializing into the struct returned an empty default (TYPE-019).
+                var jsonValue = (Nullable.GetUnderlyingType(targetType) ?? targetType) == typeof(types.valueobjects.JsonValue)
+                    ? (Expression)Expression.Convert(Expression.New(
+                        typeof(types.valueobjects.JsonValue).GetConstructor(new[] { typeof(string) })!, jsonText), targetType)
+                    : Expression.Call(ResolveJsonDeserializeMethod(targetType), jsonText,
+                        Expression.Constant(column.JsonSerializerOptions));
+                // A non-nullable value type (JsonElement, JsonValue) has no null: a NULL fails loudly, as every other
+                // non-nullable value type does (ColumnConversion), rather than leaving the property at its default.
+                var nonNullableValueType = targetType.IsValueType && Nullable.GetUnderlyingType(targetType) == null;
+                var nullStored = nonNullableValueType
+                    ? (Expression)Expression.Throw(Expression.New(typeof(InvalidCastException).GetConstructor(new[] { typeof(string) })!,
+                        Expression.Constant($"NULL cannot be read into the non-nullable type {targetType.Name}.")))
+                    : Expression.Empty();
+                expressions.Add(Expression.Assign(ordinalVar, ordinalExpr));
+                expressions.Add(Expression.Block(
+                    new[] { jsonStored },
+                    Expression.Assign(jsonStored, Expression.Call(readerParam, GetValueMethod, ordinalExpr)),
+                    Expression.IfThenElse(
+                        Expression.Not(Expression.TypeIs(jsonStored, typeof(DBNull))),
+                        Expression.Assign(Expression.Property(entityVar, property), jsonValue),
+                        nullStored)));
+                continue;
             }
-            else if (fieldType == typeof(byte[]))
+            else if (ColumnReadRules.TryBuild(readerParam, i, fieldType, targetType, coercionOptions,
+                         ColumnQuirkReads.NpgsqlTypedFor(reader, i, targetType), column.NativeType,
+                         Expression.Property(entityVar, property), out var selfGuarded) is { } primary)
             {
-                if (targetType == typeof(Guid) || targetType == typeof(Guid?))
-                {
-                    var readGuidMethod = typeof(TypeCoercionHelper).GetMethod(nameof(TypeCoercionHelper.ReadGuidFromBytes))!;
-                    valueReadExpr = Expression.Call(readGuidMethod, readerParam, ordinalExpr);
-                    if (targetType == typeof(Guid?))
-                    {
-                        valueReadExpr = Expression.Convert(valueReadExpr, typeof(Guid?));
-                    }
-                }
-                else
-                {
-                    var readBytesMethod = typeof(TypeCoercionHelper).GetMethod(nameof(TypeCoercionHelper.ReadBytes))!;
-                    var call = Expression.Call(readBytesMethod, readerParam, ordinalExpr);
-                    valueReadExpr = BuildConversionExpression(call, fieldType, targetType);
-                }
-
-                var exParam = Expression.Parameter(typeof(Exception), "ex");
-                var catchBlock = Expression.Catch(exParam,
-                    Expression.Throw(
-                        Expression.New(typeof(exceptions.InvalidValueException).GetConstructor(new[] { typeof(string) })!,
-                        Expression.Constant($"Unable to set property from value that was stored in the database: {rawName}")),
-                        targetType));
-
-                valueReadExpr = Expression.TryCatch(valueReadExpr, catchBlock);
+                // The shared primary rules (ColumnReadRules). A read that checks NULL itself is used as it is. A read that does
+                // not is guarded here: a NULL into a non-nullable property throws (the same error the mapper raises, naming the
+                // column), and a nullable property leaves itself alone.
+                expressions.Add(Expression.Assign(ordinalVar, ordinalExpr));
+                // A non-nullable value type has no guard: its typed read throws on NULL (one reader call per column, which
+                // the shape cost tests hold the gateway to), and the gateway tags that failure with the column.
+                var nonNullableValue = targetType.IsValueType && Nullable.GetUnderlyingType(targetType) == null;
+                expressions.Add(selfGuarded || nonNullableValue
+                    ? primary
+                    : NullGuard(notDbNull, primary, readerParam, ordinalExpr, property, targetType));
+                continue;
             }
             else if (column.IsEnum)
             {
@@ -125,9 +150,10 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
                 }
                 else
                 {
-                    var getMethod = GetReaderMethod(fieldType);
-                    var rawValue = Expression.Call(readerParam, getMethod, ordinalExpr);
-                    var convertedValue = BuildConversionExpression(rawValue, fieldType, underlyingTarget);
+                    // Typed like any other column: an unsigned column read through GetValue was unboxed as the
+                    // enum's underlying type and failed (REV-072, as COR-008 for other properties).
+                    var rawValue = ReadColumn(readerParam, fieldType, ordinalExpr);
+                    var convertedValue = ColumnConversion.Build(rawValue, fieldType, underlyingTarget, coercionOptions);
 
                     var mapperMethod = typeof(EnumMappingCache).GetMethod(nameof(EnumMappingCache.ValidateEnumValue))!.MakeGenericMethod(underlyingTarget);
                     enumReadExpr = Expression.Call(mapperMethod, convertedValue);
@@ -137,51 +163,102 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
                     ? Expression.Convert(enumReadExpr, targetType)
                     : enumReadExpr;
 
+                // A non-nullable enum is a value type like any other: no IsDBNull guard, so a NULL fails loudly
+                // (the typed getter throws) instead of silently leaving the property at its default. A nullable
+                // enum keeps the guard and takes NULL as null.
+                skipNullGuard = targetType.IsValueType && Nullable.GetUnderlyingType(targetType) == null;
+
                 if (enumMode == EnumParseFailureMode.Throw)
                 {
                     valueReadExpr = finalEnumExpr;
                 }
                 else
                 {
-                    var defaultValue = Expression.Default(targetType);
-                    var catchBlock = Expression.Catch(typeof(Exception), defaultValue);
-                    valueReadExpr = Expression.TryCatch(finalEnumExpr, catchBlock);
+                    // The property's default (null for a nullable enum); SetNullAndLog also logs, as
+                    // TypeCoercionHelper does on the other read paths (DRY-007).
+                    Expression fallback = Expression.Default(targetType);
+                    if (enumMode == EnumParseFailureMode.SetNullAndLog)
+                    {
+                        fallback = Expression.Block(
+                            Expression.Call(typeof(pengdows.crud.types.coercion.EnumCoercion).GetMethod(nameof(pengdows.crud.types.coercion.EnumCoercion.LogEnumFailure),
+                                BindingFlags.NonPublic | BindingFlags.Static)!, Expression.Constant(underlyingTarget)),
+                            fallback);
+                    }
+
+                    // A non-nullable enum's typed read throws on NULL too, and that throw lands here. Only this failure path checks
+                    // for NULL, so the success path keeps its single read and a NULL is never a default.
+                    if (skipNullGuard)
+                    {
+                        var failureParam = Expression.Parameter(typeof(Exception), "failure");
+                        var rejectNull = Expression.Call(NullabilityRulesRejectNullOnFailureMethod, readerParam, ordinalExpr,
+                            Expression.Constant(property.Name), Expression.Constant(targetType), failureParam);
+                        valueReadExpr = Expression.TryCatch(finalEnumExpr,
+                            Expression.Catch(failureParam, Expression.Block(rejectNull, fallback)));
+                    }
+                    else
+                    {
+                        valueReadExpr = Expression.TryCatch(finalEnumExpr, Expression.Catch(typeof(Exception), fallback));
+                    }
                 }
             }
             else
             {
-                var getMethod = GetReaderMethod(fieldType);
-                var rawValue = Expression.Call(readerParam, getMethod, ordinalExpr);
-
                 // OPTIMIZATION: For most common primitive types where source and target match,
                 // bypass BuildConversionExpression's potential boxing/Coerce paths.
                 var underlyingTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
-                if (fieldType == underlyingTarget && rawValue.Type == fieldType)
+
+                // The value conversion for whatever read produced <raw>.
+                Expression ConvertRead(Expression raw)
                 {
-                    // Fast path: reader returned the native type — no unboxing needed.
-                    if (underlyingTarget == typeof(DateTime))
+                    if (underlyingTarget == typeof(Stream) && typeof(Stream).IsAssignableFrom(fieldType))
                     {
-                        // Inlined NormalizeDateTime
-                        valueReadExpr = Expression.Call(NormalizeDateTimeMethod, rawValue);
-                    }
-                    else
-                    {
-                        valueReadExpr = rawValue;
+                        // DuckDB returns BLOBs as UnmanagedMemoryStream instances backed by the
+                        // active reader. Do not let that reader-bound stream escape the mapper;
+                        // copy it while it is valid.
+                        return Expression.Convert(
+                            Expression.Call(
+                                typeof(ProviderStreamMaterializer).GetMethod(nameof(ProviderStreamMaterializer.Materialize))!,
+                                Expression.Convert(raw, typeof(object))),
+                            targetType);
                     }
 
-                    if (targetType != underlyingTarget)
+                    if (fieldType == underlyingTarget && raw.Type == fieldType)
                     {
-                        valueReadExpr = Expression.Convert(valueReadExpr, targetType);
+                        // Fast path: reader returned the native type — no unboxing needed.
+                        Expression native = underlyingTarget == typeof(DateTime)
+                            ? Expression.Call(ColumnConversion.NormalizeDateTime, raw) // Inlined NormalizeDateTime
+                            : raw;
+                        return targetType != underlyingTarget ? Expression.Convert(native, targetType) : native;
                     }
+
+                    // Either the type doesn't match the target (needs coercion), or GetReaderMethod fell back to
+                    // GetValue() which returns System.Object (e.g. DateTimeOffset — no IDataRecord.GetDateTimeOffset
+                    // exists). BuildConversionExpression handles the unboxing + any type conversion.
+                    return ColumnConversion.Build(raw, fieldType, targetType, coercionOptions);
                 }
-                else
+
+                if (!(targetType.IsValueType && Nullable.GetUnderlyingType(targetType) == null) && !fieldType.IsValueType)
                 {
-                    // Either the type doesn't match the target (needs coercion), or
-                    // GetReaderMethod fell back to GetValue() which returns System.Object
-                    // (e.g. DateTimeOffset — no IDataRecord.GetDateTimeOffset exists).
-                    // BuildConversionExpression handles the unboxing + any type conversion.
-                    valueReadExpr = BuildConversionExpression(rawValue, fieldType, targetType);
+                    // A reference-type column read into a target that keeps its null guard (BitArray, char[], a spatial
+                    // value, text into an array or a TextReader): one GetValue, whose DBNull is the null check.
+                    var stored = Expression.Variable(typeof(object), "value");
+                    Expression raw = fieldType == typeof(string)
+                        ? Expression.Call(SingleReadColumns.StringReadFor(coercionOptions), stored,
+                            Expression.Constant(coercionOptions, typeof(TypeCoercionOptions)))
+                        : fieldType == typeof(object) ? stored : Expression.Convert(stored, fieldType);
+                    expressions.Add(Expression.Assign(ordinalVar, ordinalExpr));
+                    var present = Expression.Assign(Expression.Property(entityVar, property), ConvertRead(raw));
+                    var isPresent = Expression.Not(Expression.TypeIs(stored, typeof(DBNull)));
+                    expressions.Add(Expression.Block(
+                        new[] { stored },
+                        Expression.Assign(stored, Expression.Call(readerParam, GetValueMethod, ordinalExpr)),
+                        NullGuard(isPresent, present, readerParam, ordinalExpr, property, targetType)));
+                    continue;
                 }
+
+                // Typed for any target: a uint column into a long property converts the uint; the boxed
+                // GetValue result was unboxed as long and threw (COR-008).
+                valueReadExpr = ConvertRead(ReadColumn(readerParam, fieldType, ordinalExpr));
 
                 // Non-nullable value types: skip the IsDBNull guard. The caller's schema
                 // should guarantee no NULLs for these columns; if the DB does return NULL,
@@ -190,21 +267,48 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
                 skipNullGuard = targetType.IsValueType && Nullable.GetUnderlyingType(targetType) == null;
             }
 
-            // Directly assign without per-column try-catch for maximum performance.
-            // Exceptions will bubble up naturally.
+            // A non-nullable value type has no IsDBNull guard whatever read it takes: a NULL fails loudly (the typed
+            // read throws) instead of silently leaving the property at its default.
+            skipNullGuard |= targetType.IsValueType && Nullable.GetUnderlyingType(targetType) == null;
+
+            // No per-column try-catch: the whole body's catch tags a conversion failure with this column's
+            // ordinal (ColumnReadException); any other exception passes through unchanged.
             var propertyAccess = Expression.Property(entityVar, property);
             var assignment = Expression.Assign(propertyAccess, valueReadExpr);
 
+            expressions.Add(Expression.Assign(ordinalVar, ordinalExpr));
             expressions.Add(skipNullGuard
                 ? assignment
-                : Expression.IfThen(notDbNull, assignment));
+                : NullGuard(notDbNull, assignment, readerParam, ordinalExpr, property, targetType));
         }
 
-        expressions.Add(entityVar);
+        // Conversion failures leave tagged with the ordinal; anything else (cancellation, provider
+        // errors) passes through unchanged.
+        var failure = Expression.Parameter(typeof(Exception), "failure");
+        var body = Expression.TryCatch(
+            Expression.Block(typeof(void), expressions),
+            Expression.Catch(
+                failure,
+                Expression.Throw(Expression.New(ColumnReadExceptionCtor, ordinalVar, failure)),
+                Expression.Call(IsConversionFailureMethod, failure)));
 
-        var block = Expression.Block(new[] { entityVar }, expressions);
+        var block = Expression.Block(new[] { entityVar, ordinalVar }, body, entityVar);
         return Expression.Lambda<Func<TReader, TEntity>>(block, readerParam).Compile();
     }
+
+    private static readonly MethodInfo GetValueMethod = ReaderGetters.GetValue;
+
+    private static readonly ConstructorInfo ColumnReadExceptionCtor =
+        typeof(ColumnReadException).GetConstructor(new[] { typeof(int), typeof(Exception) })!;
+
+    private static readonly MethodInfo IsConversionFailureMethod =
+        typeof(CompiledMapperFactory<TEntity>).GetMethod(nameof(IsConversionFailure),
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    // The failures a stored value that doesn't fit its property produces (TYPE-008).
+    private static bool IsConversionFailure(Exception failure) =>
+        failure is OverflowException or InvalidCastException or FormatException or JsonException
+            or exceptions.InvalidValueException or EnumValueException;
 
     private static MethodInfo ResolveJsonDeserializeMethod(Type targetType)
     {
@@ -223,110 +327,31 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
         throw new InvalidOperationException("Could not find JsonSerializer.Deserialize<T>(string, options) overload.");
     }
 
-    private static MethodInfo GetReaderMethod(Type fieldType)
+    // The column read as its own type: a typed getter, GetFieldValue<T> for the value types IDataRecord has
+    // no getter for (TypedFieldReader, COR-008), otherwise GetValue.
+    private static Expression ReadColumn(Expression readerParam, Type fieldType, Expression ordinalExpr)
     {
-        var typeCode = Type.GetTypeCode(fieldType);
-        var methodName = typeCode switch
+        // A double or float column reads through FloatingPointReads: a driver that rejects a non-finite number's text in its
+        // typed getter (Snowflake's "inf") still yields the infinity.
+        if (fieldType == typeof(double) || fieldType == typeof(float))
         {
-            TypeCode.Int32 => nameof(IDataRecord.GetInt32),
-            TypeCode.Int64 => nameof(IDataRecord.GetInt64),
-            TypeCode.String => nameof(IDataRecord.GetString),
-            TypeCode.DateTime => nameof(IDataRecord.GetDateTime),
-            TypeCode.Decimal => nameof(IDataRecord.GetDecimal),
-            TypeCode.Boolean => nameof(IDataRecord.GetBoolean),
-            TypeCode.Int16 => nameof(IDataRecord.GetInt16),
-            TypeCode.Byte => nameof(IDataRecord.GetByte),
-            TypeCode.Double => nameof(IDataRecord.GetDouble),
-            TypeCode.Single => nameof(IDataRecord.GetFloat),
-            _ when fieldType == typeof(Guid) => nameof(IDataRecord.GetGuid),
-            _ => nameof(IDataRecord.GetValue)
-        };
-
-        var method = typeof(IDataRecord).GetMethod(methodName, new[] { typeof(int) });
-        if (method == null)
-        {
-            // Fallback to GetValue
-            return typeof(IDataRecord).GetMethod(nameof(IDataRecord.GetValue), new[] { typeof(int) })!;
+            return Expression.Call(
+                typeof(FloatingPointReads).GetMethod(fieldType == typeof(double)
+                    ? nameof(FloatingPointReads.ReadDouble)
+                    : nameof(FloatingPointReads.ReadSingle))!,
+                Expression.Convert(readerParam, typeof(IDataRecord)), ordinalExpr);
         }
-        return method;
+
+        return TypedFieldReader.Handles(fieldType)
+            ? Expression.Call(
+                typeof(TypedFieldReader).GetMethod(nameof(TypedFieldReader.Read))!.MakeGenericMethod(fieldType),
+                Expression.Convert(readerParam, typeof(IDataRecord)), ordinalExpr)
+            : Expression.Call(readerParam, GetReaderMethod(fieldType), ordinalExpr);
     }
 
-    private static Expression BuildConversionExpression(Expression value, Type sourceType, Type targetType)
-    {
-        var underlyingTargetType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+    private static MethodInfo GetReaderMethod(Type fieldType) =>
+        ReaderGetters.TypedGetter(typeof(IDataRecord), fieldType) ?? ReaderGetters.GetValue;
 
-        if (sourceType == underlyingTargetType)
-        {
-            var result = value.Type != sourceType ? Expression.Convert(value, sourceType) : value;
-
-            // Normalize DateTime: treat Unspecified as UTC, convert Local to UTC.
-            // Many drivers (Snowflake TIMESTAMP_NTZ, SQL Server datetime, MySQL, Oracle)
-            // return DateTimeKind.Unspecified for timezone-naive columns that store UTC values.
-            // Without this, calling .ToUniversalTime() on the entity property would incorrectly
-            // apply the host's local timezone offset (e.g. UTC-6 → +6 hour drift).
-            if (underlyingTargetType == typeof(DateTime))
-            {
-                result = Expression.Call(NormalizeDateTimeMethod, result);
-            }
-
-            return targetType != underlyingTargetType
-                ? Expression.Convert(result, targetType)
-                : result;
-        }
-
-        // Simple numeric/bool conversions
-        if (IsNumericType(sourceType) && IsNumericType(underlyingTargetType))
-        {
-            var converted = Expression.Convert(value, underlyingTargetType);
-            return targetType != underlyingTargetType ? Expression.Convert(converted, targetType) : converted;
-        }
-
-        if (sourceType == typeof(long) && underlyingTargetType == typeof(bool))
-        {
-            var notEqualZero = Expression.NotEqual(value, Expression.Constant(0L));
-            return targetType != underlyingTargetType ? Expression.Convert(notEqualZero, targetType) : notEqualZero;
-        }
-
-        // Fast path: string column → Guid property (common for SQLite, Oracle, DuckDB, Snowflake).
-        // Avoids boxing the string to object and the TypeCoercionHelper.Coerce dispatch.
-        if (sourceType == typeof(string) && underlyingTargetType == typeof(Guid))
-        {
-            var parseMethod = typeof(Guid).GetMethod(nameof(Guid.Parse), new[] { typeof(string) })!;
-            var parsed = Expression.Call(parseMethod, value);
-            return targetType != underlyingTargetType ? Expression.Convert(parsed, targetType) : parsed;
-        }
-
-        // Fallback: TypeCoercionHelper.Coerce(object, fieldType, targetType)
-        var boxedValue = Expression.Convert(value, typeof(object));
-        var coerceCall = Expression.Call(
-            CoerceMethod,
-            boxedValue,
-            Expression.Constant(sourceType),
-            Expression.Constant(targetType),
-            Expression.Constant(null, typeof(TypeCoercionOptions)));
-
-        return Expression.Convert(coerceCall, targetType);
-    }
-
-    private static bool IsNumericType(Type type)
-    {
-        var typeCode = Type.GetTypeCode(type);
-        return typeCode switch
-        {
-            TypeCode.Byte => true,
-            TypeCode.SByte => true,
-            TypeCode.Int16 => true,
-            TypeCode.UInt16 => true,
-            TypeCode.Int32 => true,
-            TypeCode.UInt32 => true,
-            TypeCode.Int64 => true,
-            TypeCode.UInt64 => true,
-            TypeCode.Single => true,
-            TypeCode.Double => true,
-            TypeCode.Decimal => true,
-            _ => false
-        };
-    }
 }
 
 /// <summary>
@@ -334,27 +359,98 @@ internal static class CompiledMapperFactory<TEntity> where TEntity : class, new(
 /// </summary>
 internal static class EnumMappingCache
 {
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object> _stringMappers = new();
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object> _numericValidators = new();
+    // One static holder per enum type: a single dictionary lookup per value, where a type-keyed
+    // dictionary of dictionaries cost two (PERF-015).
+    private static class Cache<TEnum> where TEnum : struct, Enum
+    {
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TEnum> FromString =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        // Only valid values are cached, so bad stored data can't grow these without bound (COR-005).
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<TEnum, bool> Defined = new();
+
+        public static readonly bool IsFlags = typeof(TEnum).IsDefined(typeof(FlagsAttribute), false);
+
+        // Every bit some defined member uses, for [Flags] combinations; computed only for [Flags] enums.
+        public static readonly ulong AllFlags =
+            IsFlags ? Enum.GetValues<TEnum>().Aggregate(0UL, (bits, v) => bits | ToBits(v)) : 0UL;
+
+        public static ulong ToBits(TEnum value) => Bits(value);
+    }
+
+    // A defined value, or for a [Flags] enum any combination of defined flags (COR-005).
+    private static bool IsValid<TEnum>(TEnum value) where TEnum : struct, Enum =>
+        Enum.IsDefined(value) || (Cache<TEnum>.IsFlags && (Cache<TEnum>.ToBits(value) & ~Cache<TEnum>.AllFlags) == 0);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, (bool IsFlags, ulong AllFlags)> FlagsByType = new();
+
+    /// <summary>
+    /// The same rule for an enum known only at run time (<c>TypeCoercionHelper.CoerceEnum</c>), so every read
+    /// path accepts the same values (DRY-003).
+    /// </summary>
+    internal static bool IsValid(Type enumType, object value)
+    {
+        if (Enum.IsDefined(enumType, value))
+        {
+            return true;
+        }
+
+        var (isFlags, allFlags) = FlagsByType.GetOrAdd(enumType, static t => t.IsDefined(typeof(FlagsAttribute), false)
+            ? (true, Enum.GetValues(t).Cast<object>().Aggregate(0UL, (bits, v) => bits | Bits(v)))
+            : (false, 0UL));
+        return isFlags && ((Bits(value) & ~allFlags) == 0);
+    }
+
+    // An enum value's bits whatever its underlying type: Convert.ToInt64 overflowed for a ulong member
+    // above long.MaxValue, which failed the whole enum (REV-070).
+    private static ulong Bits(object value)
+    {
+        var underlying = Type.GetTypeCode(value.GetType().IsEnum ? Enum.GetUnderlyingType(value.GetType()) : value.GetType());
+        if (underlying is TypeCode.Byte or TypeCode.UInt16 or TypeCode.UInt32 or TypeCode.UInt64)
+        {
+            return Convert.ToUInt64(value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return unchecked((ulong)Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     public static TEnum GetEnumFromString<TEnum>(string value) where TEnum : struct, Enum
     {
-        var mapper = (System.Collections.Concurrent.ConcurrentDictionary<string, TEnum>)_stringMappers.GetOrAdd(
-            typeof(TEnum), _ => new System.Collections.Concurrent.ConcurrentDictionary<string, TEnum>(StringComparer.OrdinalIgnoreCase));
+        if (Cache<TEnum>.FromString.TryGetValue(value, out var cached))
+        {
+            return cached;
+        }
 
-        return mapper.GetOrAdd(value, v => (TEnum)Enum.Parse(typeof(TEnum), v, true));
+        // Parsing accepts a number ("999") as an undefined value, so it is validated like the numeric path
+        // (COR-005); TryParse, so an unknown name fails as EnumValueException, reported naming the column (REV-071).
+        if (!Enum.TryParse<TEnum>(value, true, out var parsed) || !IsValid(parsed))
+        {
+            throw new EnumValueException($"Invalid enum value '{value}' for type {typeof(TEnum).Name}");
+        }
+
+        Cache<TEnum>.FromString.TryAdd(value, parsed);
+        return parsed;
     }
 
     public static TEnum ValidateEnumValue<TEnum>(TEnum value) where TEnum : struct, Enum
     {
-        var validator = (System.Collections.Concurrent.ConcurrentDictionary<TEnum, bool>)_numericValidators.GetOrAdd(
-            typeof(TEnum), _ => new System.Collections.Concurrent.ConcurrentDictionary<TEnum, bool>());
-
-        if (validator.GetOrAdd(value, v => Enum.IsDefined(typeof(TEnum), v)))
+        // A defined member is the usual case: no dictionary lookup.
+        if (EnumFastPath.IsDefined(value))
         {
             return value;
         }
 
-        throw new ArgumentException($"Invalid enum value '{value}' for type {typeof(TEnum).Name}");
+        if (Cache<TEnum>.Defined.ContainsKey(value))
+        {
+            return value;
+        }
+
+        if (IsValid(value))
+        {
+            Cache<TEnum>.Defined.TryAdd(value, true);
+            return value;
+        }
+
+        throw new EnumValueException($"Invalid enum value '{value}' for type {typeof(TEnum).Name}");
     }
 }

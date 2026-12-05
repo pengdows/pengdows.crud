@@ -11,18 +11,25 @@ using pengdows.crud.attributes;
 namespace CrudBenchmarks;
 
 /// <summary>
-/// Equal-footing CRUD benchmark proving three thesis points:
-///   #1 - EF Core is ALWAYS slower than pengdows.crud and Dapper
+/// Equal-footing CRUD benchmark measuring three thesis points:
+///   #1 - EF Core was slower across the workloads/configurations measured here
 ///   #2 - pengdows.crud performs within the same ballpark as Dapper
 ///   #5 - Server (SQLite) execution time is equal across all three frameworks
 ///
 /// All three frameworks share a single SQLite in-memory database via shared cache.
-/// A sentinel connection keeps the database alive for the duration of the run.
+/// The pengdows.crud context keeps the shared-cache database alive with its built-in read sentinel.
 /// Each framework executes identical SQL against the same schema and seed data.
 ///
 /// IMPORTANT: All three frameworks open and close connections per operation,
 /// matching production-correct "open late, close early" behavior.
 /// No framework gets an unfair advantage from a pre-opened persistent connection.
+///
+/// The pengdows context runs in SingleWriter mode (governor + write turnstile). The plain *_Dapper arms are
+/// ungoverned: a fresh connection per operation and no write coordination, which is what most Dapper code does
+/// and which fails under concurrent writers. The *_DapperPinnedWriter arms are the hand-rolled equivalent of
+/// SingleWriter: a gate so only one write runs at a time, with each command on its own connection (a connection
+/// per command, as the plain arms have). The *_DapperSingleConnection arms are that same gate on the reads. Retry-on-exception is not a writer design and is
+/// not benchmarked.
 ///
 /// pengdows.crud side uses the full TableGateway API:
 ///   - BuildCreate for INSERT (framework generates dialect-correct INSERT, type-safe params)
@@ -38,11 +45,18 @@ namespace CrudBenchmarks;
 [SimpleJob(warmupCount: 3, iterationCount: 10)]
 public class EqualFootingCrudBenchmarks : IDisposable
 {
-    private const string ConnStr = "Data Source=EqualFootingBench;Mode=Memory;Cache=Shared";
+    // A new shared-cache memory database per setup (per RecordCount, per run), so no setup reuses another setup's database.
+    private string ConnStr = null!;
+
+    // The Dapper and EF arms run the same PRAGMA foreign_keys command that pengdows.crud runs on every checkout
+    // (Foreign Keys=True makes Microsoft.Data.Sqlite send it on every Open), so the arms do equal work. The
+    // bundled e_sqlite3 already defaults foreign keys to ON, so this changes the work done, not the behavior.
+    private string PragmaConnStr => ConnStr + ";Foreign Keys=True";
     private const int SeedRows = 1000;
 
-    // Sentinel keeps the shared-cache database alive
-    private SqliteConnection _sentinel = null!;
+    // The hand-rolled equivalent of SingleWriter for the *_DapperPinnedWriter arms: a gate so only one write runs at a
+    // time. Each command still opens its own connection. Dapper has nothing like this built in.
+    private readonly SemaphoreSlim _dapperWriteGate = new(1, 1);
 
     // pengdows.crud
     private DatabaseContext _pengdowsContext = null!;
@@ -52,6 +66,10 @@ public class EqualFootingCrudBenchmarks : IDisposable
 
     // Entity Framework options (DbContext created per operation)
     private DbContextOptions<EfBenchContext> _efOptions = null!;
+
+    private static readonly Func<EfBenchContext, int, Task<EfBenchEntity?>> CompiledReadSingle =
+        EF.CompileAsyncQuery((EfBenchContext context, int id) =>
+            context.Benchmarks.AsNoTracking().FirstOrDefault(entity => entity.Id == id));
 
     // Counter for unique IDs in delete benchmarks
     private int _deleteIdSeed = 100_000;
@@ -67,11 +85,20 @@ public class EqualFootingCrudBenchmarks : IDisposable
     private ISqlContainer _updateSc = null!;
     private ISqlContainer _deleteInsertSc = null!;
     private ISqlContainer _deleteSc = null!;
+    private ISqlContainer _createSc = null!;
     private ISqlContainer _aggregateSc = null!;
+
+    // The fixed (non-varying) column values baked into _updateSc's BenchEntity below — reused by
+    // Update_Dapper/Update_EntityFramework so their UPDATE statements set the same 5 columns
+    // pengdows' full-entity BuildUpdateAsync generates, not just salary.
+    private const string UpdateFixedName = "Updated";
+    private const int UpdateFixedAge = 25;
+    private const bool UpdateFixedIsActive = true;
+    private string _updateFixedCreatedAt = null!;
 
     private bool _originalMatchNamesWithUnderscores;
 
-    [Params(1, 100)] public int RecordCount { get; set; }
+    [Params(1, 10, 100, 1000, 10000)] public int RecordCount { get; set; }
 
     // ========================================================================
     // SETUP / TEARDOWN
@@ -80,15 +107,17 @@ public class EqualFootingCrudBenchmarks : IDisposable
     [GlobalSetup]
     public async Task GlobalSetup()
     {
+        ConnStr = $"Data Source=EqualFootingBench-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
         _originalMatchNamesWithUnderscores = DefaultTypeMap.MatchNamesWithUnderscores;
         DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-        // Sentinel connection — keeps the in-memory database alive
-        _sentinel = new SqliteConnection(ConnStr);
-        _sentinel.Open();
+        // Temporary setup connection. The pengdows.crud context installs its own shared-memory
+        // read sentinel; no benchmark-owned sentinel is needed.
+        using var setup = new SqliteConnection(ConnStr);
+        setup.Open();
 
-        // Create schema via sentinel
-        await using (var cmd = _sentinel.CreateCommand())
+        // Create schema via the temporary setup connection
+        await using (var cmd = setup.CreateCommand())
         {
             cmd.CommandText = @"
                 DROP TABLE IF EXISTS benchmark;
@@ -104,9 +133,9 @@ public class EqualFootingCrudBenchmarks : IDisposable
         }
 
         // Seed 1000 rows
-        await using (var tx = _sentinel.BeginTransaction())
+        await using (var tx = setup.BeginTransaction())
         {
-            await using var cmd = _sentinel.CreateCommand();
+            await using var cmd = setup.CreateCommand();
             cmd.Transaction = tx;
             for (var i = 1; i <= SeedRows; i++)
             {
@@ -129,7 +158,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
 
         // Entity Framework options — DbContext created per operation
         _efOptions = new DbContextOptionsBuilder<EfBenchContext>()
-            .UseSqlite(ConnStr)
+            .UseSqlite(PragmaConnStr)
             .Options;
 
         // ---- Build reusable containers once ----
@@ -172,14 +201,15 @@ public class EqualFootingCrudBenchmarks : IDisposable
 
         // Update — full entity UPDATE; loop sets SetParameterValue("s2", salary) + ("k0", id)
         // Column SET order: name=s0, age=s1, salary=s2, is_active=s3, created_at=s4; WHERE id=k0
+        _updateFixedCreatedAt = DateTime.UtcNow.ToString("O");
         _updateSc = await _gateway.BuildUpdateAsync(new BenchEntity
         {
             Id = 1,
-            Name = "Updated",
-            Age = 25,
+            Name = UpdateFixedName,
+            Age = UpdateFixedAge,
             Salary = 50000.0,
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow.ToString("O")
+            IsActive = UpdateFixedIsActive,
+            CreatedAt = _updateFixedCreatedAt
         });
 
         // Delete insert side — explicit id required since [Id(false)] would omit it from BuildCreate.
@@ -207,6 +237,14 @@ public class EqualFootingCrudBenchmarks : IDisposable
 
         // Delete — BuildDelete; loop sets SetParameterValue("k0", id)
         _deleteSc = _gateway.BuildDelete(0);
+        _createSc = _gateway.BuildCreate(new BenchEntity
+        {
+            Name = "template",
+            Age = 25,
+            Salary = 50000.0,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow.ToString("O")
+        });
 
         // Aggregate — no variable params; same container reused each iteration
         _aggregateSc = _pengdowsContext.CreateSqlContainer(
@@ -235,9 +273,9 @@ public class EqualFootingCrudBenchmarks : IDisposable
         _updateSc?.Dispose();
         _deleteInsertSc?.Dispose();
         _deleteSc?.Dispose();
+        _createSc?.Dispose();
         _aggregateSc?.Dispose();
         _pengdowsContext?.Dispose();
-        _sentinel?.Dispose();
     }
 
     public void Dispose()
@@ -254,7 +292,8 @@ public class EqualFootingCrudBenchmarks : IDisposable
             "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE id = @Id";
         const string readListSql =
             "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE age > @Age LIMIT @Limit";
-        const string updateSql = "UPDATE benchmark SET salary = @Salary WHERE id = @Id";
+        // Must match Update_Dapper/Update_EntityFramework's UpdateSql exactly.
+        const string updateSql = UpdateSql;
         const string deleteInsertSql =
             "INSERT INTO benchmark (id, name, age, salary, is_active, created_at) VALUES (@Id, @Name, @Age, @Salary, @IsActive, @CreatedAt)";
         const string deleteSql = "DELETE FROM benchmark WHERE id = @Id";
@@ -320,7 +359,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
                 tx.Rollback();
             }
 
-            await using (var dapperConn = new SqliteConnection(ConnStr))
+            await using (var dapperConn = new SqliteConnection(PragmaConnStr))
             {
                 await dapperConn.OpenAsync();
                 await using var tx = await dapperConn.BeginTransactionAsync();
@@ -336,7 +375,15 @@ public class EqualFootingCrudBenchmarks : IDisposable
                 await dapperConn.QueryAsync<DapperBenchEntity>(readListSql, new { Age = 30, Limit = RecordCount });
                 await dapperConn.QueryAsync<DapperBenchEntity>(filteredQuerySql,
                     new { IsActive = true, MinAge = 25, MaxAge = 45, Limit = RecordCount });
-                await dapperConn.ExecuteAsync(updateSql, new { Salary = 60000.0 + pw, Id = rowId }, tx);
+                await dapperConn.ExecuteAsync(updateSql, new
+                {
+                    Name = UpdateFixedName,
+                    Age = UpdateFixedAge,
+                    Salary = 60000.0 + pw,
+                    IsActive = UpdateFixedIsActive,
+                    CreatedAt = _updateFixedCreatedAt,
+                    Id = rowId
+                }, tx);
                 await dapperConn.ExecuteAsync(deleteInsertSql, new
                 {
                     Id = deleteId,
@@ -351,7 +398,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
                 await tx.RollbackAsync();
             }
 
-            await using (var dapperDeleteConn = new SqliteConnection(ConnStr))
+            await using (var dapperDeleteConn = new SqliteConnection(PragmaConnStr))
             {
                 await dapperDeleteConn.OpenAsync();
                 await using var tx = await dapperDeleteConn.BeginTransactionAsync();
@@ -387,7 +434,11 @@ public class EqualFootingCrudBenchmarks : IDisposable
                     .AsNoTracking()
                     .ToListAsync();
                 await efCtx.Database.ExecuteSqlRawAsync(updateSql,
+                    new SqliteParameter("Name", UpdateFixedName),
+                    new SqliteParameter("Age", UpdateFixedAge),
                     new SqliteParameter("Salary", 60000.0 + pw),
+                    new SqliteParameter("IsActive", UpdateFixedIsActive),
+                    new SqliteParameter("CreatedAt", _updateFixedCreatedAt),
                     new SqliteParameter("Id", rowId));
                 await efCtx.Database.ExecuteSqlRawAsync(deleteInsertSql,
                     new SqliteParameter("Id", deleteId),
@@ -433,16 +484,13 @@ public class EqualFootingCrudBenchmarks : IDisposable
         var count = 0;
         for (var i = 0; i < RecordCount; i++)
         {
-            var entity = new BenchEntity
-            {
-                Name = $"Created {i}",
-                Age = 25,
-                Salary = 50000.0,
-                IsActive = true,
-                CreatedAt = DateTime.UtcNow.ToString("O")
-            };
-            await using var sc = _gateway.BuildCreate(entity);
-            count += await sc.ExecuteNonQueryAsync();
+            // The INSERT is built once in GlobalSetup, as Dapper's SQL is: only the parameter values are set per row.
+            _createSc.SetParameterValue("i0", $"Created {i}");
+            _createSc.SetParameterValue("i1", 25);
+            _createSc.SetParameterValue("i2", 50000.0);
+            _createSc.SetParameterValue("i3", true);
+            _createSc.SetParameterValue("i4", DateTime.UtcNow.ToString("O"));
+            count += await _createSc.ExecuteNonQueryAsync();
         }
 
         return count;
@@ -456,7 +504,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
         var count = 0;
         for (var i = 0; i < RecordCount; i++)
         {
-            await using var conn = new SqliteConnection(ConnStr);
+            await using var conn = new SqliteConnection(PragmaConnStr);
             await conn.OpenAsync();
             count += await conn.ExecuteAsync(sql, new
             {
@@ -516,7 +564,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
             "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE id = @Id";
         for (var i = 0; i < RecordCount; i++)
         {
-            await using var conn = new SqliteConnection(ConnStr);
+            await using var conn = new SqliteConnection(PragmaConnStr);
             await conn.OpenAsync();
             result = await conn.QueryFirstOrDefaultAsync<DapperBenchEntity>(
                 sql, new { Id = (i % SeedRows) + 1 });
@@ -561,6 +609,34 @@ public class EqualFootingCrudBenchmarks : IDisposable
         return result;
     }
 
+    [Benchmark]
+    public async Task<EfBenchEntity?> ReadSingle_EntityFramework_Linq()
+    {
+        EfBenchEntity? result = null;
+        for (var i = 0; i < RecordCount; i++)
+        {
+            await using var ctx = new EfBenchContext(_efOptions);
+            result = await ctx.Benchmarks
+                .AsNoTracking()
+                .FirstOrDefaultAsync(entity => entity.Id == (i % SeedRows) + 1);
+        }
+
+        return result;
+    }
+
+    [Benchmark]
+    public async Task<EfBenchEntity?> ReadSingle_EntityFramework_Compiled()
+    {
+        EfBenchEntity? result = null;
+        for (var i = 0; i < RecordCount; i++)
+        {
+            await using var ctx = new EfBenchContext(_efOptions);
+            result = await CompiledReadSingle(ctx, (i % SeedRows) + 1);
+        }
+
+        return result;
+    }
+
     // ========================================================================
     // READ LIST BENCHMARKS
     // ========================================================================
@@ -587,7 +663,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
     {
         const string sql =
             "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE age > @Age LIMIT @Limit";
-        await using var conn = new SqliteConnection(ConnStr);
+        await using var conn = new SqliteConnection(PragmaConnStr);
         await conn.OpenAsync();
         var rows = await conn.QueryAsync<DapperBenchEntity>(
             sql, new { Age = 30, Limit = RecordCount });
@@ -630,18 +706,27 @@ public class EqualFootingCrudBenchmarks : IDisposable
         return count;
     }
 
+    // Sets the same 5 columns as Update_Pengdows (name, age, salary, is_active, created_at) —
+    // only salary and id vary per iteration, matching _updateSc's fixed values. See
+    // UpdateFixedName/UpdateFixedAge/UpdateFixedIsActive/_updateFixedCreatedAt.
+    private const string UpdateSql =
+        "UPDATE benchmark SET name = @Name, age = @Age, salary = @Salary, is_active = @IsActive, created_at = @CreatedAt WHERE id = @Id";
+
     [Benchmark]
     public async Task<int> Update_Dapper()
     {
-        const string sql = "UPDATE benchmark SET salary = @Salary WHERE id = @Id";
         var count = 0;
         for (var i = 0; i < RecordCount; i++)
         {
-            await using var conn = new SqliteConnection(ConnStr);
+            await using var conn = new SqliteConnection(PragmaConnStr);
             await conn.OpenAsync();
-            count += await conn.ExecuteAsync(sql, new
+            count += await conn.ExecuteAsync(UpdateSql, new
             {
+                Name = UpdateFixedName,
+                Age = UpdateFixedAge,
                 Salary = 60000.0 + i,
+                IsActive = UpdateFixedIsActive,
+                CreatedAt = _updateFixedCreatedAt,
                 Id = (i % SeedRows) + 1
             });
         }
@@ -652,13 +737,16 @@ public class EqualFootingCrudBenchmarks : IDisposable
     [Benchmark]
     public async Task<int> Update_EntityFramework()
     {
-        const string sql = "UPDATE benchmark SET salary = @Salary WHERE id = @Id";
         var count = 0;
         for (var i = 0; i < RecordCount; i++)
         {
             await using var ctx = new EfBenchContext(_efOptions);
-            count += await ctx.Database.ExecuteSqlRawAsync(sql,
+            count += await ctx.Database.ExecuteSqlRawAsync(UpdateSql,
+                new SqliteParameter("Name", UpdateFixedName),
+                new SqliteParameter("Age", UpdateFixedAge),
                 new SqliteParameter("Salary", 60000.0 + i),
+                new SqliteParameter("IsActive", UpdateFixedIsActive),
+                new SqliteParameter("CreatedAt", _updateFixedCreatedAt),
                 new SqliteParameter("Id", (i % SeedRows) + 1));
         }
 
@@ -697,7 +785,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
         var count = 0;
         for (var i = 0; i < RecordCount; i++)
         {
-            await using var conn = new SqliteConnection(ConnStr);
+            await using var conn = new SqliteConnection(PragmaConnStr);
             await conn.OpenAsync();
             await using var tx = await conn.BeginTransactionAsync();
             count += await conn.ExecuteAsync(deleteSql, new { Id = (i % SeedRows) + 1 }, tx);
@@ -757,20 +845,23 @@ public class EqualFootingCrudBenchmarks : IDisposable
         {
             var id = Interlocked.Increment(ref _deleteIdSeed);
             {
-                await using var ctx = new EfBenchContext(_efOptions);
-                await ctx.Database.ExecuteSqlRawAsync(insertSql,
-                    new SqliteParameter("Id", id),
-                    new SqliteParameter("Name", "ToDelete"),
-                    new SqliteParameter("Age", 99),
-                    new SqliteParameter("Salary", 1.0),
-                    new SqliteParameter("IsActive", false),
-                    new SqliteParameter("CreatedAt", DateTime.UtcNow.ToString("O")));
+                await using var conn = new SqliteConnection(PragmaConnStr);
+                await conn.OpenAsync();
+                await conn.ExecuteAsync(insertSql, new
+                {
+                    Id = id,
+                    Name = "ToDelete",
+                    Age = 99,
+                    Salary = 1.0,
+                    IsActive = false,
+                    CreatedAt = DateTime.UtcNow.ToString("O")
+                });
             }
 
             {
-                await using var ctx = new EfBenchContext(_efOptions);
-                count += await ctx.Database.ExecuteSqlRawAsync(deleteSql,
-                    new SqliteParameter("Id", id));
+                await using var conn = new SqliteConnection(PragmaConnStr);
+                await conn.OpenAsync();
+                count += await conn.ExecuteAsync(deleteSql, new { Id = id });
             }
         }
 
@@ -826,7 +917,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
     {
         const string sql =
             "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE is_active = @IsActive AND age >= @MinAge AND age <= @MaxAge LIMIT @Limit";
-        await using var conn = new SqliteConnection(ConnStr);
+        await using var conn = new SqliteConnection(PragmaConnStr);
         await conn.OpenAsync();
         var rows = await conn.QueryAsync<DapperBenchEntity>(
             sql, new { IsActive = true, MinAge = 25, MaxAge = 45, Limit = RecordCount });
@@ -871,7 +962,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
         double result = 0;
         for (var i = 0; i < RecordCount; i++)
         {
-            await using var conn = new SqliteConnection(ConnStr);
+            await using var conn = new SqliteConnection(PragmaConnStr);
             await conn.OpenAsync();
             result = await conn.ExecuteScalarAsync<double>(
                 "SELECT AVG(salary) FROM benchmark WHERE is_active = 1");
@@ -950,7 +1041,7 @@ public class EqualFootingCrudBenchmarks : IDisposable
 
             // Measure execute phase (includes open/close)
             sw.Restart();
-            await using var conn = new SqliteConnection(ConnStr);
+            await using var conn = new SqliteConnection(PragmaConnStr);
             await conn.OpenAsync();
             await conn.QueryFirstOrDefaultAsync<DapperBenchEntity>(sql, param);
             sw.Stop();
@@ -992,6 +1083,238 @@ public class EqualFootingCrudBenchmarks : IDisposable
     }
 
     // ========================================================================
+    // PINNED-WRITER DAPPER ARMS
+    // The hand-rolled SingleWriter: every write goes through one long-lived writer connection, one at a
+    // time (_dapperWriteGate). Reads stay on per-operation connections, as in the arms above. Compare these
+    // with the *_Pengdows arms; the plain *_Dapper arms are the ungoverned baseline.
+    // ========================================================================
+
+    // Dapper's connection per command: each command opens its own connection and closes it when it completes.
+    private async Task<SqliteConnection> OpenPerCommandAsync()
+    {
+        var connection = new SqliteConnection(PragmaConnStr);
+        await connection.OpenAsync();
+        return connection;
+    }
+
+    [Benchmark]
+    public async Task<int> Create_DapperPinnedWriter()
+    {
+        const string sql =
+            "INSERT INTO benchmark (name, age, salary, is_active, created_at) VALUES (@Name, @Age, @Salary, @IsActive, @CreatedAt)";
+        var count = 0;
+        for (var i = 0; i < RecordCount; i++)
+        {
+            await _dapperWriteGate.WaitAsync();
+            try
+            {
+                await using var connection = await OpenPerCommandAsync();
+                count += await connection.ExecuteAsync(sql, new
+                {
+                    Name = $"Created {i}",
+                    Age = 25,
+                    Salary = 50000.0,
+                    IsActive = true,
+                    CreatedAt = DateTime.UtcNow.ToString("O")
+                });
+            }
+            finally
+            {
+                _dapperWriteGate.Release();
+            }
+        }
+
+        return count;
+    }
+
+    [Benchmark]
+    public async Task<int> Update_DapperPinnedWriter()
+    {
+        var count = 0;
+        for (var i = 0; i < RecordCount; i++)
+        {
+            await _dapperWriteGate.WaitAsync();
+            try
+            {
+                await using var connection = await OpenPerCommandAsync();
+                count += await connection.ExecuteAsync(UpdateSql, new
+                {
+                    Name = UpdateFixedName,
+                    Age = UpdateFixedAge,
+                    Salary = 60000.0 + i,
+                    IsActive = UpdateFixedIsActive,
+                    CreatedAt = _updateFixedCreatedAt,
+                    Id = (i % SeedRows) + 1
+                });
+            }
+            finally
+            {
+                _dapperWriteGate.Release();
+            }
+        }
+
+        return count;
+    }
+
+    [Benchmark]
+    public async Task<int> DeleteOnly_DapperPinnedWriter()
+    {
+        const string deleteSql = "DELETE FROM benchmark WHERE id = @Id";
+        var count = 0;
+        for (var i = 0; i < RecordCount; i++)
+        {
+            await _dapperWriteGate.WaitAsync();
+            try
+            {
+                await using var connection = await OpenPerCommandAsync();
+                await using var tx = await connection.BeginTransactionAsync();
+                count += await connection.ExecuteAsync(deleteSql, new { Id = (i % SeedRows) + 1 }, tx);
+                await tx.RollbackAsync();
+            }
+            finally
+            {
+                _dapperWriteGate.Release();
+            }
+        }
+
+        return count;
+    }
+
+    [Benchmark]
+    public async Task<int> DeleteInsertCycle_DapperPinnedWriter()
+    {
+        const string insertSql =
+            "INSERT INTO benchmark (id, name, age, salary, is_active, created_at) VALUES (@Id, @Name, @Age, @Salary, @IsActive, @CreatedAt)";
+        const string deleteSql = "DELETE FROM benchmark WHERE id = @Id";
+        var count = 0;
+        for (var i = 0; i < RecordCount; i++)
+        {
+            var id = Interlocked.Increment(ref _deleteIdSeed);
+
+            await _dapperWriteGate.WaitAsync();
+            try
+            {
+                await using var insertConnection = await OpenPerCommandAsync();
+                await insertConnection.ExecuteAsync(insertSql, new
+                {
+                    Id = id,
+                    Name = "ToDelete",
+                    Age = 99,
+                    Salary = 1.0,
+                    IsActive = false,
+                    CreatedAt = DateTime.UtcNow.ToString("O")
+                });
+            }
+            finally
+            {
+                _dapperWriteGate.Release();
+            }
+
+            await _dapperWriteGate.WaitAsync();
+            try
+            {
+                await using var deleteConnection = await OpenPerCommandAsync();
+                count += await deleteConnection.ExecuteAsync(deleteSql, new { Id = id });
+            }
+            finally
+            {
+                _dapperWriteGate.Release();
+            }
+        }
+
+        return count;
+    }
+
+    // ========================================================================
+    // GATED DAPPER ARMS (reads)
+    // The same gate as the *_DapperPinnedWriter arms, applied to reads too; each read opens its own connection.
+    // ========================================================================
+
+    [Benchmark]
+    public async Task<DapperBenchEntity?> ReadSingle_DapperSingleConnection()
+    {
+        DapperBenchEntity? result = null;
+        const string sql =
+            "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE id = @Id";
+        for (var i = 0; i < RecordCount; i++)
+        {
+            await _dapperWriteGate.WaitAsync();
+            try
+            {
+                await using var connection = await OpenPerCommandAsync();
+                result = await connection.QueryFirstOrDefaultAsync<DapperBenchEntity>(
+                    sql, new { Id = (i % SeedRows) + 1 });
+            }
+            finally
+            {
+                _dapperWriteGate.Release();
+            }
+        }
+
+        return result;
+    }
+
+    [Benchmark]
+    public async Task<List<DapperBenchEntity>> ReadList_DapperSingleConnection()
+    {
+        const string sql =
+            "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE age > @Age LIMIT @Limit";
+        await _dapperWriteGate.WaitAsync();
+        try
+        {
+            await using var connection = await OpenPerCommandAsync();
+            var rows = await connection.QueryAsync<DapperBenchEntity>(
+                sql, new { Age = 30, Limit = RecordCount });
+            return rows.ToList();
+        }
+        finally
+        {
+            _dapperWriteGate.Release();
+        }
+    }
+
+    [Benchmark]
+    public async Task<List<DapperBenchEntity>> FilteredQuery_DapperSingleConnection()
+    {
+        const string sql =
+            "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE is_active = @IsActive AND age >= @MinAge AND age <= @MaxAge LIMIT @Limit";
+        await _dapperWriteGate.WaitAsync();
+        try
+        {
+            await using var connection = await OpenPerCommandAsync();
+            var rows = await connection.QueryAsync<DapperBenchEntity>(
+                sql, new { IsActive = true, MinAge = 25, MaxAge = 45, Limit = RecordCount });
+            return rows.ToList();
+        }
+        finally
+        {
+            _dapperWriteGate.Release();
+        }
+    }
+
+    [Benchmark]
+    public async Task<double> Aggregate_DapperSingleConnection()
+    {
+        double result = 0;
+        for (var i = 0; i < RecordCount; i++)
+        {
+            await _dapperWriteGate.WaitAsync();
+            try
+            {
+                await using var connection = await OpenPerCommandAsync();
+                result = await connection.ExecuteScalarAsync<double>(
+                    "SELECT AVG(salary) FROM benchmark WHERE is_active = 1");
+            }
+            finally
+            {
+                _dapperWriteGate.Release();
+            }
+        }
+
+        return result;
+    }
+
+    // ========================================================================
     // CONNECTION HOLD TIME
     // Measures how long each framework holds a database connection open
     // for a single-row read operation (open → execute → close).
@@ -1010,12 +1333,22 @@ public class EqualFootingCrudBenchmarks : IDisposable
     [Benchmark]
     public async Task<long> ConnectionHoldTime_Dapper()
     {
+        // Boundary matches Pengdows: the watch stops only after the connection has been
+        // released, not before disposal runs. An `await using` declaration defers
+        // DisposeAsync() to end-of-method, which would stop the watch before paying that cost.
         var sw = Stopwatch.StartNew();
-        await using var conn = new SqliteConnection(ConnStr);
-        await conn.OpenAsync();
-        await conn.QueryFirstOrDefaultAsync<DapperBenchEntity>(
-            "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE id = @Id",
-            new { Id = 1 });
+        var conn = new SqliteConnection(PragmaConnStr);
+        try
+        {
+            await conn.OpenAsync();
+            await conn.QueryFirstOrDefaultAsync<DapperBenchEntity>(
+                "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE id = @Id",
+                new { Id = 1 });
+        }
+        finally
+        {
+            await conn.DisposeAsync();
+        }
         sw.Stop();
         return sw.ElapsedTicks;
     }
@@ -1023,14 +1356,22 @@ public class EqualFootingCrudBenchmarks : IDisposable
     [Benchmark]
     public async Task<long> ConnectionHoldTime_EntityFramework()
     {
+        // See ConnectionHoldTime_Dapper: same fix, same reason.
         var sw = Stopwatch.StartNew();
-        await using var ctx = new EfBenchContext(_efOptions);
-        await ctx.Benchmarks
-            .FromSqlRaw(
-                "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE id = @Id",
-                new SqliteParameter("Id", 1))
-            .AsNoTracking()
-            .FirstOrDefaultAsync();
+        var ctx = new EfBenchContext(_efOptions);
+        try
+        {
+            await ctx.Benchmarks
+                .FromSqlRaw(
+                    "SELECT id, name, age, salary, is_active, created_at FROM benchmark WHERE id = @Id",
+                    new SqliteParameter("Id", 1))
+                .AsNoTracking()
+                .FirstOrDefaultAsync();
+        }
+        finally
+        {
+            await ctx.DisposeAsync();
+        }
         sw.Stop();
         return sw.ElapsedTicks;
     }

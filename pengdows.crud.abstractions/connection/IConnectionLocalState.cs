@@ -5,6 +5,7 @@ namespace pengdows.crud.connection;
 /// <summary>
 /// Per-connection state for tracking prepare behavior and caching.
 /// </summary>
+[Obsolete("IConnectionLocalState is internal connection bookkeeping, retained for 2.x compatibility and removed in 3.0.", false)]
 public interface IConnectionLocalState
 {
     /// <summary>
@@ -44,7 +45,8 @@ public interface IConnectionLocalState
     (bool Added, int Evicted) MarkShapePrepared(string shapeHash);
 
     /// <summary>
-    /// Resets prepare state (e.g., when connection is recycled).
+    /// Clears the prepared-shape cache and the session-settings-applied flag (e.g., when the
+    /// connection is recycled). <see cref="PrepareDisabled"/> persists across resets.
     /// </summary>
     void Reset();
 }

@@ -210,6 +210,34 @@ public class TransactionContextTests
     }
 
     [Fact]
+    public void Create_ReadOnlyEnterFailure_CleansUpConnection()
+    {
+        var dialect = new ThrowingReadOnlySql92Dialect(new fakeDbFactory(SupportedDatabase.Unknown),
+            NullLogger<SqlDialect>.Instance);
+        var context = CreateTestContext(isReadOnlyContext: true, dialectOverride: dialect);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            TransactionContext.Create(context, IsolationLevel.Serializable, ExecutionType.Read));
+
+        Assert.True(context.ConnectionReleased);
+    }
+
+    [Fact]
+    public void Create_ReadOnlyEnterFailure_DoesNotDisposeParentContext()
+    {
+        // Sync mirror of CreateAsync_ReadOnlyEnterFailure_DoesNotDisposeParentContext.
+        var dialect = new ThrowingReadOnlySql92Dialect(new fakeDbFactory(SupportedDatabase.Unknown),
+            NullLogger<SqlDialect>.Instance);
+        var context = CreateTestContext(isReadOnlyContext: true, dialectOverride: dialect);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            TransactionContext.Create(context, IsolationLevel.Serializable, ExecutionType.Read));
+
+        Assert.True(context.ConnectionReleased);
+        Assert.False(context.IsDisposed);
+    }
+
+    [Fact]
     public void Commit_AfterDispose_Throws()
     {
         var tx = CreateContext(SupportedDatabase.Sqlite).BeginTransaction();
@@ -278,7 +306,8 @@ public class TransactionContextTests
         bool throwOnCommit = false,
         bool throwOnRollback = false,
         bool isReadOnlyContext = false,
-        ISqlDialect? dialectOverride = null)
+        ISqlDialect? dialectOverride = null,
+        MetricsCollector? metricsCollector = null)
     {
         var factory = new fakeDbFactory(SupportedDatabase.Unknown);
         var connection = new TrackedConnection(
@@ -288,7 +317,7 @@ public class TransactionContextTests
         var dialect = dialectOverride ??
                       new Sql92Dialect(factory, NullLogger<SqlDialect>.Instance);
 
-        return new TestDatabaseContext(connection, dialect, isReadOnlyContext);
+        return new TestDatabaseContext(connection, dialect, isReadOnlyContext, metricsCollector);
     }
 
     private sealed class TestDatabaseContext : IDatabaseContext, IInternalConnectionProvider,
@@ -300,10 +329,12 @@ public class TransactionContextTests
         private readonly TypeMapRegistry _typeMapRegistry = new();
         private readonly DatabaseMetrics _metrics;
         private readonly bool _isReadOnlyContext;
+        private readonly MetricsCollector? _metricsCollector;
         private bool _disposed;
         private EventHandler<DatabaseMetrics>? _metricsUpdated;
 
-        public TestDatabaseContext(ITrackedConnection connection, ISqlDialect dialect, bool isReadOnlyContext)
+        public TestDatabaseContext(ITrackedConnection connection, ISqlDialect dialect, bool isReadOnlyContext,
+            MetricsCollector? metricsCollector = null)
         {
             _connection = connection;
             _dialect = dialect;
@@ -311,6 +342,7 @@ public class TransactionContextTests
             _dataSourceInfo = new DataSourceInformation(_dialect);
             _metrics = BuildEmptyMetrics();
             _isReadOnlyContext = isReadOnlyContext;
+            _metricsCollector = metricsCollector;
         }
 
         public bool ConnectionReleased { get; private set; }
@@ -333,7 +365,6 @@ public class TransactionContextTests
         public ISqlDialect Dialect => _dialect;
         public TimeSpan? ModeLockTimeout => null;
 
-        public string SessionSettingsPreamble => string.Empty;
 
         public string GetBaseSessionSettings() => string.Empty;
 
@@ -493,13 +524,19 @@ public class TransactionContextTests
             return GetConnection(executionType, isShared);
         }
 
+        public ValueTask<ITrackedConnection> GetConnectionAsync(ExecutionType executionType, bool isShared = false,
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(GetConnection(executionType, isShared));
+        }
+
         MetricsCollector? IMetricsCollectorAccessor.MetricsCollector => null;
 
-        MetricsCollector? IMetricsCollectorAccessor.ReadMetricsCollector => null;
+        MetricsCollector? IMetricsCollectorAccessor.ReadMetricsCollector => _metricsCollector;
 
-        MetricsCollector? IMetricsCollectorAccessor.WriteMetricsCollector => null;
+        MetricsCollector? IMetricsCollectorAccessor.WriteMetricsCollector => _metricsCollector;
 
-        MetricsCollector? IMetricsCollectorAccessor.GetMetricsCollector(ExecutionType executionType) => null;
+        MetricsCollector? IMetricsCollectorAccessor.GetMetricsCollector(ExecutionType executionType) => _metricsCollector;
 
         public ITypeMapRegistry TypeMapRegistry => _typeMapRegistry;
 
@@ -524,11 +561,17 @@ public class TransactionContextTests
         {
         }
 
+        public override void TryEnterReadOnlyTransaction(ITransactionContext transaction)
+        {
+            throw new InvalidOperationException("Simulated read-only session configuration failure.");
+        }
+
         public override ValueTask TryEnterReadOnlyTransactionAsync(ITransactionContext transaction,
             CancellationToken cancellationToken = default)
         {
             throw new InvalidOperationException("Simulated read-only session configuration failure.");
         }
+
     }
 
     private sealed class ThrowingConnection : fakeDbConnection
@@ -951,6 +994,54 @@ public class TransactionContextTests
         Assert.Equal(1, strategy.ReleaseCount);
     }
 
+    // TEST-013: a cancellation observed before CompleteTransactionWithWaitAsync's completion
+    // lock is even acquired must leave the transaction fully untouched — _completedState never
+    // flips, neither Commit nor Rollback's action ever runs, and OperationCanceledException
+    // propagates as-is (never wrapped — see CLAUDE.md's exception hierarchy notes). This proves
+    // a caller who catches the cancellation and retries with a fresh token gets a transaction
+    // that behaves exactly as if the cancelled call never happened, not a corrupted half-state.
+    [Fact]
+    public async Task CommitAsync_WithAlreadyCancelledToken_LeavesTransactionFullyUntouched_ThenCommitSucceeds()
+    {
+        var context = CreateContext(SupportedDatabase.Sqlite);
+        using var tx = context.BeginTransaction();
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => tx.CommitAsync(cts.Token).AsTask());
+
+        Assert.False(tx.WasCommitted);
+        Assert.False(tx.WasRolledBack);
+        Assert.False(tx.IsCompleted);
+
+        // The transaction must still be fully usable — a subsequent, non-cancelled commit
+        // succeeds normally, proving the cancelled attempt left no residual state behind.
+        tx.Commit();
+        Assert.True(tx.WasCommitted);
+    }
+
+    [Fact]
+    public async Task RollbackAsync_WithAlreadyCancelledToken_LeavesTransactionFullyUntouched_ThenRollbackSucceeds()
+    {
+        var context = CreateContext(SupportedDatabase.Sqlite);
+        using var tx = context.BeginTransaction();
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => tx.RollbackAsync(cts.Token).AsTask());
+
+        Assert.False(tx.WasCommitted);
+        Assert.False(tx.WasRolledBack);
+        Assert.False(tx.IsCompleted);
+
+        tx.Rollback();
+        Assert.True(tx.WasRolledBack);
+    }
+
     [Fact]
     public async Task RollbackAsync_MarksAsRolledBack()
     {
@@ -1002,9 +1093,6 @@ public class TransactionContextTests
         Assert.NotNull(tx.GetInternalTypeMapRegistry());
         Assert.Equal(context.DataSourceInfo, tx.DataSourceInfo);
         Assert.NotNull(tx.DataSourceInfo);
-#pragma warning disable CS0618
-        Assert.Equal(context.GetSessionSettingsPreamble(), tx.GetSessionSettingsPreamble());
-#pragma warning restore CS0618
         Assert.Equal(context.GetBaseSessionSettings(), tx.GetBaseSessionSettings());
         Assert.Equal(context.GetReadOnlySessionSettings(), tx.GetReadOnlySessionSettings());
         Assert.Equal(identity.RootId, tx.RootId);
@@ -1067,6 +1155,12 @@ public class TransactionContextTests
             return _conn;
         }
 
+        public ValueTask<ITrackedConnection> GetConnectionAsync(ExecutionType executionType, bool isShared = false,
+            CancellationToken cancellationToken = default)
+        {
+            return ValueTask.FromResult(_conn);
+        }
+
         public void ReleaseConnection(ITrackedConnection? connection)
         {
             if (connection != null)
@@ -1113,14 +1207,17 @@ public class TransactionContextTests
     }
 
     [Fact]
-    public async Task SavepointAsync_WithUnsupportedDialect_DoesNothing()
+    public async Task SavepointAsync_WithUnsupportedDialect_ThrowsNotSupported()
     {
-        var context = CreateContext(SupportedDatabase.SqlServer);
+        // SqlServer actually supports savepoints (SupportsSavepoints=true) and was a wrong choice
+        // of "unsupported" dialect here — this test never exercised the unsupported branch at
+        // all. DuckDB (SupportsSavepoints=false) is genuinely unsupported. Also updated the
+        // expectation: SavepointAsync used to silently no-op on an unsupported dialect; it now
+        // fails fast instead.
+        var context = CreateContext(SupportedDatabase.DuckDB);
         using var tx = context.BeginTransaction();
 
-        await tx.SavepointAsync("test_savepoint");
-
-        Assert.False(tx.IsCompleted);
+        await Assert.ThrowsAsync<NotSupportedException>(() => tx.SavepointAsync("test_savepoint").AsTask());
     }
 
     [Fact]
@@ -1136,14 +1233,16 @@ public class TransactionContextTests
     }
 
     [Fact]
-    public async Task RollbackToSavepointAsync_WithUnsupportedDialect_DoesNothing()
+    public async Task RollbackToSavepointAsync_WithUnsupportedDialect_ThrowsNotSupported()
     {
-        var context = CreateContext(SupportedDatabase.SqlServer);
+        // Same SqlServer→DuckDB fix as SavepointAsync_WithUnsupportedDialect_ThrowsNotSupported
+        // above — SqlServer is actually a supported dialect, so this never tested the unsupported
+        // branch. RollbackToSavepointAsync now fails fast instead of silently no-op-ing.
+        var context = CreateContext(SupportedDatabase.DuckDB);
         using var tx = context.BeginTransaction();
 
-        await tx.RollbackToSavepointAsync("test_savepoint");
-
-        Assert.False(tx.IsCompleted);
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => tx.RollbackToSavepointAsync("test_savepoint").AsTask());
     }
 
     [Fact]

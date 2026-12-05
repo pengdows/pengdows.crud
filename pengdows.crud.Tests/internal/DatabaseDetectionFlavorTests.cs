@@ -19,10 +19,11 @@ public class DatabaseDetectionFlavorTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.MySql);
         var connection = (fakeDbConnection)factory.CreateConnection();
-        connection.SetScalarResultForCommand("SELECT @@aurora_version", "5.7.12");
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
+        connection.SetScalarResultForCommand(pengdows.crud.@internal.DatabaseDetectionService.AuroraMySqlProbe, "5.7.12");
 
         using var cmd = connection.CreateCommand();
-        cmd.CommandText = "SELECT @@aurora_version";
+        cmd.CommandText = pengdows.crud.@internal.DatabaseDetectionService.AuroraMySqlProbe;
         var res = cmd.ExecuteScalar();
 
         Assert.Equal("5.7.12", res);
@@ -33,9 +34,10 @@ public class DatabaseDetectionFlavorTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.MySql);
         var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
 
         connection.EmulatedProduct = SupportedDatabase.Unknown;
-        connection.SetScalarResultForCommand("SELECT @@aurora_version", "5.7.12");
+        connection.SetScalarResultForCommand(pengdows.crud.@internal.DatabaseDetectionService.AuroraMySqlProbe, "5.7.12");
 
         var detected = DatabaseDetectionService.DetectProduct(connection, factory);
 
@@ -47,13 +49,45 @@ public class DatabaseDetectionFlavorTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
         var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
 
         connection.EmulatedProduct = SupportedDatabase.Unknown;
-        connection.SetScalarResultForCommand("SELECT aurora_version()", "1.2.3");
+        connection.SetScalarResultForCommand(pengdows.crud.@internal.DatabaseDetectionService.AuroraPostgreSqlProbe, "1.2.3");
 
         var detected = DatabaseDetectionService.DetectProduct(connection, factory);
 
         Assert.Equal(SupportedDatabase.AuroraPostgreSql, detected);
+    }
+
+    // Live-verified on Aurora PostgreSQL 17.9: aurora_version() answers when called but is not a row in pg_proc
+    // (the pg_proc probe alone reported plain PostgreSQL), while Aurora-only settings (aurora_compute_plan_id,
+    // aurora.enhanced_logical_replication, ...) are in pg_settings. The probe must look in both.
+    [Fact]
+    public void AuroraPostgreSqlProbe_ChecksPgSettingsAsWellAsPgProc()
+    {
+        Assert.Contains("pg_proc", pengdows.crud.@internal.DatabaseDetectionService.AuroraPostgreSqlProbe);
+        Assert.Contains("pg_settings", pengdows.crud.@internal.DatabaseDetectionService.AuroraPostgreSqlProbe);
+        Assert.Contains("'aurora%'", pengdows.crud.@internal.DatabaseDetectionService.AuroraPostgreSqlProbe);
+    }
+
+    [Fact]
+    public void DetectProduct_IdentifiesSingleStore_ViaMemsqlVersionProbe()
+    {
+        // SingleStore (formerly MemSQL) reports DataSourceProductName "MySQL" and SELECT VERSION()
+        // = a generic "5.7.32" with no distinguishing marker. @@memsql_version is a SingleStore-only
+        // system variable: it returns a version string on SingleStore, and throws "Unknown system
+        // variable" on standard MySQL/MariaDB/Aurora MySQL/TiDB — structurally identical to the
+        // existing @@aurora_version probe above.
+        var factory = new fakeDbFactory(SupportedDatabase.MySql);
+        var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
+
+        connection.EmulatedProduct = SupportedDatabase.Unknown;
+        connection.SetScalarResultForCommand(pengdows.crud.@internal.DatabaseDetectionService.SingleStoreProbe, "9.1.1");
+
+        var detected = DatabaseDetectionService.DetectProduct(connection, factory);
+
+        Assert.Equal(SupportedDatabase.SingleStore, detected);
     }
 
     [Fact]
@@ -65,6 +99,7 @@ public class DatabaseDetectionFlavorTests
         // aurora_version() so a failed aurora probe cannot corrupt the YSQL connection state.
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
         var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
 
         connection.EmulatedProduct = SupportedDatabase.Unknown;
         connection.SetScalarResultForCommand(
@@ -77,12 +112,39 @@ public class DatabaseDetectionFlavorTests
     }
 
     [Fact]
+    public void DetectProduct_IdentifiesSpanner_ViaOptimizerVersionProbe()
+    {
+        // Cloud Spanner's PostgreSQL interface (PGAdapter) has a spanner_sys schema that ordinary
+        // PostgreSQL doesn't. Verified live against a real Spanner Omni + PGAdapter instance: the
+        // count is 1 there and 0 on PostgreSQL, with no error on either (REV-065: the old
+        // SHOW SPANNER.OPTIMIZER_VERSION probe left an error in PostgreSQL's server log).
+        //
+        // This exercises DatabaseDetectionService.DetectProduct's SYNCHRONOUS path
+        // (DetectFlavorWithDetail) specifically — the one DatabaseContext's normal constructor
+        // uses. The async twin (DetectFlavorWithDetailAsync, used by DataSourceInformation.
+        // CreateAsync) already had this probe; the sync twin did not, so any DatabaseContext
+        // built the ordinary (synchronous) way against real Spanner silently fell through to
+        // plain PostgreSql and never got SpannerDialect's overrides.
+        var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+        var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
+
+        connection.EmulatedProduct = SupportedDatabase.Unknown;
+        connection.SetScalarResultForCommand(pengdows.crud.@internal.DatabaseDetectionService.SpannerProbe, 1L);
+
+        var detected = DatabaseDetectionService.DetectProduct(connection, factory);
+
+        Assert.Equal(SupportedDatabase.Spanner, detected);
+    }
+
+    [Fact]
     public void PostgreSqlDialect_CockroachDb_DoesNotSupportMerge()
     {
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
 
         // Simulate detection as CockroachDb
         var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
         connection.EmulatedProduct = SupportedDatabase.PostgreSql;
         connection.SetScalarResultForCommand("SELECT version()", "CockroachDB CCL v20.2.0");
 
@@ -107,6 +169,7 @@ public class DatabaseDetectionFlavorTests
         var dialect = new PostgreSqlDialect(factory, NullLogger<PostgreSqlDialect>.Instance, SupportedDatabase.AuroraPostgreSql);
 
         var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.Open(); // detection runs on the open connection DatabaseContext initializes with
         connection.EmulatedProduct = SupportedDatabase.PostgreSql;
         connection.SetScalarResultForCommand("SELECT version()", "PostgreSQL 15.0");
 

@@ -1,8 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using pengdows.crud.configuration;
 using pengdows.crud.dialects;
 using pengdows.crud.enums;
+using pengdows.crud.fakeDb;
 using pengdows.crud.infrastructure;
 using Xunit;
 
@@ -11,12 +18,204 @@ namespace pengdows.crud.Tests;
 public class FirebirdDialectTests
 {
     [Fact]
+    public void ApplicationNameSettingName_IsFirebirdsRealKeyword()
+    {
+        // CONFIRMED via reflection against the real FirebirdSql.Data.FirebirdClient.
+        // FbConnectionStringBuilder (10.3.3): ApplicationName is a real, working property —
+        // round-trips to "application name=..." in the connection string, and a live connection
+        // with it set succeeds normally (confirmed against a real firebirdsql/firebird:5.0.2
+        // container). Without this set, reader/writer connection strings would be identical and
+        // collapse into one shared pool — the same bug class Access/Db2/Sybase/InterBase/
+        // Informix's ApplicationNameSettingName fixes addressed this session. Firebird was the
+        // only long-established, non-embedded database with literally zero coverage on any of
+        // ApplicationNameSettingName/GetReadOnlyConnectionParameter/
+        // ReadOnlyPoolDiscriminatorSettingName/TryEnterReadOnlyTransaction before this fix.
+        var dialect = new FirebirdDialect(new fakeDbFactory(SupportedDatabase.Firebird),
+            NullLogger<FirebirdDialect>.Instance);
+        Assert.Equal("Application Name", dialect.ApplicationNameSettingName);
+    }
+
+    [Fact]
     public void QuotePrefixSuffix_AreDoubleQuotes()
     {
         var dialect = new FirebirdDialect(new fakeDbFactory(SupportedDatabase.Firebird),
             NullLogger<FirebirdDialect>.Instance);
         Assert.Equal("\"", dialect.QuotePrefix);
         Assert.Equal("\"", dialect.QuoteSuffix);
+    }
+
+    [Fact]
+    public void RequiresExplicitRollbackAfterFailedWrite_ReturnsTrue_ForFirebird()
+    {
+        var dialect = new FirebirdDialect(new fakeDbFactory(SupportedDatabase.Firebird),
+            NullLogger<FirebirdDialect>.Instance);
+        Assert.True(dialect.RequiresExplicitRollbackAfterFailedWrite);
+    }
+
+    [Fact]
+    public void RequiresConnectionPoolResetForDdl_ReturnsTrue_ForFirebird()
+    {
+        // SqlContainer gates the (relatively expensive) IsDdlStatement(Query.ToString()) check on
+        // this flag before doing any string work — must be true for Firebird, the only dialect
+        // that actually needs ResetConnectionPoolForDdl called.
+        var dialect = new FirebirdDialect(new fakeDbFactory(SupportedDatabase.Firebird),
+            NullLogger<FirebirdDialect>.Instance);
+        Assert.True(dialect.RequiresConnectionPoolResetForDdl);
+    }
+
+    [Fact]
+    public void RequiresConnectionPoolResetForDdl_ReturnsFalse_ForNonFirebirdDialect()
+    {
+        var dialect = new PostgreSqlDialect(new fakeDbFactory(SupportedDatabase.PostgreSql),
+            NullLogger<PostgreSqlDialect>.Instance);
+        Assert.False(dialect.RequiresConnectionPoolResetForDdl);
+    }
+
+    [Fact]
+    public void ResetConnectionPoolForDdl_NoClearPoolMethodOnConnectionType_DoesNotThrow()
+    {
+        // fakeDb's connection type has no static ClearPool(string) method — the reflection
+        // lookup must resolve to null and no-op cleanly, rather than throwing, so a caller on a
+        // real FirebirdSql.Data.FirebirdClient connection gets the pool reset while every other
+        // (including test-double) connection type is unaffected.
+        var dialect = new FirebirdDialect(new fakeDbFactory(SupportedDatabase.Firebird),
+            NullLogger<FirebirdDialect>.Instance);
+
+        var ex = Record.Exception(() => dialect.ResetConnectionPoolForDdl("Data Source=test"));
+
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public async Task ExecuteNonQueryAsync_DdlStatement_TriggersPoolResetHookWithoutThrowing()
+    {
+        // End-to-end: SqlContainer must detect a DDL leading keyword and call
+        // FirebirdDialect.ResetConnectionPoolForDdl before executing — against fakeDb's
+        // connection type (no real ClearPool method), that call is a safe no-op, so the
+        // statement must still complete normally rather than throw.
+        var factory = new fakeDbFactory(SupportedDatabase.Firebird);
+        await using var context = new DatabaseContext("Data Source=test;EmulatedProduct=Firebird", factory);
+        await using var container = context.CreateSqlContainer("CREATE TABLE \"ddl_probe\" (\"id\" INTEGER)");
+
+        var ex = await Record.ExceptionAsync(async () => await container.ExecuteNonQueryAsync());
+
+        Assert.Null(ex);
+    }
+
+    private sealed class PoolResetSpyFirebirdDialect : FirebirdDialect
+    {
+        public readonly List<string> ResetCalls = new();
+
+        public PoolResetSpyFirebirdDialect(DbProviderFactory factory, ILogger logger) : base(factory, logger)
+        {
+        }
+
+        internal override void ResetConnectionPoolForDdl(string connectionString)
+        {
+            ResetCalls.Add(connectionString);
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteNonQueryAsync_DdlStatement_ResetsBothReaderAndWriterPools()
+    {
+        // FirebirdDialect.ApplicationNameSettingName gives reader and writer DISTINCT connection
+        // strings and therefore DISTINCT ADO.NET pools; ResetConnectionPoolForDdl clears exactly
+        // one pool. A stale idle connection in the READER pool can still block a DDL commit on
+        // the WRITER connection ("object TABLE ... is in use"), so both pools must be cleared.
+        var factory = new fakeDbFactory(SupportedDatabase.Firebird);
+        var spyDialect = new PoolResetSpyFirebirdDialect(factory, NullLogger.Instance);
+        await using var context = new DatabaseContext(
+            "Data Source=test;EmulatedProduct=Firebird", factory, new TypeMapRegistry(), spyDialect);
+        await using var container = context.CreateSqlContainer("CREATE TABLE \"ddl_probe\" (\"id\" INTEGER)");
+
+        await container.ExecuteNonQueryAsync();
+
+        var readerConnectionString = context.RawReaderConnectionString;
+        var writerConnectionString = context.RawConnectionString;
+        Assert.NotEqual(writerConnectionString, readerConnectionString);
+        Assert.Contains(writerConnectionString, spyDialect.ResetCalls);
+        Assert.Contains(readerConnectionString, spyDialect.ResetCalls);
+    }
+
+    // CONFIRMED live (Firebird 5, PreventDatabaseUnload): long-lived sentinel attachments block DDL
+    // on a table the application has used ("object TABLE ... is in use"). Killing just the two
+    // sentinel attachments (MON$ATTACHMENTS) made every failing DROP succeed; killing the
+    // transient pooled attachments did not. A FRESH sentinel reopened just before the DDL blocks
+    // too (confirmed live), so the sentinels stay closed while the DDL runs and fresh ones are
+    // opened as soon as it finishes.
+    [Fact]
+    public async Task ExecuteNonQueryAsync_DdlStatement_RecyclesPreventDatabaseUnloadSentinels()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.Firebird);
+        await using var context = new DatabaseContext(new DatabaseContextConfiguration
+        {
+            ConnectionString = "Data Source=test;EmulatedProduct=Firebird",
+            DbMode = DbMode.PreventDatabaseUnload
+        }, factory);
+        var before = context.GetSentinelSnapshot().Select(s => s.Connection).ToList();
+        Assert.NotEmpty(before);
+
+        await using (var ddl = context.CreateSqlContainer("DROP TABLE \"ddl_probe\""))
+        {
+            await ddl.ExecuteNonQueryAsync();
+        }
+
+        Assert.All(before, old => Assert.NotEqual(ConnectionState.Open, old.State));
+        var after = context.GetSentinelSnapshot().Select(s => s.Connection).ToList();
+        Assert.Equal(before.Count, after.Count);
+        Assert.All(after, fresh =>
+        {
+            Assert.DoesNotContain(fresh, before);
+            Assert.Equal(ConnectionState.Open, fresh.State);
+        });
+    }
+
+    [Fact]
+    public async Task ExecuteReaderAsync_FailedWrite_IssuesRollbackOnFirebird()
+    {
+        // Regression for the P0 gap found in review: the failed-write rollback fix originally
+        // only lived in ExecuteNonQueryAsync's finally block. Firebird's most common write path
+        // (any [Id(false)] autoincrement CREATE) uses GeneratedKeyPlan.Returning, which executes
+        // through ExecuteReaderAsync/ExecuteScalarCore — a totally separate code path — so the
+        // rollback never fired for that scenario. This reproduces it directly against
+        // ExecuteReaderAsync without needing a full TableGateway/entity round trip.
+        var factory = new fakeDbFactory(SupportedDatabase.Firebird);
+        const string failingSql = "INSERT INTO \"probe\" (\"id\") VALUES (1) RETURNING \"id\"";
+        factory.SetCommandFailure(failingSql, new InvalidOperationException("simulated provider failure"));
+
+        await using var context = new DatabaseContext("Data Source=test;EmulatedProduct=Firebird", factory);
+        await using var container = context.CreateSqlContainer(failingSql);
+
+        var ex = await Record.ExceptionAsync(async () =>
+            await container.ExecuteReaderAsync(ExecutionType.Write));
+
+        Assert.NotNull(ex);
+        Assert.Contains(factory.CreatedConnections,
+            c => c.ExecutedNonQueryTexts.Contains("ROLLBACK"));
+    }
+
+    [Fact]
+    public async Task TryRollBackFailedWriteAsync_DoesNotFireInsideExplicitTransaction()
+    {
+        // Regression for the second P0 gap: a bare, un-enlisted ROLLBACK must never be issued
+        // against a TransactionContext's pinned connection — that connection's commit/rollback
+        // lifecycle belongs entirely to the transaction itself (see TransactionContext.Dispose),
+        // and firing our own ROLLBACK underneath it could corrupt or bypass that ownership.
+        var factory = new fakeDbFactory(SupportedDatabase.Firebird);
+        const string failingSql = "INSERT INTO \"probe\" (\"id\") VALUES (1) RETURNING \"id\"";
+        factory.SetCommandFailure(failingSql, new InvalidOperationException("simulated provider failure"));
+
+        await using var context = new DatabaseContext("Data Source=test;EmulatedProduct=Firebird", factory);
+        await using var txn = context.BeginTransaction();
+        await using var container = txn.CreateSqlContainer(failingSql);
+
+        var ex = await Record.ExceptionAsync(async () =>
+            await container.ExecuteReaderAsync(ExecutionType.Write));
+
+        Assert.NotNull(ex);
+        Assert.DoesNotContain(factory.CreatedConnections,
+            c => c.ExecutedNonQueryTexts.Contains("ROLLBACK"));
     }
 
     [Fact]
@@ -166,5 +365,31 @@ public class FirebirdDialectTests
     private sealed class TestDbException : System.Data.Common.DbException
     {
         public TestDbException(string message) : base(message) { }
+    }
+
+    // TryClassifyProviderException's message-text fallback ("violation of"/"*** null ***"/"CHECK
+    // constraint") is checked only after SqlDialect.ClassifyException has already ruled out
+    // IsUniqueViolation/IsForeignKeyViolation/IsNotNullViolation/IsCheckConstraintViolation, and
+    // after this method's own SqlState-based checks — this message deliberately contains
+    // "violation of" without "PRIMARY"/"UNIQUE" (so IsUniqueViolation stays false), no "FOREIGN
+    // KEY"/"NOT NULL"/"CHECK constraint" wording, and has no SqlState set at all, to land
+    // specifically on that fallback rather than any of the earlier, more specific checks.
+    [Fact]
+    public void AnalyzeException_MessageContainsViolationOfWithNoOtherMatch_ClassifiesAsConstraintViolation()
+    {
+        var dialect = new FirebirdDialect(new fakeDbFactory(SupportedDatabase.Firebird),
+            NullLogger<FirebirdDialect>.Instance);
+        var ex = new FirebirdTestDbException("violation of some other integrity constraint");
+
+        var info = dialect.AnalyzeException(ex);
+
+        Assert.Equal(DbErrorCategory.ConstraintViolation, info.Category);
+    }
+
+    private sealed class FirebirdTestDbException : System.Data.Common.DbException
+    {
+        public FirebirdTestDbException(string message) : base(message)
+        {
+        }
     }
 }

@@ -9,10 +9,12 @@
 // - No persistent connections - each GetConnection() creates new from pool.
 // - Thread-safe: No shared state between concurrent operations.
 // - Ideal for: SQL Server, PostgreSQL, MySQL, Oracle with connection pooling.
-// - Base class for KeepAliveConnectionStrategy (adds sentinel connection).
+// - Base class for PreventDatabaseUnloadConnectionStrategy (adds sentinel connection).
 // =============================================================================
 
 using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using pengdows.crud.dialects;
 using pengdows.crud.enums;
@@ -57,6 +59,12 @@ internal class StandardConnectionStrategy : SafeAsyncDisposableBase, IConnection
         return _context.GetStandardConnectionWithExecutionType(executionType, isShared);
     }
 
+    public virtual ValueTask<ITrackedConnection> GetConnectionAsync(ExecutionType executionType, bool isShared,
+        CancellationToken cancellationToken = default)
+    {
+        return _context.GetStandardConnectionWithExecutionTypeAsync(executionType, isShared, cancellationToken);
+    }
+
     public virtual void PostInitialize(ITrackedConnection? connection)
     {
         connection?.Dispose();
@@ -98,19 +106,51 @@ internal class StandardConnectionStrategy : SafeAsyncDisposableBase, IConnection
         return ValueTask.CompletedTask;
     }
 
-    public virtual (ISqlDialect? dialect, IDataSourceInformation? dataSourceInfo) HandleDialectDetection(
+    public (ISqlDialect? dialect, IDataSourceInformation? dataSourceInfo) HandleDialectDetection(
         ITrackedConnection? initConnection,
         DbProviderFactory? factory,
         ILoggerFactory loggerFactory)
     {
-        // Standard strategy: reuse the initialization connection for detection, then dispose it
+        // useAsync: false takes the synchronous product- and version-detection paths, so this
+        // completes without blocking on async I/O (REV-036/044).
+        return HandleDialectDetectionCoreAsync(initConnection, factory, loggerFactory, false, CancellationToken.None)
+            .GetAwaiter().GetResult();
+    }
+
+    public Task<(ISqlDialect? dialect, IDataSourceInformation? dataSourceInfo)> HandleDialectDetectionAsync(
+        ITrackedConnection? initConnection,
+        DbProviderFactory? factory,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
+    {
+        return HandleDialectDetectionCoreAsync(initConnection, factory, loggerFactory, true, cancellationToken)
+            .AsTask();
+    }
+
+    /// <summary>
+    /// The one detection implementation behind <see cref="HandleDialectDetection"/> and
+    /// <see cref="HandleDialectDetectionAsync"/> (BP-311): <paramref name="useAsync"/> picks the
+    /// blocking or asynchronous provider call at each I/O step.
+    /// </summary>
+    protected virtual async ValueTask<(ISqlDialect? dialect, IDataSourceInformation? dataSourceInfo)>
+        HandleDialectDetectionCoreAsync(
+            ITrackedConnection? initConnection,
+            DbProviderFactory? factory,
+            ILoggerFactory loggerFactory,
+            bool useAsync,
+            CancellationToken cancellationToken)
+    {
+        // Standard strategy: reuse the initialization connection for detection; DatabaseContext
+        // disposes it afterwards (Standard/SingleWriter).
         if (initConnection != null)
         {
-            // When using DbDataSource, factory is created from the connection and will not be null
             // When factory is null, fall back to SQL-92 dialect
             if (factory != null)
             {
-                var dialect = SqlDialectFactory.CreateDialect(initConnection, factory, loggerFactory);
+                var dialect = useAsync
+                    ? await SqlDialectFactory.CreateDialectAsync(initConnection, factory, loggerFactory,
+                        cancellationToken).ConfigureAwait(false)
+                    : SqlDialectFactory.CreateDialect(initConnection, factory, loggerFactory);
                 var dataSourceInfo = new DataSourceInformation(dialect);
                 return (dialect, dataSourceInfo);
             }

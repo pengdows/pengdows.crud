@@ -14,6 +14,7 @@
 using System.Data.Common;
 using Microsoft.Extensions.Logging;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions.translators;
 using pengdows.crud.infrastructure;
 
 namespace pengdows.crud.dialects;
@@ -23,6 +24,8 @@ namespace pengdows.crud.dialects;
 /// </summary>
 internal class YugabyteDbDialect : PostgreSqlDialect
 {
+    internal override int? DefaultServerPort => 5433;
+
     internal YugabyteDbDialect(DbProviderFactory factory, ILogger logger)
         : base(factory, logger, SupportedDatabase.YugabyteDb)
     {
@@ -44,7 +47,7 @@ internal class YugabyteDbDialect : PostgreSqlDialect
 
     public override string GetBaseSessionSettings()
     {
-        return $"{base.GetBaseSessionSettings()}\nSET client_encoding = 'UTF8';\nSET lock_timeout = '30s';";
+        return base.GetBaseSessionSettings() + DistributedSessionSettings;
     }
 
     /// <summary>
@@ -91,4 +94,22 @@ internal class YugabyteDbDialect : PostgreSqlDialect
             return connectionString;
         }
     }
+
+    // REV-039: YugabyteDB shares PostgreSQL's type mappings, hstore and Npgsql value types. Its interval values
+    // are sent as ISO 8601 text, as PostgreSQL's and CockroachDB's are: Npgsql refused the unmapped value objects
+    // before, so there was no working form to keep (fidelity matrix, YugabyteDb interval cells).
+    internal static DatabaseTraits CreateYugabyteDbTraits() =>
+        new(SupportedDatabase.YugabyteDb, PostgreSqlFamilyExceptionTranslator)
+        {
+            SpatialFormat = SpatialWireFormat.ExtendedWkb,
+            IntervalFormat = IntervalWireFormat.PostgreSqlInterval,
+            BindsNpgsqlValueTypes = true,
+            RegisterCoercions = registry => registry.Register(SupportedDatabase.YugabyteDb, new types.coercion.PostgreSqlMultirangeCoercion(SupportedDatabase.YugabyteDb)),
+            BindsNpgsqlCidr = true,
+            RegisterTypeMappings = registry =>
+            {
+                RegisterPostgreSqlFamilyTypeMappings(registry, SupportedDatabase.YugabyteDb);
+                RegisterHStoreMapping(registry, SupportedDatabase.YugabyteDb);
+            }
+        };
 }

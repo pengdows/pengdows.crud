@@ -1,4 +1,5 @@
 using pengdows.crud.enums;
+using pengdows.crud.fakeDb;
 using pengdows.crud.infrastructure;
 using pengdows.crud.@internal;
 using Xunit;
@@ -189,6 +190,18 @@ public class DatabaseDetectionServiceTests
         Assert.False(topology.IsEmbedded);
     }
 
+    // FirebirdClient takes the server under any of these keys; a server with a .fdb path is not embedded.
+    [Theory]
+    [InlineData("Data Source=dbhost;Database=/db/app.fdb")]
+    [InlineData("DataSource=dbhost;Database=/db/app.fdb")]
+    [InlineData("Server=dbhost;Database=/db/app.fdb")]
+    [InlineData("Host=dbhost;Database=/db/app.fdb")]
+    public void DetectTopology_FirebirdServerWithFilePath_NotEmbedded(string connectionString)
+    {
+        var topology = DatabaseDetectionService.DetectTopology(SupportedDatabase.Firebird, connectionString);
+        Assert.False(topology.IsEmbedded);
+    }
+
     [Fact]
     public void DetectTopology_PostgreSql_NoSpecialTopology()
     {
@@ -235,6 +248,67 @@ public class DatabaseDetectionServiceTests
         var result = DatabaseDetectionService.DetectProduct(null, null);
         Assert.Equal(SupportedDatabase.Unknown, result);
     }
+
+    #endregion
+
+    #region Detection Evidence
+
+    [Fact]
+    public void DetectFromConnectionWithDetail_FlavorProbeThrows_RecordsFailureButStillResolvesViaSchemaFallback()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.MySql);
+        var connection = (fakeDbConnection)factory.CreateConnection();
+        connection.SetFailOnCommand(true);
+
+        var result = DatabaseDetectionService.DetectFromConnectionWithDetail(connection);
+
+        // Public-facing behavior unchanged: schema-based detection still resolves MySql
+        // even though the flavor-refinement probe (which needs CreateCommand) fails.
+        Assert.Equal(SupportedDatabase.MySql, result.ResolvedProduct);
+
+        // BUG today: this evidence is silently discarded — DetectFromConnection returns
+        // a bare enum with zero trace of the flavor-probe failure.
+        Assert.Contains(result.Attempts, a => !a.Succeeded && !string.IsNullOrEmpty(a.FailureReason));
+
+        // Existing bare-enum entry point is unchanged and still works identically.
+        connection.SetFailOnCommand(true);
+        var bare = DatabaseDetectionService.DetectFromConnection(connection);
+        Assert.Equal(result.ResolvedProduct, bare);
+    }
+
+    [Fact]
+    public void DetectFromConnectionWithDetail_Success_RecordsSuccessfulAttempts()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+        using var connection = factory.CreateConnection();
+
+        var result = DatabaseDetectionService.DetectFromConnectionWithDetail(connection);
+
+        Assert.Equal(SupportedDatabase.PostgreSql, result.ResolvedProduct);
+        Assert.Contains(result.Attempts, a => a.Succeeded);
+    }
+
+    #endregion
+
+    #region Detection from Name — Access
+
+    // CONFIRMED live: GetSchema("DataSourceInformation").DataSourceProductName returns "MS Jet"
+    // for a real .accdb via System.Data.OleDb — see AccessDialect.cs's file-level AI SUMMARY.
+    [Fact]
+    public void DetectFromName_MsJet_ReturnsAccess()
+    {
+        var result = DatabaseDetectionService.DetectFromName("MS Jet");
+        Assert.Equal(SupportedDatabase.Access, result);
+    }
+
+    // Deliberately no FactoryTypeTokens entry for Access — OleDbFactory's type name is shared by
+    // every OLE DB provider (SQL Server, Oracle, etc. via OLE DB), so matching on it would
+    // misdetect every other OLE DB connection as Access. fakeDbFactory can't exercise this claim
+    // at the unit level (DetectFromFactory special-cases any "fake"-named factory type via its
+    // PretendToBe property, bypassing FactoryTypeTokens matching entirely for every
+    // SupportedDatabase, Access included). The real proof against the actual
+    // System.Data.OleDb.OleDbFactory type lives in the opt-in testbed
+    // (AccessTestProvider.TestOleDbFactoryAloneDoesNotImplyAccess).
 
     #endregion
 }

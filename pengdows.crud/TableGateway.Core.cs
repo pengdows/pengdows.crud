@@ -5,19 +5,18 @@
 //
 // AI SUMMARY:
 // - TableGateway<TEntity, TRowID> is the main API for entity CRUD operations.
-// - Replaces the older TableGateway<> name (which is now a compatibility shim).
+// - Derives from BaseTableGateway<TEntity>, which holds the shared fields (context,
+//   dialect, tableInfo, caches), audit handling, and DataReader mapping.
 // - This partial contains:
 //   * Static initialization and TRowID type validation
-//   * Constructor that takes DatabaseContext and optional AuditValueResolver
-//   * Core field declarations (context, dialect, tableInfo, caches)
-//   * BoundedCache instances for query templates and column lists
+//   * Constructor that takes IDatabaseContext and optional IAuditValueResolver
+//   * Per-dialect ConditionalWeakTable caches for binders, SQL templates, and containers
+//   * Create, Retrieve-by-id, and Delete operations
 // - Partial class structure:
-//   * Core.cs - This file (initialization, fields)
-//   * Audit.cs - Audit column handling
-//   * Caching.cs - Template caching
-//   * Reader.cs - DataReader mapping
+//   * Core.cs - This file
+//   * Batch.cs - Batch create/update/upsert operations
 //   * Retrieve.cs - SELECT operations
-//   * Sql.cs - SQL generation helpers
+//   * Sql.cs - SQL generation helpers and templates
 //   * Update.cs - UPDATE operations
 //   * Upsert.cs - UPSERT operations
 // - TRowID validation: Must be primitive integer, Guid, or string.
@@ -40,6 +39,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using pengdows.crud.dialects;
+using pengdows.crud.connection;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.exceptions;
@@ -58,8 +58,8 @@ namespace pengdows.crud;
 /// <typeparam name="TRowID">The row ID type (must be primitive integer, Guid, or string).</typeparam>
 /// <remarks>
 /// <para>
-/// This is the primary table gateway API. The legacy <c>TableGateway&lt;TEntity, TRowID&gt;</c>
-/// type remains as a compatibility shim that inherits from this class.
+/// This is the primary table gateway API for entities with an <c>[Id]</c> row identifier.
+/// Use <see cref="PrimaryKeyTableGateway{TEntity}"/> for entities keyed only by <c>[PrimaryKey]</c>.
 /// </para>
 /// </remarks>
 public partial class TableGateway<TEntity, TRowID> :
@@ -77,19 +77,52 @@ public partial class TableGateway<TEntity, TRowID> :
 
     private IColumnInfo? _idColumn;
 
-    // Monolithic parameter binders, cached per dialect
-    private readonly ConcurrentDictionary<SupportedDatabase, CompiledBinderFactory<TEntity>.Binder> _insertBinders = new();
-    private readonly ConcurrentDictionary<SupportedDatabase, CompiledBinderFactory<TEntity>.Binder> _upsertBinders = new();
-    private readonly ConcurrentDictionary<SupportedDatabase, CompiledBinderFactory<TEntity>.UpdateBinder> _updateBinders = new();
+    // Scratch list the insert binder fills before AddParameters copies it; the fill and copy are
+    // synchronous, so one list per thread replaces a list per BuildCreate (PERF-013).
+    [ThreadStatic] private static List<DbParameter>? t_bindScratch;
+
+    // Multitenancy background for every cache in this block: TableGateway is a singleton shared
+    // across tenant contexts (see CLAUDE.md's multi-tenancy pattern: gateway.Method(entity,
+    // tenantCtx)). Two tenants on different versions/capability sets of the same engine (e.g.
+    // MySQL 8.0.18 vs 8.0.21) get distinct dialect instances with distinct
+    // ProductInfo.ParsedVersion — a cache keyed only by the coarse SupportedDatabase enum let
+    // whichever tenant's dialect built the entry first silently dictate SQL for every other
+    // same-enum tenant, even when a dialect property is explicitly version-gated (e.g.
+    // MySqlDialect.UpsertIncomingAlias).
+    //
+    // These three bake actual DbParameter construction into the cached delegate (see
+    // CompiledBinderFactory — it closes over the dialect instance itself via Expression.Constant
+    // and keeps calling dialect.CreateDbParameter for the lifetime of the cache entry), so they
+    // stay keyed by dialect INSTANCE (ConditionalWeakTable, reclaimed once a tenant's
+    // DatabaseContext/dialect is no longer referenced) rather than a version fingerprint —
+    // CreateDbParameter's behavior also depends on the live DbProviderFactory instance and, for
+    // Firebird, GuidStorageMode, neither of which a simple DatabaseType+version fingerprint
+    // captures. See docs/FUTURE_WORK.md's fingerprint-audit entry before changing this.
+    private readonly ConditionalWeakTable<ISqlDialect, CompiledBinderFactory<TEntity>.Binder> _insertBinders = new();
+    private readonly ConditionalWeakTable<ISqlDialect, CompiledBinderFactory<TEntity>.Binder> _upsertBinders = new();
+    private readonly ConditionalWeakTable<ISqlDialect, CompiledBinderFactory<TEntity>.UpdateBinder> _updateBinders = new();
 
     // Per-dialect templates are cached in _templatesByDialect
 
-    // SQL templates cached per dialect to support context overrides
-    private readonly ConcurrentDictionary<SupportedDatabase, Lazy<CachedSqlTemplates>> _templatesByDialect = new();
+    // SQL templates cached per dialect INSTANCE to support context overrides. A
+    // ConditionalWeakTable (not a ConcurrentDictionary) ties each entry's lifetime to its dialect
+    // instance so the cache doesn't grow without bound as contexts are created/disposed, while
+    // still keeping differently-versioned servers of the same product from sharing stale SQL.
+    private readonly ConditionalWeakTable<ISqlDialect, Lazy<CachedSqlTemplates>> _templatesByDialect = new();
 
     // Pre-built SqlContainer cache for common operations (GetById, GetByIds, etc.)
-    private readonly ConcurrentDictionary<SupportedDatabase, Lazy<CachedContainerTemplates>> _containersByDialect =
+    private readonly ConditionalWeakTable<ISqlDialect, Lazy<CachedContainerTemplates>> _containersByDialect =
         new();
+
+    private protected override void ResetDialectCaches(ISqlDialect dialect)
+    {
+        base.ResetDialectCaches(dialect);
+        _insertBinders.Remove(dialect);
+        _upsertBinders.Remove(dialect);
+        _updateBinders.Remove(dialect);
+        _templatesByDialect.Remove(dialect);
+        _containersByDialect.Remove(dialect);
+    }
 
 
     // Unified constructor accepting optional audit resolver and optional logger (by name)
@@ -99,7 +132,7 @@ public partial class TableGateway<TEntity, TRowID> :
         ILogger? logger = null)
         : base(databaseContext, auditValueResolver, enumParseBehavior, logger)
     {
-        // Id-specific initialization: locate the [Id] column after base Initialize()
+        // Id-specific initialization: locate the [Id] column after the base constructor ran
         _idColumn = _tableInfo.Columns.Values.FirstOrDefault(itm => itm.IsId);
     }
 
@@ -111,189 +144,75 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public async ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null)
-    {
-        if (entity == null)
-        {
-            throw new ArgumentNullException(nameof(entity));
-        }
-
-        var ctx = context ?? _context;
-        var dialect = GetDialect(ctx);
-        var plan = dialect.GetGeneratedKeyPlan();
-
-        // 1. Handle PREFETCH plans (Oracle)
-        if (plan == GeneratedKeyPlan.PrefetchSequence && _idColumn != null)
-        {
-            var seqQuery = dialect.GetSequenceNextValQuery(GetSequenceName());
-            using var seqSc = ctx.CreateSqlContainer(seqQuery);
-            var nextVal = await seqSc.ExecuteScalarRequiredAsync<object>(ExecutionType.Read).ConfigureAwait(false);
-            var converted = TypeCoercionHelper.ConvertWithCache(nextVal, _idColumn.PropertyInfo.PropertyType);
-            _idColumn.PropertyInfo.SetValue(entity, converted);
-
-            // Proceed with standard insert since ID is now populated
-            await using var sc = BuildCreate(entity, ctx);
-            return await sc.ExecuteNonQueryAsync().ConfigureAwait(false) == 1;
-        }
-
-        // 2. Handle INLINE plans (Postgres, SQL Server, etc.)
-        if ((plan == GeneratedKeyPlan.Returning || plan == GeneratedKeyPlan.OutputInserted) &&
-            _idColumn != null && !_idColumn.IsIdWritable)
-        {
-            await using var sc = BuildCreateWithReturning(entity, true, ctx);
-
-            object? generatedId;
-            if (dialect.DatabaseType == SupportedDatabase.Oracle)
-            {
-                await sc.ExecuteNonQueryAsync(ExecutionType.Write).ConfigureAwait(false);
-                generatedId = sc.GetParameterValue(OracleReturningParameterName);
-            }
-            else
-            {
-                generatedId = await sc.ExecuteScalarOrNullAsync<object>(ExecutionType.Write).ConfigureAwait(false);
-            }
-
-            if (generatedId != null && generatedId != DBNull.Value)
-            {
-                var targetType = _idColumn.PropertyInfo.PropertyType;
-                var converted = TypeCoercionHelper.ConvertWithCache(generatedId, targetType);
-                _idColumn.PropertyInfo.SetValue(entity, converted);
-                return true;
-            }
-
-            // Fallback: PopulateGeneratedIdAsync for test/fake scenarios
-            await PopulateGeneratedIdAsync(entity, ctx).ConfigureAwait(false);
-            return true;
-        }
-
-        // 3. Handle CORRELATION TOKEN plan
-        if (plan == GeneratedKeyPlan.CorrelationToken && _tableInfo.CorrelationColumn != null && _idColumn != null)
-        {
-            var token = Guid.NewGuid().ToString("N");
-            _tableInfo.CorrelationColumn.PropertyInfo.SetValue(entity, token);
-
-            await using var sc = BuildCreate(entity, ctx);
-            if (await sc.ExecuteNonQueryAsync().ConfigureAwait(false) != 1)
-            {
-                return false;
-            }
-
-            var lookupSql = dialect.GetCorrelationTokenLookupQuery(
-                _tableInfo.Name,
-                _idColumn.Name,
-                _tableInfo.CorrelationColumn.Name,
-                dialect.MakeParameterName("p1"));
-
-            using var lookupSc = ctx.CreateSqlContainer(lookupSql);
-            lookupSc.AddParameterWithValue("p1", DbType.String, token);
-
-            var generatedId = await lookupSc.ExecuteScalarRequiredAsync<object>(ExecutionType.Read).ConfigureAwait(false);
-            var converted = TypeCoercionHelper.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
-            _idColumn.PropertyInfo.SetValue(entity, converted);
-            return true;
-        }
-
-        // 4. Compound statement plan (MySQL Oracle MySql.Data, SQLite pre-3.35).
-        // Appends the dialect's session-scoped ID query (e.g. "; SELECT LAST_INSERT_ID()")
-        // to the INSERT and executes both as a single batch on one connection.
-        // This fixes the two-lease hazard: LAST_INSERT_ID() / last_insert_rowid() are
-        // session-scoped; a separate pool lease could return a stale or zero value.
-        if (plan == GeneratedKeyPlan.CompoundStatement && _idColumn != null && !_idColumn.IsIdWritable)
-        {
-            await using var sc = BuildCreate(entity, ctx);
-            sc.Query.Append(dialect.GetCompoundInsertIdSuffix());
-
-            // Scope the reader to this block so the connection is released before
-            // PopulateGeneratedIdAsync (which opens its own connection on pool/SingleConnection).
-            object? generatedId = null;
-            await using (var reader = await sc.ExecuteReaderAsync(ExecutionType.Write).ConfigureAwait(false))
-            {
-                // First result set = INSERT (rows-affected, no data rows).
-                // Advance to the SELECT result set to read the generated ID.
-                // Use IInternalTrackedReader.InnerReader to bypass TrackedReader.NextResult() policy;
-                // the policy blocks multi-result for general use, but the compound path reads all
-                // result sets before disposing so the connection lifecycle is correctly managed.
-                if (reader is IInternalTrackedReader internalReader)
-                {
-                    var inner = internalReader.InnerReader;
-                    if (await inner.NextResultAsync().ConfigureAwait(false) &&
-                        await inner.ReadAsync().ConfigureAwait(false))
-                    {
-                        generatedId = inner[0];
-                    }
-                }
-            } // reader disposed here — connection released before any fallback query
-
-            if (generatedId != null && generatedId != DBNull.Value)
-            {
-                var converted = TypeCoercionHelper.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
-                _idColumn.PropertyInfo.SetValue(entity, converted);
-                return true;
-            }
-
-            // Fallback for providers/fakeDb that return false from NextResult()
-            // (e.g. fakeDbDataReader.NextResult always returns false).
-            await PopulateGeneratedIdAsync(entity, ctx).ConfigureAwait(false);
-            return true;
-        }
-
-        // 4b. ReaderInsertedId plan (MySqlConnector): execute INSERT as a reader, read
-        // LastInsertedId from the underlying MySqlCommand (populated from the OK packet).
-        // No multi-statement support required — MySqlConnector deliberately omits it.
-        if (plan == GeneratedKeyPlan.ReaderInsertedId && _idColumn != null && !_idColumn.IsIdWritable)
-            return await ExecuteReaderInsertedIdAsync(entity, ctx, dialect).ConfigureAwait(false);
-
-        // 5. Default path: standard insert followed by optional session-scoped retrieval
-        {
-            await using var sc = BuildCreate(entity, ctx);
-            var rowsAffected = await sc.ExecuteNonQueryAsync().ConfigureAwait(false);
-
-            if (rowsAffected == 1 && _idColumn != null && !_idColumn.IsIdWritable)
-            {
-                await PopulateGeneratedIdAsync(entity, ctx).ConfigureAwait(false);
-            }
-
-            return rowsAffected == 1;
-        }
-    }
+    public ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null) =>
+        CreateAsync(entity, context, CancellationToken.None);
 
     /// <inheritdoc/>
-    public async ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null,
+    public ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null,
         CancellationToken cancellationToken = default)
     {
+        // Synchronous dispatch, so the common RETURNING/OUTPUT path runs in its own small async method:
+        // one state machine for every plan's branches made each create box ~370 B (PERF-016).
+        // Failures here still surface through the returned task, as from an async method.
         if (entity == null)
         {
-            throw new ArgumentNullException(nameof(entity));
+            return ValueTask.FromException<bool>(new ArgumentNullException(nameof(entity)));
         }
 
         var ctx = context ?? _context;
-        var dialect = GetDialect(ctx);
-        var plan = dialect.GetGeneratedKeyPlan();
-
-        // 1. Handle PREFETCH plans (Oracle)
-        if (plan == GeneratedKeyPlan.PrefetchSequence && _idColumn != null)
+        if (DeclaredTypesPending(ctx))
         {
-            var seqQuery = dialect.GetSequenceNextValQuery(GetSequenceName());
-            using var seqSc = ctx.CreateSqlContainer(seqQuery);
-            var nextVal = await seqSc.ExecuteScalarRequiredAsync<object>(ExecutionType.Read, CommandType.Text, cancellationToken).ConfigureAwait(false);
-            var converted = TypeCoercionHelper.ConvertWithCache(nextVal, _idColumn.PropertyInfo.PropertyType);
-            _idColumn.PropertyInfo.SetValue(entity, converted);
-
-            await using var sc = BuildCreate(entity, ctx);
-            return await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false) == 1;
+            return CreateAfterDeclaredTypesAsync(entity, ctx, cancellationToken);
         }
 
-        // 2. Handle INLINE plans (Postgres, SQL Server, etc.)
-        if ((plan == GeneratedKeyPlan.Returning || plan == GeneratedKeyPlan.OutputInserted) &&
-            _idColumn != null && !_idColumn.IsIdWritable)
+        GeneratedKeyPlan plan;
+        ISqlDialect dialect;
+        try
         {
+            dialect = GetDialect(ctx);
+            plan = dialect.GetGeneratedKeyPlan();
+        }
+        catch (Exception ex)
+        {
+            return ValueTask.FromException<bool>(ex);
+        }
+
+        return plan is GeneratedKeyPlan.Returning or GeneratedKeyPlan.OutputInserted && _idColumn is { IsIdWritable: false }
+            ? CreateWithReturningAsync(entity, ctx, dialect, cancellationToken)
+            : CreateCoreAsync(entity, ctx, cancellationToken);
+    }
+
+    // TYPE-020: the first write on a context learns the table's declared column types first.
+    private async ValueTask<bool> CreateAfterDeclaredTypesAsync(TEntity entity, IDatabaseContext ctx,
+        CancellationToken cancellationToken)
+    {
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false);
+        return await CreateAsync(entity, ctx, cancellationToken).ConfigureAwait(false);
+    }
+
+    // RETURNING/OUTPUT: the INSERT reports the id itself (Postgres, SQL Server, SQLite, ...).
+    private async ValueTask<bool> CreateWithReturningAsync(TEntity entity, IDatabaseContext ctx, ISqlDialect dialect,
+        CancellationToken cancellationToken)
+    {
+        // Building the INSERT sets audit fields; restore them if the INSERT never succeeds. Once it has,
+        // a failure fetching the id must not restore them: the row exists with those values.
+        var auditSnapshot = SnapshotAuditFields(entity);
+        var writeSucceeded = false;
+        try
+        {
+            // The INSERT's connection is kept only in case the id doesn't come back (DEC-014).
             await using var sc = BuildCreateWithReturning(entity, true, ctx);
+            RetainConnection(sc);
 
             object? generatedId;
-            if (dialect.DatabaseType == SupportedDatabase.Oracle)
+            if (dialect.RequiresOutputParameterForReturning())
             {
                 await sc.ExecuteNonQueryAsync(ExecutionType.Write, CommandType.Text, cancellationToken)
                     .ConfigureAwait(false);
+
+                // The INSERT above executed without throwing — the database accepted the write
+                // regardless of whether reading the OUT parameter below succeeds.
+                writeSucceeded = true;
                 generatedId = sc.GetParameterValue(OracleReturningParameterName);
             }
             else
@@ -301,31 +220,100 @@ public partial class TableGateway<TEntity, TRowID> :
                 generatedId = await sc
                     .ExecuteScalarOrNullAsync<object>(ExecutionType.Write, CommandType.Text, cancellationToken)
                     .ConfigureAwait(false);
+
+                // The statement above executed without throwing — the database accepted the
+                // write regardless of whether a generated ID came back inline.
+                writeSucceeded = true;
             }
 
             if (generatedId != null && generatedId != DBNull.Value)
             {
-                var converted = TypeCoercionHelper.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
-                _idColumn.PropertyInfo.SetValue(entity, converted);
+                var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn!.PropertyInfo.PropertyType);
+                SetColumnValue(_idColumn, entity, converted);
                 return true;
             }
 
-            // Fallback: PopulateGeneratedIdAsync for test/fake scenarios
-            await PopulateGeneratedIdAsync(entity, ctx, cancellationToken).ConfigureAwait(false);
+            // Fallback on the INSERT's own connection (CORE-016)
+            await using var idLease = AdoptRetainedConnection(sc);
+            await PopulateGeneratedIdAsync(entity, ctx, cancellationToken, idLease).ConfigureAwait(false);
             return true;
+        }
+        catch
+        {
+            if (!writeSucceeded)
+            {
+                RestoreAuditFields(entity, auditSnapshot);
+            }
+
+            throw;
+        }
+    }
+
+    // Every generated-key plan but RETURNING/OUTPUT (CreateWithReturningAsync).
+    private async ValueTask<bool> CreateCoreAsync(TEntity entity, IDatabaseContext? context,
+        CancellationToken cancellationToken)
+    {
+        // See the 2-arg CreateAsync overload above for why this exists (including the
+        // writeSucceeded flag and why it's a one-element array).
+        var auditSnapshot = SnapshotAuditFields(entity);
+        var writeSucceeded = new bool[1];
+        try
+        {
+        var ctx = context ?? _context;
+        var dialect = GetDialect(ctx);
+        var plan = dialect.GetGeneratedKeyPlan();
+
+        // 1. Handle PREFETCH plans (InterBase)
+        //
+        // Only prefetch (and overwrite the entity's Id) when the column is NOT client-writable —
+        // see the sibling CreateAsync(TEntity, IDatabaseContext?) overload above for the full
+        // rationale (CONFIRMED live via InterBase).
+        if (plan == GeneratedKeyPlan.PrefetchSequence && _idColumn != null && !_idColumn.IsIdWritable)
+        {
+            var seqQuery = dialect.GetSequenceNextValQuery(GetSequenceName());
+            using var seqSc = ctx.CreateSqlContainer(seqQuery);
+            // Advancing a sequence is a write: a read-only connection rejects it (pengdows.flatfile).
+            var nextVal = await seqSc.ExecuteScalarRequiredAsync<object>(ExecutionType.Write, CommandType.Text, cancellationToken).ConfigureAwait(false);
+            var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(nextVal, _idColumn.PropertyInfo.PropertyType);
+            SetColumnValue(_idColumn, entity, converted);
+
+            await using var sc = BuildCreateWithPrefetchedId(entity, ctx, dialect);
+            var succeeded = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false) == 1;
+            writeSucceeded[0] = succeeded;
+            return RestoreAuditFieldsIfFailed(succeeded, entity, auditSnapshot);
+        }
+
+        if (plan == GeneratedKeyPlan.PrefetchSequence && _idColumn != null && _idColumn.IsIdWritable)
+        {
+            await using var sc = BuildCreate(entity, ctx);
+            var succeeded = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false) == 1;
+            writeSucceeded[0] = succeeded;
+            return RestoreAuditFieldsIfFailed(succeeded, entity, auditSnapshot);
+        }
+
+        // DEC-007: the correlation token is this dialect's only way to read a generated id back.
+        // Without one the INSERT would succeed and leave the id unset, so refuse before writing.
+        if (plan == GeneratedKeyPlan.CorrelationToken && _tableInfo.CorrelationColumn == null &&
+            _idColumn != null && !_idColumn.IsIdWritable &&
+            dialect is SqlDialect { RequiresCorrelationTokenForGeneratedIds: true })
+        {
+            throw MissingCorrelationTokenException(dialect);
         }
 
         // 3. Handle CORRELATION TOKEN plan
         if (plan == GeneratedKeyPlan.CorrelationToken && _tableInfo.CorrelationColumn != null && _idColumn != null)
         {
-            var token = Guid.NewGuid().ToString("N");
-            _tableInfo.CorrelationColumn.PropertyInfo.SetValue(entity, token);
+            var token = CreateCorrelationToken();
+            SetColumnValue(_tableInfo.CorrelationColumn, entity, token);
 
             await using var sc = BuildCreate(entity, ctx);
             if (await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false) != 1)
             {
+                RestoreAuditFields(entity, auditSnapshot);
                 return false;
             }
+
+            writeSucceeded[0] = true;
 
             var lookupSql = dialect.GetCorrelationTokenLookupQuery(
                 _tableInfo.Name,
@@ -334,24 +322,32 @@ public partial class TableGateway<TEntity, TRowID> :
                 dialect.MakeParameterName("p1"));
 
             using var lookupSc = ctx.CreateSqlContainer(lookupSql);
-            lookupSc.AddParameterWithValue("p1", DbType.String, token);
+            lookupSc.AddParameterWithValue("p1", _tableInfo.CorrelationColumn.DbType, token);
 
             var generatedId = await lookupSc.ExecuteScalarRequiredAsync<object>(ExecutionType.Read, CommandType.Text, cancellationToken).ConfigureAwait(false);
-            var converted = TypeCoercionHelper.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
-            _idColumn.PropertyInfo.SetValue(entity, converted);
+            var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
+            SetColumnValue(_idColumn, entity, converted);
             return true;
         }
 
         // 4. Compound statement plan (MySQL Oracle MySql.Data, SQLite pre-3.35).
         if (plan == GeneratedKeyPlan.CompoundStatement && _idColumn != null && !_idColumn.IsIdWritable)
         {
+            await using var idLease = await AcquireGeneratedIdLeaseAsync(ctx, cancellationToken).ConfigureAwait(false);
             await using var sc = BuildCreate(entity, ctx);
+            PinTo(sc, idLease);
             sc.Query.Append(dialect.GetCompoundInsertIdSuffix());
 
-            // Scope the reader to release the connection before PopulateGeneratedIdAsync.
+            // Scope the reader so it is closed before the fallback query on the pinned connection.
             object? generatedId = null;
             await using (var reader = await sc.ExecuteReaderAsync(ExecutionType.Write, CommandType.Text, cancellationToken).ConfigureAwait(false))
             {
+                // ExecuteReaderAsync above executed without throwing — the INSERT (the compound
+                // statement's first result set) already ran server-side. The database accepted
+                // the write regardless of whether navigating to/reading the trailing SELECT
+                // result set below succeeds.
+                writeSucceeded[0] = true;
+
                 if (reader is IInternalTrackedReader internalReader)
                 {
                     var inner = internalReader.InnerReader;
@@ -361,35 +357,75 @@ public partial class TableGateway<TEntity, TRowID> :
                         generatedId = inner[0];
                     }
                 }
-            } // reader disposed here — connection released before any fallback query
+            } // reader disposed here; the pinned connection stays open for the fallback query
 
             if (generatedId != null && generatedId != DBNull.Value)
             {
-                var converted = TypeCoercionHelper.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
-                _idColumn.PropertyInfo.SetValue(entity, converted);
+                var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
+                SetColumnValue(_idColumn, entity, converted);
                 return true;
             }
 
-            await PopulateGeneratedIdAsync(entity, ctx, cancellationToken).ConfigureAwait(false);
+            await PopulateGeneratedIdAsync(entity, ctx, cancellationToken, idLease).ConfigureAwait(false);
             return true;
         }
 
         // 4b. ReaderInsertedId plan (MySqlConnector): see ExecuteReaderInsertedIdAsync.
         // No multi-statement support required.
         if (plan == GeneratedKeyPlan.ReaderInsertedId && _idColumn != null && !_idColumn.IsIdWritable)
-            return await ExecuteReaderInsertedIdAsync(entity, ctx, dialect, cancellationToken).ConfigureAwait(false);
-
-        // 5. Default path: standard insert followed by optional session-scoped retrieval
-        {
-            await using var sc = BuildCreate(entity, ctx);
-            var rowsAffected = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
-            if (rowsAffected == 1 && _idColumn != null && !_idColumn.IsIdWritable)
             {
-                await PopulateGeneratedIdAsync(entity, ctx, cancellationToken).ConfigureAwait(false);
+                return await ExecuteReaderInsertedIdAsync(entity, ctx, dialect, writeSucceeded, cancellationToken).ConfigureAwait(false);
             }
 
-            return rowsAffected == 1;
+            // 5. Default path, including SessionScopedFunction (Informix, SAP HANA, Access): INSERT, then the
+            // session-scoped id query. A last-id function reports the id only on the connection that ran
+            // the INSERT, so both share one pinned connection (GEN-001, CORE-016).
+            {
+            var needsId = _idColumn != null && !_idColumn.IsIdWritable;
+            await using var idLease = needsId
+                ? await AcquireGeneratedIdLeaseAsync(ctx, cancellationToken).ConfigureAwait(false)
+                : null;
+            await using var sc = BuildCreate(entity, ctx);
+            PinTo(sc, idLease);
+            var rowsAffected = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
+            var succeeded = rowsAffected == 1;
+            writeSucceeded[0] = succeeded;
+
+            if (succeeded && needsId)
+            {
+                await PopulateGeneratedIdAsync(entity, ctx, cancellationToken, idLease).ConfigureAwait(false);
+            }
+
+            return RestoreAuditFieldsIfFailed(succeeded, entity, auditSnapshot);
         }
+        }
+        catch
+        {
+            if (!writeSucceeded[0])
+            {
+                RestoreAuditFields(entity, auditSnapshot);
+            }
+
+            throw;
+        }
+    }
+
+    private object CreateCorrelationToken()
+    {
+        var type = Nullable.GetUnderlyingType(_tableInfo.CorrelationColumn!.PropertyInfo.PropertyType)
+            ?? _tableInfo.CorrelationColumn.PropertyInfo.PropertyType;
+        if (type == typeof(string))
+        {
+            return Guid.NewGuid().ToString("N");
+        }
+
+        if (type == typeof(Guid))
+        {
+            return Guid.NewGuid();
+        }
+
+        throw new InvalidOperationException(
+            $"[CorrelationToken] requires a string or Guid property; '{type.Name}' is not supported.");
     }
 
     /// <summary>
@@ -397,29 +433,91 @@ public partial class TableGateway<TEntity, TRowID> :
     /// from the command's LastInsertedId property (populated from the MySQL OK packet).
     /// Falls back to <see cref="PopulateGeneratedIdAsync"/> when LastInsertedId is absent (e.g. fakeDb).
     /// </summary>
+    /// <param name="writeSucceeded">
+    /// Set to true once the INSERT reader has executed without throwing, before the
+    /// <see cref="PopulateGeneratedIdAsync"/> fallback (which can itself throw) runs — see the
+    /// caller (<c>CreateAsync</c>) for why this must be observable outside this method.
+    /// </param>
     private async ValueTask<bool> ExecuteReaderInsertedIdAsync(
         TEntity entity,
         IDatabaseContext ctx,
         ISqlDialect dialect,
+        bool[] writeSucceeded,
         CancellationToken cancellationToken = default)
     {
+        await using var idLease = await AcquireGeneratedIdLeaseAsync(ctx, cancellationToken).ConfigureAwait(false);
         await using var sc = BuildCreate(entity, ctx);
+        PinTo(sc, idLease);
         object? generatedId = null;
         await using (var reader = await sc.ExecuteReaderAsync(ExecutionType.Write, CommandType.Text, cancellationToken).ConfigureAwait(false))
         {
+            // ExecuteReaderAsync above executed without throwing — the database accepted the
+            // write regardless of whether reading LastInsertedId from the command below succeeds.
+            writeSucceeded[0] = true;
+
             if (reader is IInternalTrackedReader internalReader)
+            {
+#pragma warning disable CS0618 // the member leaves the public surface in 3.0; the library still reads generated keys through it
                 generatedId = dialect.GetLastInsertedIdFromCommand(internalReader.InnerCommand);
+#pragma warning restore CS0618
+            }
         }
+
         if (generatedId is not null && generatedId != DBNull.Value)
-            _idColumn!.PropertyInfo.SetValue(entity,
-                TypeCoercionHelper.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType));
+        {
+            SetColumnValue(_idColumn!, entity,
+                pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn!.PropertyInfo.PropertyType));
+        }
         else
-            await PopulateGeneratedIdAsync(entity, ctx, cancellationToken).ConfigureAwait(false);
+        {
+            await PopulateGeneratedIdAsync(entity, ctx, cancellationToken, idLease).ConfigureAwait(false);
+        }
+
         return true;
     }
 
+    // GEN-001 / CORE-016: a session-scoped id query must run on the connection that ran the INSERT.
+    // Inside a caller's transaction that is the transaction's connection (no lease); otherwise one
+    // connection is pinned for both commands and released once when the lease is disposed.
+    private static async ValueTask<PinnedConnectionLease?> AcquireGeneratedIdLeaseAsync(IDatabaseContext ctx,
+        CancellationToken cancellationToken)
+    {
+        if (ctx is ITransactionContext || ctx is not IInternalConnectionProvider)
+        {
+            return null;
+        }
+
+        return await PinnedConnectionLease.AcquireAsync(ctx, ExecutionType.Write, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private NotSupportedException MissingCorrelationTokenException(ISqlDialect dialect) =>
+        new($"{typeof(TEntity).Name}: {dialect.DatabaseType} can't return a database-generated [Id(false)] " +
+            "value. Add a [CorrelationToken] column (a unique string or Guid the gateway sets and reads " +
+            "the new row back by), or make the id client-provided ([Id] with a value you assign).");
+
+    // DEC-014: the INSERT keeps its connection (outside a transaction) for a possible fallback id query.
+    private static void RetainConnection(ISqlContainer container)
+    {
+        if (container is SqlContainer sqlContainer)
+        {
+            sqlContainer.RetainsConnection = true;
+        }
+    }
+
+    private static PinnedConnectionLease? AdoptRetainedConnection(ISqlContainer container) =>
+        (container as SqlContainer)?.AdoptRetainedConnection();
+
+    private static void PinTo(ISqlContainer container, PinnedConnectionLease? lease)
+    {
+        if (lease != null && container is SqlContainer sqlContainer)
+        {
+            sqlContainer.PinnedConnection = lease;
+        }
+    }
+
     private async Task PopulateGeneratedIdAsync(TEntity entity, IDatabaseContext context,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, PinnedConnectionLease? lease = null)
     {
         if (_idColumn == null)
         {
@@ -446,7 +544,8 @@ public partial class TableGateway<TEntity, TRowID> :
         }
 
         await using var sc = ctx.CreateSqlContainer(lastIdQuery);
-        var generatedId = await sc.ExecuteScalarOrNullAsync<object>(CommandType.Text, cancellationToken);
+        PinTo(sc, lease);
+        var generatedId = await sc.ExecuteScalarOrNullAsync<object>(ExecutionType.Write, CommandType.Text, cancellationToken);
 
         if (generatedId != null && generatedId != DBNull.Value)
         {
@@ -457,11 +556,11 @@ public partial class TableGateway<TEntity, TRowID> :
                 {
                     if (generatedId is Guid g)
                     {
-                        _idColumn.PropertyInfo.SetValue(entity, g);
+                        SetColumnValue(_idColumn, entity, g);
                     }
                     else if (Guid.TryParse(generatedId.ToString(), out var parsed))
                     {
-                        _idColumn.PropertyInfo.SetValue(entity, parsed);
+                        SetColumnValue(_idColumn, entity, parsed);
                     }
                     else
                     {
@@ -471,8 +570,8 @@ public partial class TableGateway<TEntity, TRowID> :
                 else
                 {
                     // Convert the ID to the appropriate type and set it on the entity
-                    var convertedId = TypeCoercionHelper.ConvertWithCache(generatedId, targetType);
-                    _idColumn.PropertyInfo.SetValue(entity, convertedId);
+                    var convertedId = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, targetType);
+                    SetColumnValue(_idColumn, entity, convertedId);
                 }
             }
             catch (Exception ex)
@@ -486,12 +585,15 @@ public partial class TableGateway<TEntity, TRowID> :
 
 
     // Placeholders for identity-returning clauses in INSERT statements
+    private const string
+        PrefixClausePlaceholder = "{prefix}"; // SQL Server: DECLARE @table for the trigger-safe OUTPUT INTO form
+
     private const string OutputClausePlaceholder = "{output}"; // SQL Server: OUTPUT INSERTED.id (before VALUES)
 
     private const string
         ReturningClausePlaceholder = "{returning}"; // PostgreSQL/SQLite/etc: RETURNING id (after VALUES)
 
-    private const string OracleReturningParameterName = "o0";
+    private const string OracleReturningParameterName = OracleDialect.ReturningParameterName;
 
     /// <inheritdoc/>
     public ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null)
@@ -507,7 +609,7 @@ public partial class TableGateway<TEntity, TRowID> :
     /// BuildCreateWithReturning to replace.
     /// </summary>
     private (ISqlContainer sc, ISqlDialect dialect) PrepareInsertContainer(TEntity entity, IDatabaseContext? context,
-        bool stripPlaceholders)
+        bool stripPlaceholders, bool returningTemplate = false)
     {
         if (entity == null)
         {
@@ -526,17 +628,22 @@ public partial class TableGateway<TEntity, TRowID> :
         if (stripPlaceholders)
         {
             var containerTemplates = GetContainerTemplatesForDialect(dialect, ctx);
-            var sc = containerTemplates.InsertTemplate.Clone(ctx);
-
-            // Optimized monolithic binding: bypass sc.SetParameterValue dictionary lookups.
-            // We clear the cloned parameters and re-add them using the fast binder.
-            sc.Clear();
-            ((SqlQueryBuilder)sc.Query).CopyFrom((SqlQueryBuilder)containerTemplates.InsertTemplate.Query); // Restore query after Clear()
+            // Copy only the template's text (PERF-013): the binder creates every parameter, so
+            // cloning the template's parameters only to discard them was wasted work.
+            var template = returningTemplate ? containerTemplates.InsertReturningTemplate! : containerTemplates.InsertTemplate;
+            var sc = ((SqlContainer)template).CloneQueryOnly(ctx);
 
             var binder = GetOrBuildInsertBinder(dialect, sqlTemplate);
-            var parameters = new List<DbParameter>(sqlTemplate.InsertColumns.Count);
-            binder(entity, parameters);
-            sc.AddParameters(parameters);
+            var parameters = t_bindScratch ??= new List<DbParameter>();
+            try
+            {
+                binder(entity, parameters);
+                sc.AddParameters(parameters);
+            }
+            finally
+            {
+                parameters.Clear();
+            }
 
             return (sc, dialect);
         }
@@ -557,32 +664,46 @@ public partial class TableGateway<TEntity, TRowID> :
             SetAuditFields(entity, false);
         }
 
-        if (_versionColumn != null)
-        {
-            var current = _versionColumn.MakeParameterValueFromField(entity);
-            if (current == null || Utils.IsZeroNumeric(current))
-            {
-                var target = Nullable.GetUnderlyingType(_versionColumn.PropertyInfo.PropertyType) ??
-                             _versionColumn.PropertyInfo.PropertyType;
-                if (Utils.IsZeroNumeric(TypeCoercionHelper.ConvertWithCache(0, target)))
-                {
-                    var one = TypeCoercionHelper.ConvertWithCache(1, target);
-                    _versionColumn.PropertyInfo.SetValue(entity, one);
-                }
-            }
-        }
+        InitializeVersion(entity);
     }
 
     /// <summary>
     /// Builds INSERT SQL container directly (no template cloning). Used during template
     /// initialization and for BuildCreateWithReturning which needs placeholder tokens.
     /// </summary>
+    /// <summary>
+    /// INSERT for the PrefetchSequence plan: the id was just read from the sequence, so it is sent
+    /// even though the column is database-generated (<c>[Id(false)]</c>) and normally left out of
+    /// the INSERT. Without it the row got NULL (CONFIRMED live on InterBase, 2026-09-28).
+    /// </summary>
+    private ISqlContainer BuildCreateWithPrefetchedId(TEntity entity, IDatabaseContext ctx, ISqlDialect dialect)
+    {
+        MutateEntityForInsert(entity);
+
+        var template = GetTemplatesForDialect(dialect);
+        var withId = new CachedSqlTemplates
+        {
+            InsertColumns = new List<IColumnInfo>(template.InsertColumns.Count + 1) { _idColumn! },
+            InsertParameterNames = new List<string>(template.InsertParameterNames.Count + 1)
+                { $"i{template.InsertParameterNames.Count}" }
+        };
+        withId.InsertColumns.AddRange(template.InsertColumns);
+        withId.InsertParameterNames.AddRange(template.InsertParameterNames);
+
+        var (sc, _) = BuildInsertContainerDirect(entity, ctx, dialect, withId);
+        sc.Query.Replace(PrefixClausePlaceholder, string.Empty);
+        sc.Query.Replace(OutputClausePlaceholder, string.Empty);
+        sc.Query.Replace(ReturningClausePlaceholder, string.Empty);
+        return sc;
+    }
+
     private (ISqlContainer sc, ISqlDialect dialect) BuildInsertContainerDirect(
         TEntity entity, IDatabaseContext ctx, ISqlDialect dialect, CachedSqlTemplates sqlTemplate)
     {
         var sc = ctx.CreateSqlContainer();
 
-        sc.Query.Append("INSERT INTO ")
+        sc.Query.Append(PrefixClausePlaceholder)
+            .Append("INSERT INTO ")
             .Append(BuildWrappedTableName(dialect))
             .Append(" (");
 
@@ -593,10 +714,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
             var paramName = sqlTemplate.InsertParameterNames[i];
             var param = dialect.CreateDbParameter(paramName, column.DbType, value);
-            if (column.IsJsonType)
-            {
-                dialect.TryMarkJsonParameter(param, column);
-            }
+            dialect.MarkColumnParameter(param, column);
 
             sc.AddParameter(param);
 
@@ -609,9 +727,10 @@ public partial class TableGateway<TEntity, TRowID> :
         }
 
         // Insert OUTPUT placeholder (for SQL Server) between column list and VALUES
+        var fromSelect = dialect.InsertsFromSelect(sqlTemplate.InsertColumns);
         sc.Query.Append(')')
             .Append(OutputClausePlaceholder)
-            .Append(" VALUES (");
+            .Append(fromSelect ? " SELECT " : " VALUES (");
 
         for (var i = 0; i < sqlTemplate.InsertColumns.Count; i++)
         {
@@ -622,9 +741,9 @@ public partial class TableGateway<TEntity, TRowID> :
             }
 
             var paramName = sqlTemplate.InsertParameterNames[i];
-            if (column.IsJsonType)
+            if (dialect.RendersColumnArgument(column))
             {
-                sc.Query.Append(dialect.RenderJsonArgument(dialect.MakeParameterName(paramName), column));
+                sc.Query.Append(dialect.RenderColumnArgument(dialect.MakeParameterName(paramName), column));
             }
             else
             {
@@ -633,8 +752,12 @@ public partial class TableGateway<TEntity, TRowID> :
         }
 
         // Insert RETURNING placeholder (for PostgreSQL/SQLite/etc) after VALUES
-        sc.Query.Append(')')
-            .Append(ReturningClausePlaceholder);
+        if (!fromSelect)
+        {
+            sc.Query.Append(')');
+        }
+
+        sc.Query.Append(ReturningClausePlaceholder);
 
         return (sc, dialect);
     }
@@ -685,41 +808,80 @@ public partial class TableGateway<TEntity, TRowID> :
     /// <returns>SQL container with INSERT statement</returns>
     public ISqlContainer BuildCreateWithReturning(TEntity entity, bool withReturning, IDatabaseContext? context = null)
     {
-        var (sc, dialect) = PrepareInsertContainer(entity, context, stripPlaceholders: false);
+        var ctx = context ?? _context;
+        var dialect = GetDialect(ctx);
+        if (withReturning && UsesReturningTemplate(dialect))
+        {
+            // PERF-016: the cached returning insert, as BuildCreate's fast path does for the plain one.
+            return PrepareInsertContainer(entity, ctx, stripPlaceholders: true, returningTemplate: true).sc;
+        }
 
+        var (sc, preparedDialect) = PrepareInsertContainer(entity, context, stripPlaceholders: false);
+        ApplyReturningClauses(sc, preparedDialect, withReturning);
+        return sc;
+    }
+
+    // A returning insert whose text is the same for every entity: everything except Oracle's OUT
+    // parameter form, which adds a parameter per container.
+    private bool UsesReturningTemplate(ISqlDialect dialect) =>
+        _idColumn != null && !_idColumn.IsIdWritable && dialect.SupportsInsertReturning &&
+        !dialect.RequiresOutputParameterForReturning();
+
+    // Fills the insert's prefix/output/returning placeholders for the dialect's generated-key form.
+    private void ApplyReturningClauses(ISqlContainer sc, ISqlDialect dialect, bool withReturning)
+    {
+        var prefixClause = string.Empty;
         var outputClause = string.Empty;
         var returningClause = string.Empty;
+        var wrapsEntireStatement = false;
+        string? idWrapped = null;
 
         if (withReturning && _idColumn != null && !_idColumn.IsIdWritable && dialect.SupportsInsertReturning)
         {
-            var idWrapped = dialect.WrapSimpleName(_idColumn.Name);
-            var clause = dialect.RenderInsertReturningClause(idWrapped);
+            idWrapped = dialect.WrapSimpleName(_idColumn.Name);
 
-            if (dialect.DatabaseType == SupportedDatabase.SqlServer)
+            if (dialect.InsertReturningClauseBeforeValues)
             {
-                outputClause = clause; // SQL Server: OUTPUT goes before VALUES
+                // The dialect owns its generated-key protocol (SQL Server captures the id INTO a
+                // table variable so triggers on the target table don't break it).
+                var clause = dialect.RenderInsertReturningClause(idWrapped);
+                (prefixClause, outputClause, returningClause) = dialect is IInternalSqlDialect internalDialect
+                    ? internalDialect.RenderOutputInsertClauses(idWrapped, clause)
+                    : (string.Empty, clause, string.Empty);
             }
-            else if (dialect.DatabaseType == SupportedDatabase.Oracle)
+            else if (dialect.RequiresOutputParameterForReturning())
             {
+                var clause = dialect.RenderInsertReturningClause(idWrapped);
                 returningClause = clause.Replace("?", dialect.MakeParameterName(OracleReturningParameterName),
                     StringComparison.Ordinal);
                 sc.AddParameterWithValue<object?>(OracleReturningParameterName, _idColumn.DbType, null,
                     ParameterDirection.Output);
             }
+            else if (dialect is SqlDialect { InsertReturningWrapsEntireStatement: true })
+            {
+                // Db2 wraps the ENTIRE insert statement rather than appending a trailing
+                // clause: SELECT "Id" FROM FINAL TABLE (INSERT INTO t (...) VALUES (...)).
+                wrapsEntireStatement = true;
+            }
             else
             {
-                returningClause = clause; // Others: RETURNING goes after VALUES
+                returningClause = dialect.RenderInsertReturningClause(idWrapped); // Others: RETURNING goes after VALUES
             }
         }
 
         // Replace placeholders with actual clauses (or empty strings)
+        sc.Query.Replace(PrefixClausePlaceholder, prefixClause);
         sc.Query.Replace(OutputClausePlaceholder, outputClause);
         sc.Query.Replace(ReturningClausePlaceholder, returningClause);
 
-        return sc;
+        if (wrapsEntireStatement)
+        {
+            // ISqlQueryBuilder has no Insert-at-position method, so rebuild via ToString/Clear.
+            var insertSql = sc.Query.ToString();
+            sc.Query.Clear();
+            sc.Query.Append($"SELECT {idWrapped} FROM FINAL TABLE (").Append(insertSql).Append(')');
+        }
     }
-
-    // moved to TableGateway.Retrieve.cs
 
     /// <inheritdoc/>
     public ISqlContainer BuildDelete(TRowID id, IDatabaseContext? context = null)
@@ -802,7 +964,17 @@ public partial class TableGateway<TEntity, TRowID> :
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken, forRead: true).ConfigureAwait(false); // TYPE-020
         var dialect = GetDialect(ctx);
+
+        // Set-valued dialects: BuildRetrieve binds one scalar for a single id and one typed array
+        // for several. The scalar-template fast paths below would push an array into a scalar
+        // parameter, which Npgsql rejects (BP-116).
+        if (dialect.SupportsSetValuedParameters)
+        {
+            await using var setValuedContainer = BuildRetrieve(list, ctx);
+            return await LoadListAsync(setValuedContainer, cancellationToken).ConfigureAwait(false);
+        }
 
         if (!dialect.SupportsSetValuedParameters && ctx.MaxParameterLimit > 0 && list.Count > ctx.MaxParameterLimit)
         {
@@ -850,8 +1022,10 @@ public partial class TableGateway<TEntity, TRowID> :
                 var templates = GetContainerTemplatesForDialect(dialect, ctx);
                 using var container = templates.GetByIdsTemplate!.Clone(ctx);
 
-                container.SetParameterValue("p0", list[0]);
-                container.SetParameterValue("p1", list[1]);
+                // BuildWhere names IN-list parameters w0..wN (p0/p1 resolve to them only on
+                // named-parameter dialects, not on positional ones such as Informix).
+                container.SetParameterValue("w0", list[0]);
+                container.SetParameterValue("w1", list[1]);
 
                 return await LoadListAsync(container, cancellationToken).ConfigureAwait(false);
             }
@@ -886,6 +1060,7 @@ public partial class TableGateway<TEntity, TRowID> :
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken, forRead: true).ConfigureAwait(false); // TYPE-020
 
         // Get the container to use (with try-catch for error handling)
         await using var container = GetRetrieveContainer(list, ctx);
@@ -900,6 +1075,11 @@ public partial class TableGateway<TEntity, TRowID> :
     private ISqlContainer GetRetrieveContainer(IReadOnlyList<TRowID> list, IDatabaseContext ctx)
     {
         var dialect = GetDialect(ctx);
+
+        if (dialect.SupportsSetValuedParameters)
+        {
+            return BuildRetrieve(list, ctx);
+        }
 
         // Try to use cached templates for better performance, but fall back to traditional method
         // to avoid circular dependency during template building
@@ -931,8 +1111,10 @@ public partial class TableGateway<TEntity, TRowID> :
                 var templates = GetContainerTemplatesForDialect(dialect, ctx);
                 var container = templates.GetByIdsTemplate!.Clone(ctx);
 
-                container.SetParameterValue("p0", list[0]);
-                container.SetParameterValue("p1", list[1]);
+                // BuildWhere names IN-list parameters w0..wN (p0/p1 resolve to them only on
+                // named-parameter dialects, not on positional ones such as Informix).
+                container.SetParameterValue("w0", list[0]);
+                container.SetParameterValue("w1", list[1]);
 
                 return container;
             }
@@ -969,7 +1151,7 @@ public partial class TableGateway<TEntity, TRowID> :
         }
 
         var dialect = GetDialect(ctx);
-        var wrappedIdColumnName = dialect.WrapSimpleName(_idColumn.Name);
+        var wrappedIdColumnName = WrapColumnReference(dialect, _idColumn.Name);
 
         // Chunk by max parameter limit (with 10% headroom, similar to BatchCreate)
         var chunks = ChunkList(list, 1, ctx.MaxParameterLimit, dialect.MaxRowsPerBatch);
@@ -1159,6 +1341,7 @@ public partial class TableGateway<TEntity, TRowID> :
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken, forRead: true).ConfigureAwait(false); // TYPE-020
         var list = new List<TEntity> { objectToRetrieve };
         await using var sc = BuildRetrieve(list, string.Empty, ctx);
         return await LoadSingleAsync(sc, cancellationToken).ConfigureAwait(false);
@@ -1169,6 +1352,7 @@ public partial class TableGateway<TEntity, TRowID> :
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken, forRead: true).ConfigureAwait(false); // TYPE-020
         if (_idColumn == null)
         {
             throw new InvalidOperationException(
@@ -1183,6 +1367,29 @@ public partial class TableGateway<TEntity, TRowID> :
         return await LoadSingleAsync(container, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// RetrieveOneAsync with write intent: reads from the writer, never a read replica. Used for the row a versioned
+    /// update is based on, so the version it compares against is current.
+    /// </summary>
+    internal async ValueTask<TEntity?> RetrieveOneForWriteAsync(TRowID id, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default)
+    {
+        var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken, forRead: true).ConfigureAwait(false); // TYPE-020
+        if (_idColumn == null)
+        {
+            throw new InvalidOperationException(
+                "Single-ID operations require a designated Id column; use composite-key helpers.");
+        }
+
+        var dialect = GetDialect(ctx);
+        var templates = GetContainerTemplatesForDialect(dialect, ctx);
+        using var container = templates.GetByIdTemplate!.Clone(ctx);
+        container.SetParameterValue("p0", id);
+
+        return await LoadSingleForWriteAsync(container, cancellationToken).ConfigureAwait(false);
+    }
+
     // LoadSingleAsync, LoadListAsync, LoadStreamAsync moved to BaseTableGateway.Core.cs
 
     // GetCachedInsertableColumns moved to BaseTableGateway.Core.cs
@@ -1191,34 +1398,59 @@ public partial class TableGateway<TEntity, TRowID> :
 
     private CompiledBinderFactory<TEntity>.Binder GetOrBuildInsertBinder(ISqlDialect dialect, CachedSqlTemplates template)
     {
-        return _insertBinders.GetOrAdd(dialect.DatabaseType, _ =>
-            CompiledBinderFactory<TEntity>.CreateInsertBinder(template.InsertColumns, template.InsertParameterNames, dialect));
+        if (_insertBinders.TryGetValue(dialect, out var cached))
+        {
+            return cached;
+        }
+
+        return AddInsertBinder(dialect, template);
+    }
+
+    private CompiledBinderFactory<TEntity>.Binder AddInsertBinder(ISqlDialect dialect, CachedSqlTemplates template)
+    {
+        return _insertBinders.GetValue(dialect, d =>
+            CompiledBinderFactory<TEntity>.CreateInsertBinder(template.InsertColumns, template.InsertParameterNames, d));
     }
 
     private CompiledBinderFactory<TEntity>.Binder GetOrBuildUpsertBinder(ISqlDialect dialect, CachedSqlTemplates template)
     {
-        return _upsertBinders.GetOrAdd(dialect.DatabaseType, _ =>
-            CompiledBinderFactory<TEntity>.CreateInsertBinder(template.UpsertColumns, template.UpsertParameterNames, dialect));
+        if (_upsertBinders.TryGetValue(dialect, out var cached))
+        {
+            return cached;
+        }
+
+        return AddUpsertBinder(dialect, template);
+    }
+
+    private CompiledBinderFactory<TEntity>.Binder AddUpsertBinder(ISqlDialect dialect, CachedSqlTemplates template)
+    {
+        return _upsertBinders.GetValue(dialect, d =>
+            CompiledBinderFactory<TEntity>.CreateInsertBinder(template.UpsertColumns, template.UpsertParameterNames, d));
     }
 
     private CompiledBinderFactory<TEntity>.UpdateBinder GetOrBuildUpdateBinder(ISqlDialect dialect, CachedSqlTemplates template)
     {
-        return _updateBinders.GetOrAdd(dialect.DatabaseType, _ =>
-            CompiledBinderFactory<TEntity>.CreateUpdateBinder(template.UpdateColumns, template.UpdateColumnWrappedNames, dialect));
+        if (_updateBinders.TryGetValue(dialect, out var cached))
+        {
+            return cached;
+        }
+
+        return AddUpdateBinder(dialect, template);
+    }
+
+    private CompiledBinderFactory<TEntity>.UpdateBinder AddUpdateBinder(ISqlDialect dialect, CachedSqlTemplates template)
+    {
+        return _updateBinders.GetValue(dialect, d =>
+            CompiledBinderFactory<TEntity>.CreateUpdateBinder(template.UpdateColumns, template.UpdateColumnWrappedNames, d));
     }
 
     // CheckParameterLimit moved to BaseTableGateway.Core.cs
 
-    // moved to TableGateway.Retrieve.cs
-
-    // moved to TableGateway.Retrieve.cs
-
-    // moved to TableGateway.Retrieve.cs
 
 
-    // moved to TableGateway.Update.cs
 
-    // moved to TableGateway.Update.cs
+
+
 
     /// <inheritdoc/>
     public ValueTask<int> UpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
@@ -1233,124 +1465,52 @@ public partial class TableGateway<TEntity, TRowID> :
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
+
+        // BuildUpdateAsync mutates audit fields as a side effect of building the UPDATE, before
+        // anything executes. Restore them whenever the write doesn't actually succeed — including
+        // the version-conflict/0-rows-affected case below — so the entity doesn't claim a write
+        // that never persisted.
+        var auditSnapshot = SnapshotAuditFields(objectToUpdate);
         try
         {
-            await using var sc = await BuildUpdateAsync(objectToUpdate, loadOriginal, ctx, cancellationToken).ConfigureAwait(false);
-            var rowsAffected = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
-            if (rowsAffected == 0 && _versionColumn != null)
+            await using var sc = await TryBuildUpdateAsync(objectToUpdate, loadOriginal, ctx, cancellationToken)
+                .ConfigureAwait(false);
+            if (sc == null)
             {
-                throw new ConcurrencyConflictException(
-                    $"Concurrency conflict on {typeof(TEntity).Name}: version mismatch or row deleted.",
-                    ctx.Product);
+                // Nothing changed: no statement to run.
+                RestoreAuditFields(objectToUpdate, auditSnapshot);
+                return 0;
+            }
+
+            var rowsAffected = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
+            if (rowsAffected == 0)
+            {
+                // 0 rows affected without an exception is a failed write regardless of whether
+                // this entity is versioned — restore before the (conditional) throw below, not
+                // just in the generic catch, since a plain "return 0" for an unversioned entity
+                // never reaches that catch at all.
+                RestoreAuditFields(objectToUpdate, auditSnapshot);
+                if (_versionColumn != null)
+                {
+                    throw VersionConflict(ctx);
+                }
+            }
+            else
+            {
+                // The SET clause incremented [Version] server-side; mirror it on the entity so the
+                // same instance can be updated again.
+                WriteBackIncrementedVersion(objectToUpdate);
             }
 
             return rowsAffected;
         }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("No changes detected for update."))
+        catch
         {
-            return 0;
+            RestoreAuditFields(objectToUpdate, auditSnapshot);
+            throw;
         }
     }
-
-    // moved to TableGateway.Upsert.cs
-
-    // moved to TableGateway.Upsert.cs
-
-    // moved to TableGateway.Upsert.cs
-
-    // moved to TableGateway.Upsert.cs
-
-    private (string sql, List<DbParameter> parameters) BuildUpdateByKey(TEntity updated,
-        IReadOnlyList<IColumnInfo> keyCols, ISqlDialect dialect)
-    {
-        // Always attempt to set audit fields if they exist - validation will happen inside SetAuditFields
-        if (_hasAuditColumns)
-        {
-            SetAuditFields(updated, true);
-        }
-
-        var counters = new ClauseCounters();
-        var (setClause, parameters) = BuildSetClause(updated, null, dialect, ref counters);
-        if (setClause.Length == 0)
-        {
-            throw new InvalidOperationException("No changes detected for update.");
-        }
-
-        // Append version increment if needed
-        if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
-        {
-            setClause += GetVersionIncrementClause(dialect);
-        }
-
-        var where = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
-        var sqlBuf = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
-        try
-        {
-            for (var i = 0; i < keyCols.Count; i++)
-            {
-                if (i > 0)
-                {
-                    where.Append(SqlFragments.And);
-                }
-
-                var key = keyCols[i];
-                var v = key.MakeParameterValueFromField(updated);
-                var name = counters.NextKey();
-                var p = dialect.CreateDbParameter(name, key.DbType, v);
-                parameters.Add(p);
-                where.Append(dialect.WrapSimpleName(key.Name));
-                where.Append(" = ");
-                where.Append(dialect.MakeParameterName(name));
-            }
-
-            sqlBuf.Append("UPDATE ");
-            sqlBuf.Append(BuildWrappedTableName(dialect));
-            sqlBuf.Append(" SET ");
-            sqlBuf.Append(setClause);
-            sqlBuf.Append(" WHERE ");
-            sqlBuf.Append(where.AsSpan());
-
-            if (_versionColumn != null)
-            {
-                var vv = _versionColumn.MakeParameterValueFromField(updated);
-                var name = counters.NextVer();
-                var p = dialect.CreateDbParameter(name, _versionColumn.DbType, vv);
-                parameters.Add(p);
-                sqlBuf.Append(" AND ");
-                sqlBuf.Append(dialect.WrapSimpleName(_versionColumn.Name));
-                sqlBuf.Append(" = ");
-                sqlBuf.Append(dialect.MakeParameterName(name));
-            }
-
-            return (sqlBuf.ToString(), parameters);
-        }
-        finally
-        {
-            where.Dispose();
-            sqlBuf.Dispose();
-        }
-    }
-
-
-    // moved to TableGateway.Update.cs
-
-    // moved to TableGateway.Update.cs
-
-    // moved to TableGateway.Update.cs
-
-    // moved to TableGateway.Update.cs
-
-    // moved to TableGateway.Upsert.cs
-
-
-    // moved to TableGateway.Retrieve.cs
-
-    /// <summary>
-    /// Type-safe coercion for audit field values (handles string to Guid, etc.)
-    /// </summary>
-    // moved to TableGateway.Audit.cs
-
-    // moved to TableGateway.Audit.cs
 
     private static bool IsDefaultId(object? value)
     {

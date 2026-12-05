@@ -4,17 +4,18 @@
 //
 // AI SUMMARY:
 // - Determines effective pool configuration from multiple sources.
-// - PoolConfigSource enum: ConnectionString, DialectDefault, PoolingDisabled.
+// - PoolConfigSource enum: ConnectionString, DialectDefault.
 // - PoolConfig record: PoolingEnabled, MinPoolSize, MaxPoolSize, Source.
 // - GetEffectivePoolConfig(): Combines dialect defaults with connection string settings.
 // - Priority: Explicit connection string values > dialect defaults.
-// - Returns null for max pool size when pooling is disabled.
+// - When pooling is disabled: min is null and max is the explicit value (no dialect default).
 // - Parses common variants: true/false, 1/0, integer values.
 // - Uses dialect properties for setting names (e.g., "Max Pool Size").
 // - Falls back to dialect defaults when connection string is empty/invalid.
 // =============================================================================
 
 using System.Data.Common;
+using Microsoft.Extensions.Logging;
 using pengdows.crud.dialects;
 
 namespace pengdows.crud.@internal;
@@ -77,8 +78,9 @@ internal static class PoolingConfigReader
         {
             b = new DbConnectionStringBuilder { ConnectionString = connectionString };
         }
-        catch
+        catch (Exception ex)
         {
+            dialect.DiagnosticsLogger.LogDebug(ex, "Could not parse the connection string; using the dialect's default pool configuration.");
             return new PoolConfig(
                 null,
                 null,
@@ -92,8 +94,8 @@ internal static class PoolingConfigReader
             ? TryGetInt(b, dialect.MinPoolSizeSettingName!)
             : null;
 
-        // If pooling is explicitly disabled, retain explicit max/min if provided but do not
-        // fall back to dialect defaults (callers use null to mean "no pool size constraint").
+        // If pooling is explicitly disabled, retain an explicit max if provided (min is dropped) but
+        // do not fall back to dialect defaults (callers use null to mean "no pool size constraint").
         // Note: ApplyPoolingDefaults will have already thrown for Standard/KeepAlive/SingleWriter
         // modes, so this path is reached only for informational reads or SingleConnection mode.
         if (poolingEnabled == false)
@@ -116,6 +118,61 @@ internal static class PoolingConfigReader
             null,
             defaultMax,
             PoolConfigSource.DialectDefault);
+    }
+
+    internal static int? GetExplicitMaxPoolSize(SqlDialect dialect, string connectionString)
+    {
+        if (!dialect.SupportsExternalPooling ||
+            string.IsNullOrWhiteSpace(dialect.MaxPoolSizeSettingName) ||
+            string.IsNullOrWhiteSpace(connectionString))
+        {
+            return null;
+        }
+
+        try
+        {
+            var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+            return TryGetInt(builder, dialect.MaxPoolSizeSettingName!);
+        }
+        catch (Exception ex)
+        {
+            dialect.DiagnosticsLogger.LogDebug(ex, "Could not parse the connection string; no explicit max pool size.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Lowers an explicit minimum pool size that exceeds the explicit maximum to that maximum, using
+    /// the common keyword spellings (no dialect needed). SqlClient and IBM.Data.Db2 reject such a
+    /// string when it is assigned, so it must be corrected before the first (detection) connection.
+    /// Returns the input unchanged when there is nothing to correct or it can't be parsed.
+    /// </summary>
+    internal static string ClampMinPoolSizeToMax(string connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return connectionString;
+        }
+
+        try
+        {
+            var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+            var minKey = MinPoolSizeAliases.FirstOrDefault(builder.ContainsKey);
+            var maxKey = MaxPoolSizeAliases.FirstOrDefault(builder.ContainsKey);
+            if (minKey is null || maxKey is null ||
+                TryGetInt(builder, minKey) is not int min || TryGetInt(builder, maxKey) is not int max ||
+                min <= max || max < 0)
+            {
+                return connectionString;
+            }
+
+            builder[minKey] = max;
+            return builder.ConnectionString;
+        }
+        catch (ArgumentException)
+        {
+            return connectionString;
+        }
     }
 
     private static bool? TryGetBool(DbConnectionStringBuilder b, string key)

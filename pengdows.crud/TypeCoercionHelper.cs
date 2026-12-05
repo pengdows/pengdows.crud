@@ -12,7 +12,7 @@
 //   * Date/time conversions (DateOnly, TimeOnly, DateTimeOffset)
 //   * Guid from byte[] (for providers that return Guid as 16-byte array)
 //   * Numeric type conversions (respecting precision/overflow)
-// - ResolveCoercer() — plan-build-time factory that returns a single delegate
+// - pengdows.crud.types.coercion.ConverterResolution.ResolveCoercer() — plan-build-time factory that returns a single delegate
 //   for a given column.  Dispatches once to the correct path (enum, JSON,
 //   DateTime, DateTimeOffset, registered IDbCoercion, or full Coerce fallback)
 //   so that subsequent per-row calls skip all dispatch logic.
@@ -28,10 +28,12 @@
 
 #region
 
+using pengdows.crud.types.coercion;
 using System.Collections.Concurrent;
 using System.Data;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -39,7 +41,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
+using pengdows.crud.@internal;
 using pengdows.crud.types;
+using pengdows.crud.types.valueobjects;
 
 #endregion
 
@@ -61,7 +65,7 @@ namespace pengdows.crud;
 /// The <see cref="EnumParseFailureMode"/> parameter controls behavior when parsing fails.
 /// </para>
 /// <para>
-/// <strong>JSON Handling:</strong> Columns marked with <see cref="Attributes.JsonAttribute"/>
+/// <strong>JSON Handling:</strong> Columns marked with <see cref="attributes.JsonAttribute"/>
 /// are deserialized from JSON strings or <see cref="JsonDocument"/> to the target type.
 /// </para>
 /// </remarks>
@@ -69,17 +73,6 @@ namespace pengdows.crud;
 /// <seealso cref="EnumParseFailureMode"/>
 internal static class TypeCoercionHelper
 {
-    private static readonly Type GuidType = typeof(Guid);
-    private static readonly Type GuidArrayType = typeof(byte[]);
-    private static readonly Type ReadOnlyMemoryOfByteType = typeof(ReadOnlyMemory<byte>);
-    private static readonly Type ArraySegmentOfByteType = typeof(ArraySegment<byte>);
-
-    /// <summary>
-    /// Cache of compiled type conversion delegates for faster Convert.ChangeType operations.
-    /// Key: (sourceType, targetType), Value: compiled converter function.
-    /// </summary>
-    private static readonly ConcurrentDictionary<(Type source, Type target), Func<object, object>> _conversionCache =
-        new();
 
     private static ILogger _logger = NullLogger.Instance;
 
@@ -90,141 +83,17 @@ internal static class TypeCoercionHelper
     }
 
     /// <summary>
-    /// Converts a value to the specified target type using a cached compiled delegate.
-    /// This is significantly faster than Convert.ChangeType for repeated conversions.
+    /// Adopts <paramref name="logger"/> only if no logger has been set yet, atomically: the first
+    /// <see cref="DatabaseContext"/> to initialize wins for every other context in the process too.
+    /// A check-then-set here raced when contexts are created concurrently (e.g.
+    /// <c>Task.WhenAll</c> over <c>DatabaseContext.CreateAsync</c>, BP-311).
     /// </summary>
-    /// <param name="value">The value to convert (must not be null).</param>
-    /// <param name="targetType">The type to convert to.</param>
-    /// <returns>The converted value.</returns>
-    /// <exception cref="InvalidCastException">Thrown when the conversion fails.</exception>
-    public static object ConvertWithCache(object value, Type targetType)
+    internal static void SetLoggerIfUnset(ILogger logger) => SetIfUnset(ref _logger, logger);
+
+    /// <summary>The atomic adopt-if-unset step, on any field (tests use their own, not the global).</summary>
+    internal static void SetIfUnset(ref ILogger field, ILogger logger)
     {
-        if (value == null)
-        {
-            throw new ArgumentNullException(nameof(value), "Value cannot be null for type conversion");
-        }
-
-        var sourceType = value.GetType();
-        var actualTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
-
-        // Fast path: already correct type
-        if (sourceType == actualTarget)
-        {
-            return value;
-        }
-
-        // Get or create compiled converter
-        var converter = _conversionCache.GetOrAdd(
-            (sourceType, actualTarget),
-            static key => CompileConverter(key.source, key.target)
-        );
-
-        try
-        {
-            return converter(value);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidCastException(
-                $"Cannot convert value from {sourceType.Name} to {actualTarget.Name}.",
-                ex);
-        }
-    }
-
-    /// <summary>
-    /// Compiles a fast type converter delegate using expression trees.
-    /// </summary>
-    private static Func<object, object> CompileConverter(Type sourceType, Type targetType)
-    {
-        // Parameter: object value
-        var param = Expression.Parameter(typeof(object), "value");
-
-        // Cast input: (TSource)value
-        var typedInput = Expression.Convert(param, sourceType);
-
-        Expression conversion;
-
-        // Special cases that Convert.ChangeType doesn't handle
-        if (sourceType == typeof(string) && targetType == typeof(Guid))
-        {
-            // Guid.Parse(stringValue)
-            var parseMethod = typeof(Guid).GetMethod(nameof(Guid.Parse), new[] { typeof(string) })!;
-            conversion = Expression.Call(parseMethod, typedInput);
-        }
-        else if (sourceType == typeof(byte[]) && targetType == typeof(Guid))
-        {
-            // new Guid(bytes) — MySQL and similar providers store UUIDs as BINARY(16)
-            var guidCtor = typeof(Guid).GetConstructor(new[] { typeof(byte[]) })!;
-            conversion = Expression.New(guidCtor, typedInput);
-        }
-        else if (sourceType == typeof(DateTime) && targetType == typeof(DateTimeOffset))
-        {
-            // new DateTimeOffset(dateTimeValue)
-            var constructor = typeof(DateTimeOffset).GetConstructor(new[] { typeof(DateTime) })!;
-            conversion = Expression.New(constructor, typedInput);
-        }
-        else if (sourceType == typeof(DateTimeOffset) && targetType == typeof(DateTime))
-        {
-            // dateTimeOffsetValue.DateTime
-            var property = typeof(DateTimeOffset).GetProperty(nameof(DateTimeOffset.DateTime))!;
-            conversion = Expression.Property(typedInput, property);
-        }
-        else
-        {
-            // Use ChangeType method with InvariantCulture for standard conversions
-            var changeTypeMethod = typeof(Convert).GetMethod(
-                nameof(Convert.ChangeType),
-                new[] { typeof(object), typeof(Type), typeof(IFormatProvider) })!;
-
-            conversion = Expression.Call(
-                changeTypeMethod,
-                Expression.Convert(typedInput, typeof(object)),
-                Expression.Constant(targetType),
-                Expression.Constant(CultureInfo.InvariantCulture)
-            );
-        }
-
-        // Cast result: (object)result
-        var boxedResult = Expression.Convert(conversion, typeof(object));
-
-        // Compile the lambda
-        var lambda = Expression.Lambda<Func<object, object>>(boxedResult, param);
-        return lambda.Compile();
-    }
-
-    internal static object? Coerce(
-        object? value,
-        Type dbFieldType,
-        IColumnInfo columnInfo,
-        EnumParseFailureMode parseMode = EnumParseFailureMode.Throw,
-        TypeCoercionOptions? options = null)
-    {
-        if (Utils.IsNullOrDbNull(value))
-        {
-            return null;
-        }
-
-        options ??= TypeCoercionOptions.Default;
-
-        var targetType = columnInfo.PropertyInfo.PropertyType;
-        var runtimeTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
-
-        if (runtimeTarget.IsAssignableFrom(dbFieldType) && !columnInfo.IsJsonType && columnInfo.EnumType == null)
-        {
-            return value;
-        }
-
-        if (columnInfo.EnumType != null)
-        {
-            return CoerceEnum(value!, columnInfo.EnumType, parseMode, columnInfo.PropertyInfo.PropertyType);
-        }
-
-        if (columnInfo.IsJsonType)
-        {
-            return CoerceJsonValue(value!, targetType, columnInfo, options);
-        }
-
-        return CoerceCore(value!, dbFieldType, targetType, options);
+        System.Threading.Interlocked.CompareExchange(ref field, logger, NullLogger.Instance);
     }
 
     public static object? Coerce(
@@ -249,9 +118,9 @@ internal static class TypeCoercionHelper
             return value;
         }
 
-        if (TryGetEnumType(targetType, out var enumType))
+        if (EnumCoercion.TryGetEnumType(targetType, out var enumType))
         {
-            return CoerceEnum(value!, enumType, EnumParseFailureMode.Throw, targetType);
+            return EnumCoercion.CoerceEnum(value!, enumType, EnumParseFailureMode.Throw, targetType);
         }
 
         return CoerceCore(value!, sourceType, targetType, options);
@@ -261,55 +130,36 @@ internal static class TypeCoercionHelper
     {
         var underlyingTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
 
-        // Handle empty strings for non-string types
-        if (value is string s && string.IsNullOrWhiteSpace(s) && underlyingTarget != typeof(string))
+        // TYPE-003: text into a char is exactly one character (a space included) or a failure; it
+        // never falls through to a null the caller would unbox.
+        if (underlyingTarget == typeof(char) && value is string charText)
         {
-            if (underlyingTarget == typeof(decimal))
+            return charText.Length == 1
+                ? charText[0]
+                : throw new FormatException(
+                    $"A char needs exactly one character; the stored text has {charText.Length}.");
+        }
+
+        // COR-002: blank text is not a number, Guid, date or flag. It used to read as
+        // 0/Guid.Empty/default/false with no error (the silent wrong value TYPE-008 forbids), for
+        // nullable targets too; an empty string is not NULL.
+        if (value is string s && string.IsNullOrWhiteSpace(s) && underlyingTarget != typeof(string) &&
+            underlyingTarget != typeof(object))
+        {
+            // COR-007: a JSON type reads blank text as the JSON literal null, as a [Json] column does.
+            if (JsonCoercion.IsJsonValueType(underlyingTarget))
             {
-                return 0m;
-            }
-            if (underlyingTarget == typeof(Guid))
-            {
-                return Guid.Empty;
-            }
-            if (underlyingTarget == typeof(DateTime))
-            {
-                return default(DateTime);
-            }
-            if (underlyingTarget == typeof(DateTimeOffset))
-            {
-                return default(DateTimeOffset);
-            }
-            if (underlyingTarget == typeof(int))
-            {
-                return 0;
-            }
-            if (underlyingTarget == typeof(long))
-            {
-                return 0L;
-            }
-            if (underlyingTarget == typeof(double))
-            {
-                return 0d;
-            }
-            if (underlyingTarget == typeof(float))
-            {
-                return 0f;
-            }
-            if (underlyingTarget == typeof(bool))
-            {
-                return false;
-            }
-            if (underlyingTarget == typeof(short))
-            {
-                return (short)0;
-            }
-            if (underlyingTarget == typeof(byte))
-            {
-                return (byte)0;
+                return JsonCoercion.CoerceJsonValue(s, targetType, options);
             }
 
-            return IsNumericClrType(underlyingTarget) ? Activator.CreateInstance(underlyingTarget) : null;
+            // The library writes an empty collection or bit string as "" (SQLite's comma-joined int[], a zero-length
+            // BitArray): that text is the empty value of the type, not a missing number.
+            if (EmptyTextForm(underlyingTarget) is { } empty)
+            {
+                return empty;
+            }
+
+            throw BlankText(underlyingTarget);
         }
 
         // Don't take fast path for DateTime types as they may need UTC conversion
@@ -319,15 +169,33 @@ internal static class TypeCoercionHelper
             return value;
         }
 
+        // TYPE-005: DuckDB.NET and FirebirdClient read HUGEINT/UHUGEINT/INT128 as BigInteger, which
+        // isn't IConvertible. Wide integers convert with checked casts: exact or OverflowException.
+        if (pengdows.crud.types.coercion.WideIntegerCoercion.TryCoerceWideInteger(value, underlyingTarget, out var wide))
+        {
+            return wide;
+        }
+
         // Policy-aware type handling (DateTime/DateTimeOffset require policy context)
         if (underlyingTarget == typeof(DateTimeOffset))
         {
-            return CoerceDateTimeOffset(value, options);
+            return DateTimeCoercion.CoerceDateTimeOffset(value, options);
         }
 
         if (underlyingTarget == typeof(DateTime))
         {
-            return CoerceDateTime(value, options);
+            return DateTimeCoercion.CoerceDateTime(value, options);
+        }
+
+        if (underlyingTarget == typeof(Guid) && pengdows.crud.types.coercion.BinaryCoercion.TryDecodeGuidBytes(value, options.GuidBytesBigEndian, out var guidValue))
+        {
+            return guidValue;
+        }
+
+        // A Guid the driver returned for a 16-byte column reads back as those bytes, in the dialect's byte order.
+        if (underlyingTarget == typeof(byte[]) && value is Guid guidSource)
+        {
+            return pengdows.crud.types.coercion.BinaryCoercion.GuidBytes(guidSource, options.GuidBytesBigEndian);
         }
 
         // Primary path: Use unified CoercionRegistry system for other types
@@ -339,9 +207,20 @@ internal static class TypeCoercionHelper
         }
 
         // Fallback: char[] to string conversion (not in coercion registry)
+        if (underlyingTarget == typeof(string) && TryFormatCanonicalText(value, out var canonical))
+        {
+            return canonical;
+        }
+
         if (underlyingTarget == typeof(string) && sourceType == typeof(char[]))
         {
             return new string((char[])value);
+        }
+
+        // TYPE-016: a hierarchyid read as HierarchyId into a string property gets its text form.
+        if (underlyingTarget == typeof(string) && value is HierarchyId hierarchyId)
+        {
+            return hierarchyId.ToString();
         }
 
         // Legacy path: Try advanced converter for backward compatibility
@@ -355,10 +234,40 @@ internal static class TypeCoercionHelper
             }
         }
 
+        // TYPE-005: DuckDB.NET reads a LIST as List<T>; an array or list property gets its elements
+        // coerced one by one.
+        if (SequenceCoercion.TryCoerceSequence(value, underlyingTarget, options, out var sequence))
+        {
+            return sequence;
+        }
+
+        // A fractional value into an integer must be whole (COR-009): Convert.ChangeType rounded it to
+        // even (2.7 → 3) where the gateway truncated.
+        WholeNumber.Check(value, underlyingTarget);
+        NumericTruth.Check(value, underlyingTarget);
+
+        // Npgsql's own value types for a native PostgreSQL column (a point, a tsquery, a log sequence number) are not
+        // IConvertible: their text is the column's value.
+        if (underlyingTarget == typeof(string) && ProviderNativeText.TryText(value, out var nativeText))
+        {
+            return nativeText;
+        }
+
+        // A decimal read into a binary floating type keeps only the digits the float holds: that is reported, not hidden.
+        if (value is decimal decimalSource && (underlyingTarget == typeof(double) || underlyingTarget == typeof(float)))
+        {
+            WarnIfDecimalLosesDigits(decimalSource, underlyingTarget);
+        }
+
         // Final fallback: Use cached compiled converter for better performance
         try
         {
-            return ConvertWithCache(value, underlyingTarget);
+            return pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(value, underlyingTarget);
+        }
+        catch (InvalidCastException)
+        {
+            // Already names the value and both types (ConverterResolution); wrapping it would drop the value.
+            throw;
         }
         catch (Exception ex)
         {
@@ -366,687 +275,101 @@ internal static class TypeCoercionHelper
         }
     }
 
-    private static bool IsNumericClrType(Type type)
+    /// <summary>
+    /// Warns when <paramref name="source"/> does not survive a round trip through <paramref name="target"/>
+    /// (a double or float). The conversion still happens: a warning, not a failure, is what a lost fraction
+    /// of digits deserves.
+    /// </summary>
+    internal static void WarnIfDecimalLosesDigits(decimal source, Type target)
     {
-        switch (Type.GetTypeCode(type))
+        // A decimal with no more significant digits than the target keeps all of them (a double keeps 15, a float 6), so
+        // the check below only runs for a value that could lose some. This is the per-row path: the check stays
+        // allocation-free for ordinary values.
+        var digitsKept = target == typeof(float) ? 6 : 15;
+        if (DecimalHelpers.Infer(source).Precision <= digitsKept)
         {
-            case TypeCode.Byte:
-            case TypeCode.SByte:
-            case TypeCode.UInt16:
-            case TypeCode.UInt32:
-            case TypeCode.UInt64:
-            case TypeCode.Int16:
-            case TypeCode.Int32:
-            case TypeCode.Int64:
-            case TypeCode.Decimal:
-            case TypeCode.Double:
-            case TypeCode.Single:
-                return true;
-            default:
-                return false;
+            return;
+        }
+
+        var survives = target == typeof(float)
+            ? pengdows.crud.types.coercion.DecimalCoercion.SurvivesAsFloat(source)
+            : pengdows.crud.types.coercion.DecimalCoercion.DecimalFromDouble((double)source, out var back) && back == source;
+
+        if (!survives)
+        {
+            TryLogWarning(
+                "Reading decimal {Value} as {TargetType} loses precision: the binary floating type keeps about 15 significant digits.",
+                source, target.Name);
         }
     }
 
-    private static object? CoerceEnum(object value, Type enumType, EnumParseFailureMode parseMode, Type targetType)
+    internal static FormatException BlankText(Type target) => new($"Blank text can't be read as {target.Name}.");
+
+    /// <summary>
+    /// The empty value of a type whose text form is written empty: an array (not a byte array, whose blank text is its own
+    /// binary case), a List&lt;T&gt;, or a BitArray. Null for every other type, which keeps refusing blank text.
+    /// </summary>
+    private static object? EmptyTextForm(Type target)
     {
-        if (enumType.IsInstanceOfType(value))
+        if (target == typeof(System.Collections.BitArray))
         {
-            return value;
+            return new System.Collections.BitArray(0);
         }
 
-        var isNullable = Nullable.GetUnderlyingType(targetType) != null;
-        var stringValue = value as string ?? (value is char c ? c.ToString() : null);
-
-        if (!string.IsNullOrEmpty(stringValue))
+        if (target.IsArray && target.GetElementType() is { } element && element != typeof(byte))
         {
-            if (ColumnInfo.TryParseEnumLiteral(enumType, stringValue, out var literalResult))
-            {
-                return literalResult!;
-            }
-
-            if (Enum.TryParse(enumType, stringValue, true, out var parsed))
-            {
-                return parsed!;
-            }
-
-            return HandleEnumFailure(value, enumType, parseMode, isNullable);
+            return Array.CreateInstance(element, 0);
         }
 
-        try
+        if (target.IsGenericType && target.GetGenericTypeDefinition() == typeof(List<>))
         {
-            var numeric = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-            var result = Enum.ToObject(enumType, numeric);
-            if (Enum.IsDefined(enumType, result))
-            {
-                return result;
-            }
+            return Activator.CreateInstance(target);
+        }
 
-            return HandleEnumFailure(value, enumType, parseMode, isNullable);
-        }
-        catch
-        {
-            return HandleEnumFailure(value, enumType, parseMode, isNullable);
-        }
+        return null;
     }
 
-    private static object? HandleEnumFailure(object _, Type enumType, EnumParseFailureMode parseMode,
-        bool targetNullable)
-    {
-        switch (parseMode)
-        {
-            case EnumParseFailureMode.Throw:
-                throw new ArgumentException($"Cannot convert value to enum {enumType}");
-            case EnumParseFailureMode.SetDefaultValue:
-                return targetNullable
-                    ? null
-                    : Enum.ToObject(enumType, Activator.CreateInstance(Enum.GetUnderlyingType(enumType))!);
-            case EnumParseFailureMode.SetNullAndLog:
-                TryLogWarning("Cannot convert value to enum {EnumType}.", enumType);
-                return null;
-            default:
-                return null;
-        }
-    }
-
-    private static void TryLogWarning(string message, params object?[] args)
+    // A broken logging sink must not fail the read it was logging, so any exception it throws is caught here. The failure
+    // itself goes to Trace, so it is never silent.
+    internal static void TryLogWarning(string message, params object?[] args)
     {
         try
         {
             Logger.LogWarning(message, args);
         }
-        catch
+        catch (Exception ex)
         {
-            // Swallow logging failures to avoid breaking enum parse fallbacks.
+            System.Diagnostics.Trace.TraceWarning($"pengdows.crud could not write a warning to its logger: {ex}");
         }
     }
 
-    private static void TryLogDebug(string message, params object?[] args)
+    internal static void TryLogDebug(string message, params object?[] args)
     {
         try
         {
             Logger.LogDebug(message, args);
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore logging failures in debug-only fallbacks.
+            System.Diagnostics.Trace.TraceWarning($"pengdows.crud could not write a debug entry to its logger: {ex}");
         }
     }
 
-    private static object CoerceGuid(object value)
+    internal static bool TryFormatCanonicalText(object value, out string text)
     {
-        if (value is Guid g)
+        text = value switch
         {
-            return g;
-        }
-
-        if (value is string s && Guid.TryParse(s, out var parsed))
-        {
-            return parsed;
-        }
-
-        if (value is byte[] bytes && bytes.Length == 16)
-        {
-            return new Guid(bytes);
-        }
-
-        if (value is ReadOnlyMemory<byte> memory && memory.Length == 16)
-        {
-            return new Guid(memory.Span);
-        }
-
-        if (value is ArraySegment<byte> segment && segment.Count == 16)
-        {
-            return new Guid(segment.AsSpan());
-        }
-
-        if (value is char[] chars && chars.Length == 36 && Guid.TryParse(new string(chars), out var charGuid))
-        {
-            return charGuid;
-        }
-
-        throw new InvalidCastException("Cannot convert value to Guid.");
-    }
-
-    private static object CoerceBoolean(object value)
-    {
-        switch (value)
-        {
-            case bool b:
-                return b;
-            case string s:
-                if (bool.TryParse(s, out var boolResult))
-                {
-                    return boolResult;
-                }
-
-                if (s.Length == 1)
-                {
-                    return EvaluateCharBoolean(char.ToLowerInvariant(s[0]));
-                }
-
-                if (double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out var dbl))
-                {
-                    return Math.Abs(dbl) > double.Epsilon;
-                }
-
-                break;
-            case char c:
-                return EvaluateCharBoolean(char.ToLowerInvariant(c));
-            case sbyte or byte or short or ushort or int or uint or long or ulong:
-                return Convert.ToInt64(value, CultureInfo.InvariantCulture) != 0;
-            case float f:
-                return Math.Abs(f) > float.Epsilon;
-            case double d:
-                return Math.Abs(d) > double.Epsilon;
-            case decimal m:
-                return m != decimal.Zero;
-        }
-
-        throw new InvalidCastException("Cannot convert value to Boolean.");
-    }
-
-    private static bool EvaluateCharBoolean(char lower)
-    {
-        switch (lower)
-        {
-            case 't':
-            case 'y':
-            case '1':
-                return true;
-            case 'f':
-            case 'n':
-            case '0':
-                return false;
-            default:
-                throw new InvalidCastException("Cannot convert character to Boolean.");
-        }
-    }
-
-    private static object CoerceDateTimeOffset(object value, TypeCoercionOptions options)
-    {
-        switch (value)
-        {
-            case DateTimeOffset dto:
-                return dto;
-            case DateTime dt:
-                return options.TimePolicy == TimeMappingPolicy.ForceUtcDateTime
-                    ? new DateTimeOffset(ConvertToUtc(dt), TimeSpan.Zero)
-                    : CreateFlexibleOffset(dt);
-            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
-                out var parsed):
-                return parsed;
-            case string s
-                when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt):
-                return options.TimePolicy == TimeMappingPolicy.ForceUtcDateTime
-                    ? new DateTimeOffset(ConvertToUtc(dt), TimeSpan.Zero)
-                    : CreateFlexibleOffset(dt);
-            default:
-                throw new InvalidCastException("Cannot convert value to DateTimeOffset.");
-        }
-    }
-
-    private static object CoerceDateTime(object value, TypeCoercionOptions options)
-    {
-        switch (value)
-        {
-            case DateTime dt:
-                return DateTime.SpecifyKind(ConvertToUtc(dt), DateTimeKind.Utc);
-            case DateTimeOffset dto:
-                return DateTime.SpecifyKind(dto.UtcDateTime, DateTimeKind.Utc);
-            case string s when string.IsNullOrWhiteSpace(s):
-                // Treat empty/whitespace strings as invalid for DateTime
-                // This handles SQLite returning empty strings for TIMESTAMP columns
-                throw new InvalidCastException("Cannot convert value to DateTime.");
-            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
-                out var dto):
-                return DateTime.SpecifyKind(dto.UtcDateTime, DateTimeKind.Utc);
-            case string s
-                when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt):
-                return DateTime.SpecifyKind(ConvertToUtc(dt), DateTimeKind.Utc);
-            default:
-                throw new InvalidCastException("Cannot convert value to DateTime.");
-        }
-    }
-
-    /// <summary>
-    /// Typed DateTime parser for string source — used by compiled expression trees in
-    /// <see cref="DataReaderMapper"/> to avoid boxing the DateTime return value.
-    /// Applies the same UTC normalization as <see cref="CoerceDateTime"/> for the string case.
-    /// </summary>
-    internal static DateTime CoerceDateTimeFromString(string s)
-    {
-        if (string.IsNullOrWhiteSpace(s))
-        {
-            throw new InvalidCastException("Cannot convert value to DateTime.");
-        }
-
-        if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dto))
-        {
-            return DateTime.SpecifyKind(dto.UtcDateTime, DateTimeKind.Utc);
-        }
-
-        if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt))
-        {
-            return DateTime.SpecifyKind(ConvertToUtc(dt), DateTimeKind.Utc);
-        }
-
-        throw new InvalidCastException("Cannot convert value to DateTime.");
-    }
-
-    /// <summary>
-    /// Typed DateTimeOffset parser for string source — used by compiled expression trees in
-    /// <see cref="DataReaderMapper"/> to avoid boxing the DateTimeOffset return value.
-    /// </summary>
-    internal static DateTimeOffset CoerceDateTimeOffsetFromString(string s)
-    {
-        if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed))
-        {
-            return parsed;
-        }
-
-        if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt))
-        {
-            return CreateFlexibleOffset(dt);
-        }
-
-        throw new InvalidCastException("Cannot convert value to DateTimeOffset.");
-    }
-
-    /// <summary>
-    /// Typed DateTimeOffset converter for DateTime source — used by compiled expression trees in
-    /// <see cref="DataReaderMapper"/> to avoid boxing the DateTimeOffset return value.
-    /// </summary>
-    internal static DateTimeOffset CoerceDateTimeOffsetFromDateTime(DateTime dt) => CreateFlexibleOffset(dt);
-
-    /// <summary>
-    /// Normalizes a DateTime returned by a database driver to DateTimeKind.Utc.
-    /// Many drivers (Snowflake, SQL Server, MySQL, Oracle) return TIMESTAMP/DATETIME columns
-    /// as DateTimeKind.Unspecified. Treating Unspecified as UTC matches the convention that
-    /// all datetime values stored in the database represent UTC instants.
-    /// </summary>
-    internal static DateTime NormalizeDateTime(DateTime dt) => ConvertToUtc(dt);
-
-    private static DateTime ConvertToUtc(DateTime dt)
-    {
-        return dt.Kind switch
-        {
-            DateTimeKind.Utc => dt,
-            DateTimeKind.Local => dt.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+            DateTime dt => dt.ToString("o", CultureInfo.InvariantCulture),
+            DateTimeOffset dto => dto.ToString("o", CultureInfo.InvariantCulture),
+            DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            TimeOnly time => time.ToString(time.Ticks % TimeSpan.TicksPerSecond == 0 ? "HH:mm:ss" : "HH:mm:ss.FFFFFFF",
+                CultureInfo.InvariantCulture),
+            TimeSpan span => span.ToString("c", CultureInfo.InvariantCulture),
+            Guid guid => guid.ToString("D"),
+            _ => null!
         };
+        return text != null;
     }
 
-    private static DateTimeOffset CreateFlexibleOffset(DateTime dt)
-    {
-        if (dt.Kind == DateTimeKind.Utc)
-        {
-            return new DateTimeOffset(dt, TimeSpan.Zero);
-        }
-
-        if (dt.Kind == DateTimeKind.Local)
-        {
-            return new DateTimeOffset(dt);
-        }
-
-        return new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Unspecified), TimeSpan.Zero);
-    }
-
-    private static bool TryGetEnumType(Type targetType, out Type enumType)
-    {
-        var underlying = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        if (underlying.IsEnum)
-        {
-            enumType = underlying;
-            return true;
-        }
-
-        enumType = underlying;
-        return false;
-    }
-
-    private static object? CoerceJsonValue(
-        object value,
-        Type targetType,
-        IColumnInfo columnInfo,
-        TypeCoercionOptions options)
-    {
-        var actualTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        if (actualTarget.IsInstanceOfType(value))
-        {
-            return value;
-        }
-
-        var serializerOptions = columnInfo.JsonSerializerOptions ?? JsonSerializerOptions.Default;
-
-        if (actualTarget == typeof(string) || actualTarget == typeof(ReadOnlyMemory<char>))
-        {
-            var text = ExtractJsonString(value, serializerOptions);
-            return actualTarget == typeof(string) ? text : new ReadOnlyMemory<char>(text.ToCharArray());
-        }
-
-        if (actualTarget == typeof(JsonDocument))
-        {
-            return ToJsonDocument(value, serializerOptions);
-        }
-
-        if (actualTarget == typeof(JsonElement))
-        {
-            using var doc = ToJsonDocument(value, serializerOptions);
-            return doc.RootElement.Clone();
-        }
-
-        if (actualTarget == typeof(JsonNode))
-        {
-            var text = ExtractJsonString(value, serializerOptions);
-            return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text, new JsonNodeOptions());
-        }
-
-        var jsonText = ExtractJsonString(value, serializerOptions);
-        if (string.IsNullOrWhiteSpace(jsonText))
-        {
-            if (value is Stream)
-            {
-                throw new JsonException("JSON payload cannot be empty.");
-            }
-
-            return null;
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize(jsonText, actualTarget, serializerOptions);
-        }
-        catch (JsonException ex) when (value is not Stream)
-        {
-            TryLogDebug("Failed to deserialize JSON payload into {TargetType}", actualTarget);
-            throw new JsonException($"Failed to deserialize JSON payload into {actualTarget}.", ex);
-        }
-    }
-
-    private static JsonDocument ToJsonDocument(object value, JsonSerializerOptions options)
-    {
-        try
-        {
-            switch (value)
-            {
-                case JsonDocument doc:
-                    return doc;
-                case JsonElement element:
-                    return JsonDocument.Parse(element.GetRawText());
-                case JsonNode node:
-                    return JsonDocument.Parse(node.ToJsonString(options));
-                case string s:
-                    return JsonDocument.Parse(string.IsNullOrWhiteSpace(s) ? "null" : s);
-                case byte[] bytes when bytes.Length == 0:
-                    return JsonDocument.Parse("null");
-                case byte[] bytes:
-                    return JsonDocument.Parse(Encoding.UTF8.GetString(bytes));
-                case ArraySegment<byte> segment when segment.Count > 0:
-                    return JsonDocument.Parse(Encoding.UTF8.GetString(segment.Array!, segment.Offset, segment.Count));
-                case ReadOnlyMemory<byte> memory when !memory.IsEmpty:
-                    return JsonDocument.Parse(Encoding.UTF8.GetString(memory.Span));
-                case Stream stream:
-                    return DeserializeStreamToDocument(stream);
-                case char[] chars:
-                    return JsonDocument.Parse(new string(chars));
-                default:
-                    var serialized = JsonSerializer.Serialize(value, options);
-                    return JsonDocument.Parse(serialized);
-            }
-        }
-        catch (JsonException ex) when (value is not Stream)
-        {
-            TryLogDebug("Failed to deserialize JSON payload into {TargetType}", typeof(JsonDocument));
-            throw new JsonException($"Failed to deserialize JSON payload into {typeof(JsonDocument)}.", ex);
-        }
-    }
-
-    private static JsonDocument DeserializeStreamToDocument(Stream stream)
-    {
-        if (stream.CanSeek)
-        {
-            stream.Seek(0, SeekOrigin.Begin);
-        }
-
-        using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
-        var text = reader.ReadToEnd();
-        return JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "null" : text);
-    }
-
-    private static string ExtractJsonString(object value, JsonSerializerOptions options)
-    {
-        switch (value)
-        {
-            case string jsonText:
-                return jsonText;
-            case JsonElement element:
-                return element.GetRawText();
-            case JsonDocument document:
-                return document.RootElement.GetRawText();
-            case JsonNode node:
-                return node.ToJsonString(options);
-            case byte[] bytes:
-                return bytes.Length == 0 ? string.Empty : Encoding.UTF8.GetString(bytes);
-            case ArraySegment<byte> segment when segment.Count > 0:
-                return Encoding.UTF8.GetString(segment.Array!, segment.Offset, segment.Count);
-            case ReadOnlyMemory<byte> memory when !memory.IsEmpty:
-                return Encoding.UTF8.GetString(memory.Span);
-            case Stream stream:
-                return StreamToString(stream);
-            case char[] chars:
-                return new string(chars);
-            default:
-                return JsonSerializer.Serialize(value, options);
-        }
-    }
-
-    internal static string GetJsonText(object value, JsonSerializerOptions? options = null)
-    {
-        if (value == null)
-        {
-            throw new ArgumentNullException(nameof(value));
-        }
-
-        return ExtractJsonString(value, options ?? JsonSerializerOptions.Default);
-    }
-
-    private static string StreamToString(Stream stream)
-    {
-        if (stream.CanSeek)
-        {
-            stream.Seek(0, SeekOrigin.Begin);
-        }
-
-        using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
-        return reader.ReadToEnd();
-    }
-
-    /// <summary>
-    /// Resolves the coercion delegate for a column at plan-build time so that the
-    /// hot per-row path skips registry lookups entirely.
-    /// </summary>
-    /// <param name="column">Column metadata (target type, enum type, JSON flag).</param>
-    /// <param name="provider">Database provider for registry dispatch.</param>
-    /// <param name="parseMode">Enum parse-failure behaviour.</param>
-    /// <param name="options">Provider-wide coercion options (time policy, etc.).</param>
-    internal static Func<object?, object?> ResolveCoercer(
-        IColumnInfo column,
-        SupportedDatabase provider,
-        EnumParseFailureMode parseMode,
-        TypeCoercionOptions options,
-        Type? fieldType = null)
-    {
-        var targetType = column.PropertyInfo.PropertyType;
-        var runtimeTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        var sourceType = fieldType;
-
-        // --- fast-path delegates, resolved once and captured in the closure ---
-
-        if (column.EnumType != null)
-        {
-            var enumType = column.EnumType;
-            return value => value == null ? null : CoerceEnum(value, enumType, parseMode, targetType);
-        }
-
-        if (column.IsJsonType)
-        {
-            return value => value == null ? null : CoerceJsonValue(value, targetType, column, options);
-        }
-
-        if (runtimeTarget == typeof(DateTimeOffset))
-        {
-            return value => value == null ? null : CoerceDateTimeOffset(value, options);
-        }
-
-        if (runtimeTarget == typeof(DateTime))
-        {
-            return value => value == null ? null : CoerceDateTime(value, options);
-        }
-
-        // Try to resolve a registered coercion once; if found, the returned
-        // delegate calls TryRead directly — no registry scan at runtime.
-        var coercion = types.coercion.CoercionRegistry.Shared.GetCoercion(runtimeTarget, provider);
-        if (coercion != null)
-        {
-            return value =>
-            {
-                if (value == null)
-                {
-                    return null;
-                }
-
-                var dbValue = new types.coercion.DbValue(value, sourceType ?? value.GetType());
-                if (coercion.TryRead(in dbValue, runtimeTarget, out var result))
-                {
-                    return result;
-                }
-
-                // Fallback to robust conversion cache
-                return ConvertWithCache(value, runtimeTarget);
-            };
-        }
-
-        // Fallback: full Coerce dispatch covers char[]→string, AdvancedTypeRegistry,
-        // Convert.ChangeType, etc.  The registry lookups here are unavoidable for
-        // types that have no registered coercion.
-        return value => value == null ? null : Coerce(value, sourceType ?? value.GetType(), column, parseMode, options);
-    }
-
-    /// <summary>
-    /// Resolves a coercion delegate for a known source/target type pair.
-    /// This is used by DataReaderMapper to pre-bind the conversion path
-    /// once per plan and avoid repeated registry lookups on every row.
-    /// </summary>
-    internal static Func<object?, object?> ResolveCoercer(
-        Type sourceType,
-        Type targetType,
-        EnumParseFailureMode parseMode)
-    {
-        var runtimeTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
-
-        if (TryGetEnumType(targetType, out var enumType))
-        {
-            return value => Utils.IsNullOrDbNull(value) ? null : CoerceEnum(value!, enumType, parseMode, targetType);
-        }
-
-        if (runtimeTarget == typeof(DateTimeOffset))
-        {
-            return value =>
-                Utils.IsNullOrDbNull(value) ? null : CoerceDateTimeOffset(value!, TypeCoercionOptions.Default);
-        }
-
-        if (runtimeTarget == typeof(DateTime))
-        {
-            return value => Utils.IsNullOrDbNull(value) ? null : CoerceDateTime(value!, TypeCoercionOptions.Default);
-        }
-
-        if (runtimeTarget.IsAssignableFrom(sourceType) &&
-            runtimeTarget != typeof(DateTime) &&
-            runtimeTarget != typeof(DateTimeOffset))
-        {
-            return value => Utils.IsNullOrDbNull(value) ? null : value;
-        }
-
-        var coercion = types.coercion.CoercionRegistry.Shared.GetCoercion(runtimeTarget, SupportedDatabase.Unknown);
-        if (coercion != null)
-        {
-            return value =>
-            {
-                if (Utils.IsNullOrDbNull(value))
-                {
-                    return null;
-                }
-
-                var dbValue = new types.coercion.DbValue(value!, sourceType);
-                if (coercion.TryRead(in dbValue, runtimeTarget, out var result))
-                {
-                    return result;
-                }
-
-                return ConvertWithCache(value!, runtimeTarget);
-            };
-        }
-
-        return value => Utils.IsNullOrDbNull(value)
-            ? null
-            : Coerce(value!, sourceType, targetType, TypeCoercionOptions.Default);
-    }
-
-    /// <summary>
-    /// Optimized byte reader for compiled mappers. Uses a small stack buffer for small reads
-    /// and falls back to heap only for large binary data.
-    /// </summary>
-    public static byte[] ReadBytes(IDataRecord reader, int ordinal)
-    {
-        var length = reader.GetBytes(ordinal, 0, null, 0, 0);
-        if (length <= 0)
-        {
-            return Array.Empty<byte>();
-        }
-
-        // For small binary data (like small hashes), use a rented buffer to read,
-        // then copy to a new array of the exact size.
-        if (length <= 256)
-        {
-            var temp = System.Buffers.ArrayPool<byte>.Shared.Rent((int)length);
-            try
-            {
-                reader.GetBytes(ordinal, 0, temp, 0, (int)length);
-                var result = new byte[length];
-                Buffer.BlockCopy(temp, 0, result, 0, (int)length);
-                return result;
-            }
-            finally
-            {
-                System.Buffers.ArrayPool<byte>.Shared.Return(temp);
-            }
-        }
-
-        var heapBuffer = new byte[length];
-        reader.GetBytes(ordinal, 0, heapBuffer, 0, (int)length);
-        return heapBuffer;
-    }
-
-    /// <summary>
-    /// Reads a GUID from a binary column without allocating a byte array.
-    /// Optimized for SQLite and other providers that store GUIDs as BLOBs.
-    /// </summary>
-    public static Guid ReadGuidFromBytes(IDataRecord reader, int ordinal)
-    {
-        var temp = System.Buffers.ArrayPool<byte>.Shared.Rent(16);
-        try
-        {
-            var read = reader.GetBytes(ordinal, 0, temp, 0, 16);
-            if (read < 16)
-            {
-                throw new exceptions.InvalidValueException("Binary column does not contain 16 bytes for a GUID.");
-            }
-            return new Guid(temp.AsSpan(0, 16));
-        }
-        finally
-        {
-            System.Buffers.ArrayPool<byte>.Shared.Return(temp);
-        }
-    }
 }
 

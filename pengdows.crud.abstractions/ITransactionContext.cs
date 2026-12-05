@@ -57,7 +57,8 @@ public interface ITransactionContext : IDatabaseContext
     ValueTask RollbackAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a named savepoint within the transaction scope.
+    /// Creates a named savepoint within the transaction scope. Throws
+    /// <see cref="NotSupportedException"/> if the dialect does not support savepoints.
     /// </summary>
     /// <param name="name">Savepoint identifier.</param>
     ValueTask SavepointAsync(string name);
@@ -74,7 +75,8 @@ public interface ITransactionContext : IDatabaseContext
     }
 
     /// <summary>
-    /// Rolls back the transaction to the specified savepoint.
+    /// Rolls back the transaction to the specified savepoint. Throws
+    /// <see cref="NotSupportedException"/> if the dialect does not support savepoints.
     /// </summary>
     /// <param name="name">Savepoint identifier.</param>
     ValueTask RollbackToSavepointAsync(string name);
@@ -88,5 +90,28 @@ public interface ITransactionContext : IDatabaseContext
     {
         cancellationToken.ThrowIfCancellationRequested();
         return RollbackToSavepointAsync(name);
+    }
+
+    /// <summary>
+    /// Explicitly releases a savepoint, discarding it before the transaction ends. Throws
+    /// <see cref="NotSupportedException"/> if the dialect's <see cref="pengdows.crud.dialects.ISqlDialect.SavepointCapabilities"/>
+    /// does not include <see cref="pengdows.crud.enums.SavepointCapabilities.Release"/> (SQL Server,
+    /// Sybase, Oracle — none of which have an explicit release statement).
+    /// </summary>
+    /// <param name="name">Savepoint identifier.</param>
+    // Default implementation keeps implementations compiled against 2.0.5 binary compatible.
+    ValueTask ReleaseSavepointAsync(string name) =>
+        ValueTask.FromException(new NotSupportedException(
+            $"{GetType().Name} does not implement {nameof(ReleaseSavepointAsync)}."));
+
+    /// <summary>
+    /// Explicitly releases a savepoint, discarding it before the transaction ends.
+    /// </summary>
+    /// <param name="name">Savepoint identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    ValueTask ReleaseSavepointAsync(string name, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ReleaseSavepointAsync(name);
     }
 }

@@ -22,30 +22,6 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     // ===== CoercionRegistry =====
 
     [Fact]
-    public void CoercionRegistry_TryWrite_NullValue_SetsDBNull()
-    {
-        var registry = new CoercionRegistry();
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        var success = registry.TryWrite(null, param.Object);
-        Assert.True(success);
-        param.VerifySet(p => p.Value = DBNull.Value, Times.Once);
-    }
-
-    [Fact]
-    public void CoercionRegistry_TryWrite_UnregisteredType_ReturnsFalse()
-    {
-        var registry = new CoercionRegistry();
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        // Use a type that's definitely not registered
-        var success = registry.TryWrite(new UnregisteredType(), param.Object);
-        Assert.False(success);
-    }
-
-    [Fact]
     public void CoercionRegistry_TryRead_UnregisteredType_ReturnsFalse()
     {
         var registry = new CoercionRegistry();
@@ -92,18 +68,6 @@ public class CoercionRegistryAndMiscEdgeCaseTests
         var success = registry.TryRead(dbValue, typeof(Guid), out var value);
         Assert.True(success);
         Assert.Equal(guid, value);
-    }
-
-    [Fact]
-    public void CoercionRegistry_TryWrite_RegisteredType_Succeeds()
-    {
-        var registry = new CoercionRegistry();
-        var guid = Guid.NewGuid();
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        var success = registry.TryWrite(guid, param.Object);
-        Assert.True(success);
     }
 
     // ===== JsonValueCoercion =====
@@ -164,55 +128,6 @@ public class CoercionRegistryAndMiscEdgeCaseTests
 
     // ===== DateTimeOffsetCoercion =====
 
-    [Fact]
-    public void DateTimeOffsetCoercion_TryRead_DateTime_Converts()
-    {
-        var coercion = new DateTimeOffsetCoercion();
-        var dt = new DateTime(2023, 6, 15, 12, 0, 0, DateTimeKind.Utc);
-
-        Assert.True(coercion.TryRead(new DbValue(dt), out var result));
-        Assert.Equal(new DateTimeOffset(dt), result);
-    }
-
-    [Fact]
-    public void DateTimeOffsetCoercion_TryRead_DateTimeOffset_Passthrough()
-    {
-        var coercion = new DateTimeOffsetCoercion();
-        var dto = new DateTimeOffset(2023, 6, 15, 12, 0, 0, TimeSpan.FromHours(5));
-
-        Assert.True(coercion.TryRead(new DbValue(dto), out var result));
-        Assert.Equal(dto, result);
-    }
-
-    [Fact]
-    public void DateTimeOffsetCoercion_TryRead_UnknownType_ReturnsFalse()
-    {
-        var coercion = new DateTimeOffsetCoercion();
-
-        Assert.False(coercion.TryRead(new DbValue("not a date"), out _));
-    }
-
-    [Fact]
-    public void DateTimeOffsetCoercion_TryRead_Null_ReturnsFalse()
-    {
-        var coercion = new DateTimeOffsetCoercion();
-
-        Assert.False(coercion.TryRead(new DbValue(null), out _));
-    }
-
-    [Fact]
-    public void DateTimeOffsetCoercion_TryWrite_SetsValue()
-    {
-        var coercion = new DateTimeOffsetCoercion();
-        var dto = DateTimeOffset.UtcNow;
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(dto, param.Object));
-        param.VerifySet(p => p.Value = dto, Times.Once);
-        param.VerifySet(p => p.DbType = DbType.DateTimeOffset, Times.Once);
-    }
-
     // ===== StringArrayCoercion =====
 
     [Fact]
@@ -241,35 +156,12 @@ public class CoercionRegistryAndMiscEdgeCaseTests
         Assert.False(coercion.TryRead(new DbValue("not an array"), out _));
     }
 
-    [Fact]
-    public void StringArrayCoercion_TryWrite_NullArray_SetsDBNull()
-    {
-        var coercion = new StringArrayCoercion();
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(null, param.Object));
-        param.VerifySet(p => p.Value = DBNull.Value, Times.Once);
-    }
-
-    [Fact]
-    public void StringArrayCoercion_TryWrite_ValidArray_SetsValue()
-    {
-        var coercion = new StringArrayCoercion();
-        var arr = new[] { "a", "b" };
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(arr, param.Object));
-        param.VerifySet(p => p.Value = arr, Times.Once);
-    }
-
-    // ===== ClobStreamCoercion =====
+    // ===== ConverterRead<System.IO.TextReader> =====
 
     [Fact]
     public void ClobStreamCoercion_TryRead_TextReaderPassthrough()
     {
-        var coercion = new ClobStreamCoercion();
+        var coercion = new ConverterRead<System.IO.TextReader>();
         var reader = new StringReader("test");
 
         Assert.True(coercion.TryRead(new DbValue(reader), out var result));
@@ -279,28 +171,17 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void ClobStreamCoercion_TryRead_UnknownType_ReturnsFalse()
     {
-        var coercion = new ClobStreamCoercion();
+        var coercion = new ConverterRead<System.IO.TextReader>();
 
         Assert.False(coercion.TryRead(new DbValue(42), out _));
     }
 
-    [Fact]
-    public void ClobStreamCoercion_TryWrite_NullValue_SetsValue()
-    {
-        var coercion = new ClobStreamCoercion();
-        var param = new Mock<System.Data.Common.DbParameter>();
-        param.SetupAllProperties();
-
-        Assert.True(coercion.TryWrite(null, param.Object));
-        param.VerifySet(p => p.DbType = DbType.String, Times.Once);
-    }
-
-    // ===== CidrCoercion =====
+    // ===== ConverterRead<Cidr> =====
 
     [Fact]
     public void CidrCoercion_TryRead_InvalidString_ReturnsFalse()
     {
-        var coercion = new CidrCoercion();
+        var coercion = new ConverterRead<Cidr>();
 
         Assert.False(coercion.TryRead(new DbValue("not a cidr", typeof(string)), out _));
     }
@@ -308,7 +189,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void CidrCoercion_TryRead_CidrPassthrough_ReturnsTrue()
     {
-        var coercion = new CidrCoercion();
+        var coercion = new ConverterRead<Cidr>();
         var cidr = Cidr.Parse("10.0.0.0/8");
 
         Assert.True(coercion.TryRead(new DbValue(cidr), out var result));
@@ -318,7 +199,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void CidrCoercion_TryRead_ProviderShim_MissingProps_ReturnsFalse()
     {
-        var coercion = new CidrCoercion();
+        var coercion = new ConverterRead<Cidr>();
         // Object with Cidr in name but missing expected properties
         var shim = new FakeCidrShimNoProps();
 
@@ -328,7 +209,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void CidrCoercion_TryRead_ProviderShim_ValidProps_ReturnsTrue()
     {
-        var coercion = new CidrCoercion();
+        var coercion = new ConverterRead<Cidr>();
         var shim = new FakeCidrShimWithProps(IPAddress.Parse("192.168.0.0"), (byte)24);
 
         Assert.True(coercion.TryRead(new DbValue(shim), out var result));
@@ -338,17 +219,17 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void CidrCoercion_TryRead_Null_ReturnsFalse()
     {
-        var coercion = new CidrCoercion();
+        var coercion = new ConverterRead<Cidr>();
 
         Assert.False(coercion.TryRead(new DbValue(null), out _));
     }
 
-    // ===== MacAddressCoercion =====
+    // ===== ConverterRead<MacAddress> =====
 
     [Fact]
     public void MacAddressCoercion_TryRead_InvalidString_ReturnsFalse()
     {
-        var coercion = new MacAddressCoercion();
+        var coercion = new ConverterRead<MacAddress>();
 
         Assert.False(coercion.TryRead(new DbValue("not a mac", typeof(string)), out _));
     }
@@ -356,7 +237,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void MacAddressCoercion_TryRead_MacPassthrough_ReturnsTrue()
     {
-        var coercion = new MacAddressCoercion();
+        var coercion = new ConverterRead<MacAddress>();
         var mac = MacAddress.Parse("08:00:2B:01:02:03");
 
         Assert.True(coercion.TryRead(new DbValue(mac), out var result));
@@ -366,7 +247,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void MacAddressCoercion_TryRead_PhysicalAddress_ReturnsTrue()
     {
-        var coercion = new MacAddressCoercion();
+        var coercion = new ConverterRead<MacAddress>();
         var physical = new PhysicalAddress(new byte[] { 0x08, 0x00, 0x2B, 0x01, 0x02, 0x03 });
 
         Assert.True(coercion.TryRead(new DbValue(physical), out var result));
@@ -376,7 +257,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void MacAddressCoercion_TryRead_ProviderShim_NullAddress_ReturnsFalse()
     {
-        var coercion = new MacAddressCoercion();
+        var coercion = new ConverterRead<MacAddress>();
         var shim = new FakeMacAddressShim(null);
 
         Assert.False(coercion.TryRead(new DbValue(shim), out _));
@@ -385,7 +266,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void MacAddressCoercion_TryRead_ProviderShim_ValidAddress_ReturnsTrue()
     {
-        var coercion = new MacAddressCoercion();
+        var coercion = new ConverterRead<MacAddress>();
         var physical = new PhysicalAddress(new byte[] { 0x08, 0x00, 0x2B, 0x01, 0x02, 0x03 });
         var shim = new FakeMacAddressShim(physical);
 
@@ -396,7 +277,7 @@ public class CoercionRegistryAndMiscEdgeCaseTests
     [Fact]
     public void MacAddressCoercion_TryRead_UnknownType_ReturnsFalse()
     {
-        var coercion = new MacAddressCoercion();
+        var coercion = new ConverterRead<MacAddress>();
 
         Assert.False(coercion.TryRead(new DbValue(42), out _));
     }
@@ -501,12 +382,6 @@ public class CoercionRegistryAndMiscEdgeCaseTests
         {
             value = default;
             return !src.IsNull;
-        }
-
-        public override bool TryWrite(TestRegisteredType value, System.Data.Common.DbParameter parameter)
-        {
-            parameter.Value = _name;
-            return true;
         }
     }
 

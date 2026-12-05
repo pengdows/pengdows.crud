@@ -3,16 +3,12 @@
 // PURPOSE: SELECT query building and entity retrieval operations.
 //
 // AI SUMMARY:
-// - BuildBaseRetrieve() - Creates SELECT with all columns, no WHERE clause.
-// - BuildRetrieve() - SELECT with WHERE id IN (...) clause.
-// - RetrieveAsync() - Loads multiple entities by their row IDs.
-// - RetrieveOneAsync(TRowID) - Loads single entity by row ID.
-// - RetrieveOneAsync(TEntity) - Loads entity by primary key values.
-// - LoadListAsync() - Executes query and maps all rows to entities.
-// - LoadSingleAsync() - Executes query and maps first row or null.
-// - SQL caching by alias and database product for performance.
+// - BuildRetrieve(ids) - SELECT with WHERE id = / IN (...) / = ANY(...) clause.
+// - BuildWhere() - Appends the row-ID WHERE clause (dedup, NULL handling, IN-list bucketing).
+// - BuildBaseRetrieve, entity/primary-key BuildRetrieve, and LoadSingle/List/StreamAsync
+//   live in BaseTableGateway; RetrieveAsync/RetrieveOneAsync live in TableGateway.Core.cs.
+// - SQL fragments are cached per dialect instance for performance.
 // - Uses dialect-specific identifier quoting and parameter formatting.
-// - Primary key lookup uses [PrimaryKey] columns, not [Id].
 // =============================================================================
 
 using System.Data;
@@ -52,13 +48,7 @@ public partial class TableGateway<TEntity, TRowID>
 
         var sc = BuildBaseRetrieve(alias, ctx);
         var dialect = ((ISqlDialectProvider)sc).Dialect;
-        var wrappedAlias = "";
-        if (!string.IsNullOrWhiteSpace(alias))
-        {
-            wrappedAlias = dialect.WrapSimpleName(alias) + dialect.CompositeIdentifierSeparator;
-        }
-
-        var wrappedColumnName = wrappedAlias + dialect.WrapSimpleName(_idColumn.Name);
+        var wrappedColumnName = ColumnReferencePrefix(alias, dialect) + dialect.WrapSimpleName(_idColumn.Name);
 
         if (listOfIds == null || listOfIds.Count == 0)
         {
@@ -119,10 +109,8 @@ public partial class TableGateway<TEntity, TRowID>
             var dialect1 = ((ISqlDialectProvider)sqlContainer).Dialect;
             CheckParameterLimit(sqlContainer, 1);
 
-            // Use CachedSqlTemplates (keyed per dialect) instead of _queryCache to avoid
-            // cross-dialect collision: wrappedColumnName is identical for dialects that share
-            // the same quote style (e.g. SQLite and PostgreSQL both use '"'), so a shared
-            // _queryCache key would embed the wrong parameter marker for the second dialect.
+            // Reuse the per-dialect CachedSqlTemplates' prebuilt Id-equality WHERE body when
+            // the column is the unaliased Id column.
             var template1 = GetTemplatesForDialect(dialect1);
             AppendWherePrefix(sqlContainer);
             var wrappedIdName = dialect1.WrapSimpleName(_idColumn!.Name);
@@ -184,7 +172,7 @@ public partial class TableGateway<TEntity, TRowID>
         // Single non-null value = equality (optionally OR IS NULL when hasNull)
         // Reached when: deduplication reduced multiple inputs to 1 unique ID, or
         // the caller used a non-IReadOnlyCollection enumerable.
-        // Use CachedSqlTemplates (dialect-keyed) to avoid cross-dialect collision in _queryCache.
+        // Uses the per-dialect CachedSqlTemplates' prebuilt Id-equality WHERE bodies.
         if (nonNullIds.Count == 1)
         {
             var template2 = GetTemplatesForDialect(dialect);
@@ -232,6 +220,14 @@ public partial class TableGateway<TEntity, TRowID>
             ? 1
             : (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)nonNullIds.Count);
 
+        // Bucketing is only a cache optimization. Never pad an IN-list beyond the provider's
+        // parameter limit; SQL Server's 2100 limit, for example, would otherwise turn 2100 IDs
+        // into a 4096-parameter command.
+        if (bucket > dialect.MaxParameterLimit)
+        {
+            bucket = nonNullIds.Count;
+        }
+
         // Parameter names are dialect-specific (e.g. "@w0" vs ":w0"), so cache per dialect + bucket.
         var paramNamesCache = GetOrCreateParamNamesCache(dialect);
         var paramNamesKey = $"WhereParams:{bucket}";
@@ -254,18 +250,43 @@ public partial class TableGateway<TEntity, TRowID>
             var sb = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
             try
             {
-                sb.Append(wrappedColumnName);
-                sb.Append(SqlFragments.In);
-                for (var i = 0; i < names.Length; i++)
+                // A list longer than the dialect allows becomes "(c IN (...) OR c IN (...))".
+                var groupSize = dialect.MaxInListExpressions() is { } max && names.Length > max
+                    ? max
+                    : names.Length;
+                var grouped = groupSize < names.Length;
+                if (grouped)
                 {
-                    if (i > 0)
-                    {
-                        sb.Append(SqlFragments.Comma);
-                    }
-                    sb.Append(names[i]);
+                    sb.Append('(');
                 }
 
-                sb.Append(SqlFragments.CloseParen);
+                for (var start = 0; start < names.Length; start += groupSize)
+                {
+                    if (start > 0)
+                    {
+                        sb.Append(SqlFragments.Or);
+                    }
+
+                    sb.Append(wrappedColumnName);
+                    sb.Append(SqlFragments.In);
+                    var end = Math.Min(start + groupSize, names.Length);
+                    for (var i = start; i < end; i++)
+                    {
+                        if (i > start)
+                        {
+                            sb.Append(SqlFragments.Comma);
+                        }
+                        sb.Append(names[i]);
+                    }
+
+                    sb.Append(SqlFragments.CloseParen);
+                }
+
+                if (grouped)
+                {
+                    sb.Append(')');
+                }
+
                 inCore = sb.ToString();
                 inCache.GetOrAdd(queryKey, _ => inCore);
             }

@@ -8,7 +8,7 @@
 // - Provider-specific:
 //   * PostgreSQL: MACADDR or MACADDR8 type ("08:00:2b:01:02:03")
 //   * Others: Store as VARCHAR or BINARY
-// - ConvertToProvider(): Returns string for PostgreSQL, PhysicalAddress otherwise.
+// - ConvertToProvider(): PhysicalAddress on the Npgsql family, the canonical text otherwise.
 // - TryConvertFromProvider(): Handles MacAddress, string, PhysicalAddress, NpgsqlMacAddress.
 // - Accepts colon-separated, hyphen-separated, or raw hex formats.
 // - Output standardized to colon-separated format.
@@ -16,6 +16,8 @@
 // =============================================================================
 
 using System.Net.NetworkInformation;
+using pengdows.crud.dialects;
+using pengdows.crud.@internal;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.valueobjects;
@@ -73,18 +75,24 @@ namespace pengdows.crud.types.converters;
 ///
 /// // Retrieve and use
 /// var retrieved = await helper.RetrieveOneAsync(device.Id);
-/// Console.WriteLine($"MAC: {retrieved.MacAddress}");  // "08:00:2b:01:02:03"
+/// Console.WriteLine($"MAC: {retrieved.MacAddress}");  // "08:00:2B:01:02:03"
 /// </code>
 /// </example>
 internal sealed class MacAddressConverter : AdvancedTypeConverter<MacAddress>
 {
     protected override object? ConvertToProvider(MacAddress value, SupportedDatabase provider)
     {
-        return provider switch
+        // default(MacAddress) has no address (TableGateway builds its cached templates from a
+        // default entity); bind it as null rather than dereferencing it.
+        if (value.Address is null)
         {
-            SupportedDatabase.PostgreSql => value.ToString(),
-            _ => value.Address
-        };
+            return null;
+        }
+
+        // The Npgsql family gets the PhysicalAddress: its macaddr/macaddr8 handlers bind from it, while a string with
+        // NpgsqlDbType.MacAddr is rejected ("Writing values of 'System.String' is not supported ...", confirmed live).
+        // Every other database has no PhysicalAddress bind, so it gets the canonical colon-separated text.
+        return DatabaseTraits.For(provider).BindsNpgsqlValueTypes ? value.Address : value.ToString();
     }
 
     public override bool TryConvertFromProvider(object value, SupportedDatabase provider, out MacAddress result)
@@ -97,16 +105,9 @@ internal sealed class MacAddressConverter : AdvancedTypeConverter<MacAddress>
 
         if (value is string text)
         {
-            try
-            {
-                result = MacAddress.Parse(text);
-                return true;
-            }
-            catch
-            {
-                result = default!;
-                return false;
-            }
+            // Malformed MAC text is an error with the parser's reason, not "not a MAC address".
+            result = MacAddress.Parse(text);
+            return true;
         }
 
         if (value is PhysicalAddress physical)
@@ -116,14 +117,12 @@ internal sealed class MacAddressConverter : AdvancedTypeConverter<MacAddress>
         }
 
         var type = value.GetType();
-        if (type.FullName?.Contains("NpgsqlMacAddress", StringComparison.OrdinalIgnoreCase) == true)
+        // By shape (an Address property of PhysicalAddress), not by type name (DRY-010).
+        if (ProviderMembers.Getter<PhysicalAddress?>(type, "Address") is { } getAddress &&
+            getAddress(value) is { } address)
         {
-            var addressProp = type.GetProperty("Address");
-            if (addressProp?.GetValue(value) is PhysicalAddress address)
-            {
-                result = new MacAddress(address);
-                return true;
-            }
+            result = new MacAddress(address);
+            return true;
         }
 
         result = default!;

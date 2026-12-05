@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Buffers.Binary;
 using System.IO;
@@ -63,10 +64,11 @@ public class AdvancedTypeConverterTests
     [Fact]
     public void CidrConverter_ShouldFailOnMissingPrefix()
     {
+        // A malformed CIDR is an error with the parser's reason, not a silent "not a CIDR".
         var converter = new CidrConverter();
-        var success = converter.TryConvertFromProvider("192.168.1.1", SupportedDatabase.PostgreSql, out var result);
 
-        Assert.False(success);
+        Assert.Throws<FormatException>(() =>
+            converter.TryConvertFromProvider("192.168.1.1", SupportedDatabase.PostgreSql, out _));
     }
 
     [Fact]
@@ -92,15 +94,17 @@ public class AdvancedTypeConverterTests
     }
 
     [Fact]
-    public void MacAddressConverter_ToProviderValue_FormatsText()
+    public void MacAddressConverter_ToProviderValue_PostgreSqlReturnsPhysicalAddress()
     {
+        // PostgreSQL now gets the underlying PhysicalAddress like every other provider: Npgsql
+        // rejects a string with NpgsqlDbType.MacAddr (confirmed live, BP-112).
         var converter = new MacAddressConverter();
         var physical = new PhysicalAddress(new byte[] { 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF });
         var mac = new MacAddress(physical);
 
         var providerValue = converter.ToProviderValue(mac, SupportedDatabase.PostgreSql);
 
-        Assert.Equal("AA:BB:CC:DD:EE:FF", providerValue);
+        Assert.Equal(physical, providerValue);
     }
 
     #endregion
@@ -164,7 +168,9 @@ public class AdvancedTypeConverterTests
 
         Assert.True(success);
         Assert.Equal(4326, result.Srid);
-        Assert.True(result.WellKnownBinary.Span.SequenceEqual(wkb));
+        // TYPE-002: WellKnownBinary is plain WKB (SRID flag and bytes removed); the SRID is Srid.
+        Assert.Equal(wkb.Length - 4, result.WellKnownBinary.Length);
+        Assert.Equal(wkb, converter.ToProviderValue(result, SupportedDatabase.PostgreSql));
     }
 
     [Fact]
@@ -215,15 +221,17 @@ public class AdvancedTypeConverterTests
     }
 
     [Fact]
-    public void GeometryConverter_ToProviderValue_MySqlWithWkt_ReturnsUtf8Bytes()
+    public void GeometryConverter_ToProviderValue_MySqlWithWkt_ReturnsSridPrefixedWkb()
     {
-        var geometry = Geometry.FromWellKnownText("POINT(1 2)", 0);
+        // MySQL's internal format: 4-byte little-endian SRID, then WKB (encoded from the WKT).
         var converter = new GeometryConverter();
+        var geometry = Geometry.FromWellKnownText("POINT(1 2)", 0);
 
-        var providerValue = converter.ToProviderValue(geometry, SupportedDatabase.MySql) as byte[];
+        var providerValue = converter.ToProviderValue(geometry, SupportedDatabase.MySql);
 
-        Assert.NotNull(providerValue);
-        Assert.Equal("POINT(1 2)", Encoding.UTF8.GetString(providerValue!));
+        Assert.Equal(new byte[] { 0, 0, 0, 0, 1, 1, 0, 0, 0 }
+            .Concat(BitConverter.GetBytes(1.0)).Concat(BitConverter.GetBytes(2.0)).ToArray(),
+            Assert.IsType<byte[]>(providerValue));
     }
 
     [Fact]
@@ -246,9 +254,9 @@ public class AdvancedTypeConverterTests
         var geometry = Geometry.FromGeoJson(geoJson, 4326);
         var converter = new GeometryConverter();
 
-        var providerValue = converter.ToProviderValue(geometry, SupportedDatabase.PostgreSql);
+        // TYPE-002: GeoJSON text can't be bound as bytea (verified live on PostGIS).
 
-        Assert.Equal(geoJson, providerValue);
+        Assert.Throws<NotSupportedException>(() => converter.ToProviderValue(geometry, SupportedDatabase.PostgreSql));
     }
 
     [Fact]
@@ -291,9 +299,54 @@ public class AdvancedTypeConverterTests
         var success = converter.TryConvertFromProvider(iso, SupportedDatabase.PostgreSql, out var result);
 
         Assert.True(success);
-        Assert.Equal(2, result.Months);
+        Assert.Equal(14, result.Months); // 1 year + 2 months
         Assert.Equal(3, result.Days);
         Assert.True(result.Microseconds > 0);
+    }
+
+    [Fact]
+    public void PostgreSqlIntervalConverter_ShouldConvertFromPostgreSqlVerboseString()
+    {
+        var converter = new PostgreSqlIntervalConverter();
+
+        var success = converter.TryConvertFromProvider(
+            "1 year 2 mons 3 days 04:05:06.123456",
+            SupportedDatabase.PostgreSql,
+            out var result);
+
+        Assert.True(success);
+        Assert.Equal(14, result.Months);
+        Assert.Equal(3, result.Days);
+        Assert.Equal(14_706_123_456, result.Microseconds);
+    }
+
+    [Theory]
+    [InlineData("P2Y", 24, 0)]
+    [InlineData("P1Y6M", 18, 0)]
+    [InlineData("P2W", 0, 14)]
+    [InlineData("P1W3D", 0, 10)]
+    public void PostgreSqlIntervalConverter_ParsesYearsAndWeeks(string iso, int months, int days)
+    {
+        var converter = new PostgreSqlIntervalConverter();
+
+        Assert.True(converter.TryConvertFromProvider(iso, SupportedDatabase.PostgreSql, out var result));
+        Assert.Equal(months, result.Months);
+        Assert.Equal(days, result.Days);
+    }
+
+    [Fact]
+    public void PostgreSqlIntervalConverter_YugabyteDb_ConvertsLikePostgreSql()
+    {
+        // YugabyteDB uses Npgsql and the same interval mapping; handing Npgsql the raw
+        // PostgreSqlInterval struct is rejected at write time.
+        var converter = new PostgreSqlIntervalConverter();
+        var interval = new PostgreSqlInterval(0, 2, 90_000_000);
+
+        var yugabyte = converter.ToProviderValue(interval, SupportedDatabase.YugabyteDb);
+        var postgres = converter.ToProviderValue(interval, SupportedDatabase.PostgreSql);
+
+        Assert.IsNotType<PostgreSqlInterval>(yugabyte);
+        Assert.Equal(postgres, yugabyte);
     }
 
     [Fact]
@@ -354,15 +407,25 @@ public class AdvancedTypeConverterTests
     }
 
     [Fact]
-    public void IntervalConverter_ShouldTreatInvalidStringAsZero()
+    public void IntervalConverter_ShouldRejectInvalidString()
+    {
+        // Malformed text is an error that does not echo the stored value.
+        var converter = new PostgreSqlIntervalConverter();
+        var ex = Assert.Throws<FormatException>(() =>
+            converter.TryConvertFromProvider("invalid", SupportedDatabase.PostgreSql, out _));
+
+        Assert.DoesNotContain("invalid", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IntervalConverter_ShouldRejectMalformedIsoString()
     {
         var converter = new PostgreSqlIntervalConverter();
-        var success = converter.TryConvertFromProvider("invalid", SupportedDatabase.PostgreSql, out var result);
 
-        Assert.True(success);
-        Assert.Equal(0, result.Months);
-        Assert.Equal(0, result.Days);
-        Assert.Equal(0, result.Microseconds);
+        var ex = Assert.Throws<FormatException>(() =>
+            converter.TryConvertFromProvider("Pnot-an-interval", SupportedDatabase.PostgreSql, out _));
+
+        Assert.DoesNotContain("Pnot-an-interval", ex.Message, StringComparison.Ordinal);
     }
 
     #endregion
@@ -433,7 +496,7 @@ public class AdvancedTypeConverterTests
         Assert.IsType<MemoryStream>(result);
 
         var buffer = new byte[5];
-        result.Read(buffer, 0, 5);
+        result.ReadExactly(buffer, 0, 5);
         Assert.Equal(bytes, buffer);
     }
 
@@ -460,7 +523,7 @@ public class AdvancedTypeConverterTests
         Assert.True(success);
         Assert.IsType<MemoryStream>(result);
         var buffer = new byte[4];
-        result.Read(buffer, 0, 4);
+        result.ReadExactly(buffer, 0, 4);
         Assert.Equal(bytes, buffer);
     }
 
@@ -475,7 +538,7 @@ public class AdvancedTypeConverterTests
         Assert.True(success);
         Assert.IsType<MemoryStream>(result);
         var buffer = new byte[3];
-        result.Read(buffer, 0, 3);
+        result.ReadExactly(buffer, 0, 3);
         Assert.Equal(new byte[] { 2, 3, 4 }, buffer);
     }
 
@@ -518,8 +581,8 @@ public class AdvancedTypeConverterTests
         var stream = new NonSeekableStream(new byte[] { 1, 2, 3 });
         var result = converter.ToProviderValue(stream, SupportedDatabase.SqlServer);
 
-        Assert.Same(stream, result);
-        // Just verify it doesn't throw on non-seekable stream
+        // A non-seekable stream is read from where it is, without seeking.
+        Assert.Equal(new byte[] { 1, 2, 3 }, result);
     }
 
     [Fact]
@@ -599,13 +662,13 @@ public class AdvancedTypeConverterTests
     }
 
     [Fact]
-    public void ClobStreamConverter_ToProviderValue_ReturnsInputValue()
+    public void ClobStreamConverter_ToProviderValue_IsTheText()
     {
         var converter = new ClobStreamConverter();
         var reader = new StringReader("test");
         var result = converter.ToProviderValue(reader, SupportedDatabase.Oracle);
 
-        Assert.Same(reader, result);
+        Assert.Equal("test", result);
     }
 
     #endregion
@@ -738,13 +801,26 @@ public class AdvancedTypeConverterTests
         var providerObj = new object();
         geometry = geometry.WithProviderValue(providerObj);
 
-        var result = converter.ToProviderValue(geometry, SupportedDatabase.SqlServer);
+        var result = converter.ToProviderValue(geometry, SupportedDatabase.PostgreSql);
 
         Assert.Same(providerObj, result);
     }
 
     [Fact]
-    public void BlobStreamConverter_ToProviderValue_ShouldResetPosition()
+    public void GeometryConverter_ToProviderValue_SqlServer_WritesWkbEvenWithAProviderValue()
+    {
+        // SQL Server's gateway SQL builds the instance from SRID-prefixed WKB (TYPE-002), so a
+        // provider object is not passed through.
+        var converter = new GeometryConverter();
+        var geometry = Geometry.FromWellKnownText("POINT(1 2)", 0).WithProviderValue(new object());
+
+        var result = converter.ToProviderValue(geometry, SupportedDatabase.SqlServer);
+
+        Assert.IsType<byte[]>(result);
+    }
+
+    [Fact]
+    public void BlobStreamConverter_ToProviderValue_IsTheBytesFromTheBeginning()
     {
         var converter = new BlobStreamConverter();
         var stream = new MemoryStream(new byte[] { 1, 2, 3 });
@@ -752,8 +828,7 @@ public class AdvancedTypeConverterTests
 
         var result = converter.ToProviderValue(stream, SupportedDatabase.SqlServer);
 
-        Assert.Same(stream, result);
-        Assert.Equal(0, stream.Position); // Should be reset to beginning
+        Assert.Equal(new byte[] { 1, 2, 3 }, result);
     }
 
     #endregion
@@ -904,4 +979,5 @@ public class AdvancedTypeConverterTests
             base.Dispose(disposing);
         }
     }
+
 }

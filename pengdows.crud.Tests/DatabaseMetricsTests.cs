@@ -9,12 +9,85 @@ using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 using pengdows.crud.fakeDb;
 using pengdows.crud.metrics;
+using pengdows.crud.@internal;
 using Xunit;
 
 namespace pengdows.crud.Tests;
 
 public class DatabaseMetricsTests
 {
+    [Fact]
+    public void BrokenSharedConnection_LeavesTheLeaseCountsUnchanged()
+    {
+        // SQLite :memory: is SingleConnection: the shared connection is one lease for the context's lifetime,
+        // so the provider breaking it, and handing it back, change no counts (they come from leases).
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Data Source=:memory:;EmulatedProduct=Sqlite",
+            EnableMetrics = true
+        };
+        using var context = new DatabaseContext(config, factory);
+
+        var tracked = context.GetConnection(ExecutionType.Write);
+        tracked.Open();
+        var underlying = (fakeDbConnection)((IInternalConnectionWrapper)tracked).UnderlyingConnection;
+        var before = context.Metrics;
+
+        underlying.BreakConnection();
+        context.CloseAndDisposeConnection(tracked);
+
+        var after = context.Metrics;
+        Assert.Equal(1, after.ConnectionsCurrent);
+        Assert.Equal(before.ConnectionsOpened, after.ConnectionsOpened);
+        Assert.Equal(before.ConnectionsClosed, after.ConnectionsClosed);
+    }
+
+    // COR-010: open and close durations were whole milliseconds (Stopwatch.ElapsedMilliseconds), so
+    // a pooled open or close, which takes microseconds, recorded 0 and was dropped: the averages only
+    // ever saw slow opens.
+    [Fact]
+    public async Task Metrics_SubMillisecondOpenAndClose_AreRecorded()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Data Source=test;EmulatedProduct=SqlServer",
+            DbMode = DbMode.Standard,
+            EnableMetrics = true
+        };
+        await using var context = new DatabaseContext(config, factory);
+
+        // 200 operations: the average is exponentially weighted, so a slow first open (JIT, a loaded host)
+        // fades. Do not assert an upper bound: scheduling and host load can legitimately make a fake
+        // provider operation exceed one millisecond. The contract is that fractional durations are
+        // retained and recorded, not that every test host runs the operation in under one millisecond.
+        for (var i = 0; i < 200; i++)
+        {
+            await using var sc = context.CreateSqlContainer("UPDATE t SET a = 1");
+            await sc.ExecuteNonQueryAsync();
+        }
+
+        Assert.True(context.Metrics.AvgConnectionOpenMs > 0, $"open {context.Metrics.AvgConnectionOpenMs}");
+        Assert.True(context.Metrics.AvgConnectionCloseMs > 0, $"close {context.Metrics.AvgConnectionCloseMs}");
+    }
+
+    [Fact]
+    public void ConnectionDurations_RecordedInFractionsOfAMillisecond_AreAveragedWithoutRoundingToWholeMilliseconds()
+    {
+        var collector = new MetricsCollector(MetricsOptions.Default);
+
+        for (var i = 0; i < 20; i++)
+        {
+            collector.RecordConnectionOpenDuration(0.25d);
+            collector.RecordConnectionCloseDuration(0.5d);
+        }
+
+        var snapshot = collector.CreateSnapshot();
+        Assert.Equal(0.25d, snapshot.AvgConnectionOpenMs, 6);
+        Assert.Equal(0.5d, snapshot.AvgConnectionCloseMs, 6);
+    }
+
     [Fact]
     public async Task ExecuteNonQueryAsync_UpdatesMetricsOnSuccess()
     {
@@ -33,7 +106,99 @@ public class DatabaseMetricsTests
         Assert.Equal(1, result);
         var metrics = context.Metrics;
         Assert.Equal(1, metrics.CommandsExecuted);
-        Assert.True(metrics.RowsAffectedTotal >= 1);
+        // Exactly once: ExecuteNonQueryAsync counted the rows in CommandSucceeded and again in
+        // RecordRowsAffected (found 2026-10-04).
+        Assert.Equal(1, metrics.RowsAffectedTotal);
+    }
+
+    // CORE-022: one operation counts exactly one lease acquired and released. MetricsCollector.ConnectionOpened()
+    // propagating to the parent collector increments two distinct collectors (role and aggregate) once each, which
+    // is roll-up, not duplication; this locks in the exact (not merely nonnegative) counts.
+    [Fact]
+    public async Task Metrics_ConnectionOpenClose_CountsExactlyOncePerOperation()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Server=metricscount;Database=test;EmulatedProduct=SqlServer",
+            DbMode = DbMode.Standard,
+            EnableMetrics = true
+        };
+        await using var context = new DatabaseContext(config, factory);
+
+        // Construction's dialect-detection connection is not a lease, so it is not counted.
+        Assert.Equal(0, context.Metrics.ConnectionsOpened);
+        Assert.Equal(0, context.Metrics.ConnectionsClosed);
+        Assert.Equal(0, context.Metrics.ConnectionsCurrent);
+
+        await using (var container = context.CreateSqlContainer("SELECT 1"))
+        {
+            await container.ExecuteNonQueryAsync();
+        }
+
+        // Exactly one lease acquired and released — not two (which a double-count bug would produce).
+        Assert.Equal(1, context.Metrics.ConnectionsOpened);
+        Assert.Equal(1, context.Metrics.ConnectionsClosed);
+        Assert.Equal(0, context.Metrics.ConnectionsCurrent);
+    }
+
+    // A connection that fails to open still had a lease: it is acquired and released once, so the counts stay
+    // matched (one acquired, one released) and nothing is left counted as current.
+    [Fact]
+    public async Task Metrics_ConnectionFailsToOpen_ReleasesItsLease()
+    {
+        var factory = fakeDbFactory.CreateFailingFactoryWithSkip(SupportedDatabase.SqlServer,
+            ConnectionFailureMode.FailOnOpen);
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Server=metrics-failopen;Database=test;EmulatedProduct=SqlServer",
+            DbMode = DbMode.Standard,
+            EnableMetrics = true
+        };
+        await using var context = new DatabaseContext(config, factory);
+
+        Assert.Equal(0, context.Metrics.ConnectionsOpened);
+        Assert.Equal(0, context.Metrics.ConnectionsClosed);
+
+        await using var container = context.CreateSqlContainer("SELECT 1");
+        await Assert.ThrowsAnyAsync<Exception>(() => container.ExecuteNonQueryAsync().AsTask());
+
+        Assert.Equal(1, context.Metrics.ConnectionsOpened);
+        Assert.Equal(1, context.Metrics.ConnectionsClosed);
+        Assert.Equal(0, context.Metrics.ConnectionsCurrent);
+    }
+
+    // A connection that breaks while held is still leased until it is handed back; handing it back releases the
+    // lease once, and disposing it again does not release it twice.
+    [Fact]
+    public void Metrics_ConnectionBreaksWhileHeld_ReleasesExactlyOnce()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Server=metrics-break;Database=test;EmulatedProduct=SqlServer",
+            DbMode = DbMode.Standard,
+            EnableMetrics = true
+        };
+        using var context = new DatabaseContext(config, factory);
+
+        var conn = context.GetConnection(ExecutionType.Write);
+        conn.Open();
+        Assert.Equal(1, context.Metrics.ConnectionsOpened);
+        Assert.Equal(0, context.Metrics.ConnectionsClosed);
+        Assert.Equal(1, context.Metrics.ConnectionsCurrent);
+
+        var underlying = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)conn).UnderlyingConnection;
+        underlying.BreakConnection();
+        Assert.Equal(0, context.Metrics.ConnectionsClosed);
+        Assert.Equal(1, context.Metrics.ConnectionsCurrent);
+
+        context.CloseAndDisposeConnection(conn);
+        conn.Dispose();
+
+        Assert.Equal(1, context.Metrics.ConnectionsOpened);
+        Assert.Equal(1, context.Metrics.ConnectionsClosed);
+        Assert.Equal(0, context.Metrics.ConnectionsCurrent);
     }
 
     [Fact]
@@ -106,6 +271,36 @@ public class DatabaseMetricsTests
         var metrics = context.Metrics;
         Assert.Equal(2, metrics.RowsReadTotal);
         Assert.Equal(1, metrics.CommandsExecuted);
+    }
+
+    [Fact]
+    public async Task ExecuteReaderAsync_ExposesReaderLatencyComponents()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        var connection = new fakeDbConnection();
+        factory.Connections.Add(connection);
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Data Source=:memory:",
+            EnableMetrics = true
+        };
+        await using var context = new DatabaseContext(config, factory);
+        connection.EnqueueReaderResult(new[]
+        {
+            new Dictionary<string, object?> { { "value", 1 } }
+        });
+
+        await using var reader = await context.CreateSqlContainer("SELECT value FROM data").ExecuteReaderAsync();
+        await Task.Delay(10);
+        Assert.True(await reader.ReadAsync());
+        await Task.Delay(10);
+        await reader.DisposeAsync();
+
+        var metrics = context.Metrics;
+        Assert.True(metrics.AvgReaderTimeToFirstRowMs > 0d);
+        Assert.True(metrics.AvgReaderConsumptionMs > 0d);
+        Assert.True(metrics.AvgReaderLeaseMs > 0d);
+        Assert.True(metrics.Read.AvgReaderLeaseMs > 0d);
     }
 
     [Fact]

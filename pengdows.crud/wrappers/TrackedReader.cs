@@ -25,23 +25,104 @@
 using System;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using pengdows.crud.@internal;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 
 namespace pengdows.crud.wrappers;
 
-internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInternalTrackedReader
+internal sealed class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInternalTrackedReader
 {
     private readonly ITrackedConnection _connection;
     private readonly IAsyncDisposable _connectionLocker;
+    private readonly IAsyncDisposable? _contextLocker;
+    // DbMode.SingleConnection transaction gate held by an ordinary reader for its lifetime.
+    private readonly IAsyncDisposable? _singleConnectionTransactionGate;
     private DbCommand? _command;
     private readonly DbDataReader _reader;
     private readonly bool _shouldCloseConnection;
     private readonly MetricsCollector? _metricsCollector;
     private readonly IReaderLifetimeListener? _lifetimeListener;
     private long _rowsRead;
+    private readonly TimeProvider _timeProvider;
+    private readonly long _leaseStartTimestamp;
+    private long _firstRowTimestamp;
     private int _metricsRecorded;
+
+    // What the reader takes from its dialect (read-failure translator, unreadable-value predicate, unresolved-column dialect,
+    // coercion options), shared by every reader of the dialect: one reference here instead of four.
+    private readonly ReaderDialectProfile _profile;
+
+    // SqlDialect.ReadsInt64ThroughGetValue: Informix.Net.Core's GetInt64 rejects BIGSERIAL.
+    private readonly bool _readsInt64ThroughGetValue;
+
+    // SqlDialect.ReportsOutOfRangeDecimalAsNull: Informix.Net.Core returns null for an out-of-range DECIMAL.
+    private readonly bool _reportsOutOfRangeDecimalAsNull;
+
+    /// <summary>
+    /// True when this reader was opened with <see cref="CommandBehavior.SequentialAccess"/> (gateway
+    /// hydration, DEC-013): a column before the last one read can't be read again in the same row.
+    /// </summary>
+    internal bool IsSequentialAccess { get; init; }
+
+    // The profile's UnresolvedColumnDialect (SqlDialect.ReadsUnresolvedColumns, TYPE-016): per ordinal, the Type the dialect reads
+    // a column the provider reports no field type for as, or NotUnresolved; resolved once, since a tracked reader never moves
+    // to another result set.
+
+    // SqlDialect.ReadsResolvedColumnsByDataTypeName, read once: only then can a column the provider
+    // reports a type for be one the dialect reads itself, so typed reads test this flag alone.
+    private readonly bool _readsResolvedColumnsByDataTypeName;
+
+    private object?[]? _unresolvedColumnTypes;
+    private static readonly object NotUnresolved = new();
+
+    private Type? UnresolvedColumnType(int i)
+    {
+        if (_profile.UnresolvedColumnDialect is null)
+        {
+            return null;
+        }
+
+        var cache = _unresolvedColumnTypes ??= new object?[_reader.FieldCount];
+        var entry = cache[i];
+        if (entry is null)
+        {
+            entry = (_profile.UnresolvedColumnDialect.ReadsResolvedColumnsByDataTypeName || ProviderFieldTypeIsUnknown(i)
+                ? _profile.UnresolvedColumnDialect.GetUnresolvedColumnType(_reader.GetDataTypeName(i))
+                : null) ?? NotUnresolved;
+            cache[i] = entry;
+        }
+
+        return entry as Type;
+    }
+
+    // SqlClient returns null for a CLR type whose assembly isn't loaded; Npgsql throws for a type it
+    // has no handler for (PostGIS without NetTopologySuite).
+    private bool ProviderFieldTypeIsUnknown(int i)
+    {
+        try
+        {
+            return _reader.GetFieldType(i) is null;
+        }
+        catch (InvalidCastException)
+        {
+            return true;
+        }
+    }
+
+    private DataMappingException? UnreadableValue(int i, Exception exception) =>
+        _profile.IsUnreadableStoredValue?.Invoke(exception) == true
+            ? new DataMappingException(
+                $"Could not read column '{_reader.GetName(i)}': the stored value has no .NET representation ({exception.Message})",
+                SupportedDatabase.Unknown, exception)
+            : null;
+
+    private OverflowException OutOfRangeDecimal(int i) =>
+        new($"Column '{_reader.GetName(i)}' holds a value outside System.Decimal's range; the provider returned no value for it.");
 
     internal TrackedReader(
         DbDataReader reader,
@@ -50,11 +131,52 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
         bool shouldCloseConnection,
         DbCommand? command = null,
         MetricsCollector? metricsCollector = null,
-        IReaderLifetimeListener? lifetimeListener = null)
+        IReaderLifetimeListener? lifetimeListener = null,
+        IAsyncDisposable? contextLocker = null,
+        IAsyncDisposable? singleConnectionTransactionGate = null,
+        Func<Exception, Exception?>? readFailureTranslator = null,
+        bool readsInt64ThroughGetValue = false,
+        bool reportsOutOfRangeDecimalAsNull = false,
+        Func<Exception, bool>? isUnreadableStoredValue = null,
+        SqlDialect? unresolvedColumnDialect = null,
+        TypeCoercionOptions? coercionOptions = null,
+        TimeProvider? timeProvider = null)
+        : this(reader, connection, connectionLocker, shouldCloseConnection,
+            new ReaderDialectProfile(readFailureTranslator, isUnreadableStoredValue, unresolvedColumnDialect,
+                coercionOptions ?? TypeCoercionOptions.Default),
+            command, metricsCollector, lifetimeListener, contextLocker, singleConnectionTransactionGate,
+            readsInt64ThroughGetValue, reportsOutOfRangeDecimalAsNull, timeProvider)
     {
+    }
+
+    internal TrackedReader(
+        DbDataReader reader,
+        ITrackedConnection connection,
+        IAsyncDisposable connectionLocker,
+        bool shouldCloseConnection,
+        ReaderDialectProfile profile,
+        DbCommand? command = null,
+        MetricsCollector? metricsCollector = null,
+        IReaderLifetimeListener? lifetimeListener = null,
+        IAsyncDisposable? contextLocker = null,
+        IAsyncDisposable? singleConnectionTransactionGate = null,
+        bool readsInt64ThroughGetValue = false,
+        bool reportsOutOfRangeDecimalAsNull = false,
+        TimeProvider? timeProvider = null)
+    {
+        _timeProvider = MetricsClock.Resolve(timeProvider);
+        // The lease start and the first-row time only feed the metrics collector, and reading the clock costs
+        // about as much as the rest of constructing a reader, so nothing is read when there is no collector.
+        _leaseStartTimestamp = metricsCollector != null ? _timeProvider.GetTimestamp() : 0;
+        _profile = profile;
+        _readsResolvedColumnsByDataTypeName = profile.UnresolvedColumnDialect is { ReadsResolvedColumnsByDataTypeName: true };
+        _reportsOutOfRangeDecimalAsNull = reportsOutOfRangeDecimalAsNull;
+        _readsInt64ThroughGetValue = readsInt64ThroughGetValue;
         _reader = reader;
         _connection = connection;
         _connectionLocker = connectionLocker;
+        _contextLocker = contextLocker;
+        _singleConnectionTransactionGate = singleConnectionTransactionGate;
         _shouldCloseConnection = shouldCloseConnection;
         _command = command;
         _metricsCollector = metricsCollector;
@@ -63,11 +185,38 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
 
     DbDataReader IInternalTrackedReader.InnerReader => _reader;
     DbCommand? IInternalTrackedReader.InnerCommand => _command;
+    Type? IInternalTrackedReader.GetUnresolvedColumnType(int ordinal) => UnresolvedColumnType(ordinal);
+
+    object IInternalTrackedReader.ReadUnresolvedColumn(IDataRecord record, int ordinal, Type type) =>
+        record.IsDBNull(ordinal) ? DBNull.Value
+        : _profile.UnresolvedColumnDialect is { } dialect ? dialect.ReadUnresolvedColumn(record, ordinal, type)
+        : UnresolvedColumnReader.Read(record, ordinal, type);
+    TypeCoercionOptions IInternalTrackedReader.CoercionOptions => _profile.CoercionOptions;
+
+    Func<IDataRecord, int, Type, object> IInternalTrackedReader.UnresolvedColumnReadDelegate =>
+        _profile.UnresolvedColumnDialect?.UnresolvedColumnReadDelegate ?? SqlDialect.DefaultUnresolvedColumnReader;
 
     protected override void DisposeManaged()
     {
+        // BP-110 (3.0 CORE-021): every phase below owns a distinct resource (reader, command,
+        // connection — which releases the governor slot, three lock layers, lifetime-listener
+        // notification). An exception from an early phase must not skip the later ones — that
+        // would leak whatever came after the throw. Each phase is attempted regardless of prior
+        // failures; the first exception encountered is preserved and rethrown once everything
+        // has been attempted, matching SafeAsyncDisposableBase's own continue-on-failure principle.
         RecordMetricsOnce();
-        _reader.Dispose();
+
+        Exception? first = null;
+
+        try
+        {
+            _reader.Dispose();
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
         // DisposeCommand() handles command disposal (clears params, nulls connection, disposes)
         // Do NOT call _command?.Dispose() directly here - it would double-dispose
         try
@@ -77,16 +226,65 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
         catch (NullReferenceException ex) when (ShouldSuppressMySqlDataDisposeNullReference(ex))
         {
             // MySql.Data can also null-ref while disposing a prepared MySqlCommand
-            // after EOF. Treat that provider bug as successful cleanup on async paths.
+            // after EOF. Treat that provider bug as successful cleanup.
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
         }
 
         if (_shouldCloseConnection)
         {
-            _connection.Dispose();
+            try
+            {
+                _connection.Dispose();
+            }
+            catch (Exception ex)
+            {
+                first ??= ex;
+            }
         }
 
-        DisposeLockerSynchronously();
-        _lifetimeListener?.OnReaderDisposed();
+        try
+        {
+            DisposeLockerSynchronously(_connectionLocker);
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        try
+        {
+            DisposeLockerSynchronously(_contextLocker);
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        try
+        {
+            DisposeLockerSynchronously(_singleConnectionTransactionGate);
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        try
+        {
+            _lifetimeListener?.OnReaderDisposed();
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        if (first != null)
+        {
+            ExceptionDispatchInfo.Capture(first).Throw();
+        }
     }
 
     /// <summary>
@@ -98,9 +296,19 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
     /// </remarks>
     public bool Read()
     {
-        if (_reader.Read())
+        bool hasRow;
+        try
         {
-            Interlocked.Increment(ref _rowsRead);
+            hasRow = _reader.Read();
+        }
+        catch (Exception ex) when (TranslateReadFailure(ex) is { } translated)
+        {
+            throw translated;
+        }
+
+        if (hasRow)
+        {
+            RecordRow();
             return true;
         }
 
@@ -146,6 +354,22 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
 
     public decimal GetDecimal(int i)
     {
+        if (_reportsOutOfRangeDecimalAsNull)
+        {
+            // The driver reports an out-of-range decimal as a null GetValue; a value it did return is the decimal, so
+            // it is not read a second time.
+            var stored = _reader.GetValue(i);
+            if (stored is null)
+            {
+                throw OutOfRangeDecimal(i);
+            }
+
+            if (stored is decimal whole)
+            {
+                return whole;
+            }
+        }
+
         return _reader.GetDecimal(i);
     }
 
@@ -171,6 +395,11 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
 
     public long GetInt64(int i)
     {
+        if (_readsInt64ThroughGetValue && _reader.GetValue(i) is long value)
+        {
+            return value;
+        }
+
         return _reader.GetInt64(i);
     }
 
@@ -186,16 +415,79 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
 
     public string GetString(int i)
     {
-        return _reader.GetString(i);
+        try
+        {
+            return _reader.GetString(i);
+        }
+        catch (Exception ex) when (UnreadableValue(i, ex) is { } unreadable)
+        {
+            throw unreadable;
+        }
+    }
+
+    /// <summary>
+    /// A value type with no IDataRecord getter read without boxing (PERF-020), for a column whose
+    /// field type is <typeparamref name="T"/>. A provider that refuses the typed read is read
+    /// through <see cref="GetValue"/>; an unreadable stored value fails as it does there.
+    /// </summary>
+    internal T ReadFieldValue<T>(int i)
+    {
+        // A column the dialect reads itself (DuckDB's INTERVAL, TYPE-022) bypasses the provider's
+        // conversion.
+        if (_readsResolvedColumnsByDataTypeName && UnresolvedColumnType(i) is not null)
+        {
+            return (T)GetValue(i);
+        }
+
+        try
+        {
+            return _reader.GetFieldValue<T>(i);
+        }
+        catch (Exception ex) when ((ex is InvalidCastException or NotSupportedException)
+                                   && (UnreadableValue(i, ex) is null))
+        {
+            return (T)GetValue(i);
+        }
+        catch (Exception ex) when (UnreadableValue(i, ex) is { } unreadable)
+        {
+            throw unreadable;
+        }
     }
 
     public object GetValue(int i)
     {
+        if (UnresolvedColumnType(i) is { } unresolvedType)
+        {
+            return _reader.IsDBNull(i)
+                ? DBNull.Value
+                : _profile.UnresolvedColumnDialect!.ReadUnresolvedColumn(_reader, i, unresolvedType);
+        }
+
         try
         {
-            return _reader.GetValue(i);
+            var value = _reader.GetValue(i);
+            if (_reportsOutOfRangeDecimalAsNull && value is null)
+            {
+                throw OutOfRangeDecimal(i);
+            }
+
+            return value!;
         }
-        catch (Exception)
+        catch (InvalidCastException) when (ProviderValueFieldReader.TryReadNullableElementArray(_reader, i, out var array))
+        {
+            // Npgsql refuses some arrays as non-nullable elements (Spanner, TYPE-002).
+            return array;
+        }
+        catch (OverflowException) when (WideIntegerFieldReader.TryReadText(_reader, i, out var wide))
+        {
+            // Snowflake.Data reports a scale-0 NUMBER as Int64 and overflows beyond it.
+            return wide;
+        }
+        catch (OverflowException)
+        {
+            throw;
+        }
+        catch (Exception ex)
         {
             // Npgsql 9 workaround: GetValue() throws for "timestamp without time zone" columns.
             // GetFieldValue<DateTime>() is the supported Npgsql 9 API for these columns.
@@ -209,6 +501,12 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
             }
             catch
             {
+                // Type-name probing is best effort: when the provider cannot report it, fall through to the generic value path.
+            }
+
+            if (UnreadableValue(i, ex) is { } unreadable)
+            {
+                throw unreadable;
             }
 
             throw;
@@ -222,16 +520,29 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
 
     public bool IsDBNull(int i)
     {
-        return _reader.IsDBNull(i);
+        try
+        {
+            return _reader.IsDBNull(i);
+        }
+        catch (Exception ex) when (UnreadableValue(i, ex) is { } unreadable)
+        {
+            throw unreadable;
+        }
     }
 
     public int FieldCount => _reader.FieldCount;
     public object this[int i] => _reader[i];
     public object this[string name] => _reader[name];
 
+    /// <summary>
+    /// Releases this reader's full ownership — command, connection (if owned), locks, governor
+    /// slot, and metrics — identically to <see cref="Dispose"/>. IDataReader.Close() carries the
+    /// same "I'm done with this reader" contract as Dispose() for callers that don't use
+    /// using/await using; leaving anything held here would silently leak past the governed pool.
+    /// </summary>
     public void Close()
     {
-        _reader.Close();
+        Dispose();
     }
 
     public DataTable? GetSchemaTable()
@@ -251,7 +562,12 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
 
     protected override async ValueTask DisposeManagedAsync()
     {
+        // BP-110 (3.0 CORE-021): same continue-on-failure structure as DisposeManaged() above —
+        // an exception from an early phase must not skip the later ones.
         RecordMetricsOnce();
+
+        Exception? first = null;
+
         try
         {
             await _reader.DisposeAsync().ConfigureAwait(false);
@@ -261,6 +577,10 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
             // MySql.Data can null-ref while asynchronously closing prepared statements
             // after the command/connection have already been torn down. Treat that
             // provider bug as equivalent to successful reader cleanup.
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
         }
 
         try
@@ -272,21 +592,76 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
             // MySql.Data can also null-ref while disposing a prepared MySqlCommand
             // after EOF. Treat that provider bug as successful cleanup on async paths.
         }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
 
         if (_shouldCloseConnection)
         {
-            if (_connection is IAsyncDisposable asyncDisposable)
+            try
             {
-                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                if (_connection is IAsyncDisposable asyncDisposable)
+                {
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    _connection.Dispose();
+                }
             }
-            else
+            catch (Exception ex)
             {
-                _connection.Dispose();
+                first ??= ex;
             }
         }
 
-        await _connectionLocker.DisposeAsync().ConfigureAwait(false);
-        _lifetimeListener?.OnReaderDisposed();
+        try
+        {
+            await _connectionLocker.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        try
+        {
+            if (_contextLocker != null)
+            {
+                await _contextLocker.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        try
+        {
+            if (_singleConnectionTransactionGate != null)
+            {
+                await _singleConnectionTransactionGate.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        try
+        {
+            _lifetimeListener?.OnReaderDisposed();
+        }
+        catch (Exception ex)
+        {
+            first ??= ex;
+        }
+
+        if (first != null)
+        {
+            ExceptionDispatchInfo.Capture(first).Throw();
+        }
     }
 
     private bool ShouldSuppressMySqlDataDisposeNullReference(NullReferenceException ex)
@@ -326,14 +701,57 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
     /// </remarks>
     public async ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
     {
-        if (await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        bool hasRow;
+        try
         {
-            Interlocked.Increment(ref _rowsRead);
+            hasRow = await _reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (TranslateReadFailure(ex) is { } translated)
+        {
+            throw translated;
+        }
+
+        if (hasRow)
+        {
+            RecordRow();
             return true;
         }
 
         await DisposeAsync().ConfigureAwait(false); // Auto-dispose when done reading
         return false;
+    }
+
+    // A reader has one consumer, so plain fields suffice, and the clock is read only until the
+    // first row is timestamped: a clock read and two interlocked operations per row cost about
+    // 24 ns/row (PERF-009).
+    private void RecordRow()
+    {
+        if (_metricsCollector != null && _firstRowTimestamp == 0)
+        {
+            _firstRowTimestamp = _timeProvider.GetTimestamp();
+        }
+
+        _rowsRead++;
+    }
+
+    private Exception? TranslateReadFailure(Exception exception)
+    {
+        // TYPE-008: some providers (FirebirdClient, AdoNetCore.AseClient) decode the whole row inside
+        // Read, so a stored value its .NET type can't hold (e.g. a NUMERIC above decimal.MaxValue)
+        // fails here rather than in a getter. Report it like a getter failure.
+        if (exception is OverflowException or InvalidCastException or FormatException)
+        {
+            return new DataMappingException(
+                $"Could not read the next row: a stored value can't be converted to its .NET type ({exception.Message})",
+                SupportedDatabase.Unknown, exception);
+        }
+
+        if (_profile.ReadFailureTranslator == null || exception is OperationCanceledException)
+        {
+            return null;
+        }
+
+        return _profile.ReadFailureTranslator(exception);
     }
 
     public DateTime GetDateTime(int i)
@@ -342,7 +760,7 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
         {
             return _reader.GetDateTime(i);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Npgsql 9 workaround: for "timestamp without time zone" columns,
             // GetDateTime() may throw. GetFieldValue<DateTime>() is the supported API.
@@ -356,6 +774,12 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
             }
             catch
             {
+                // Type-name probing is best effort: when the provider cannot report it, fall through to the generic value path.
+            }
+
+            if (UnreadableValue(i, ex) is { } unreadable)
+            {
+                throw unreadable;
             }
 
             throw;
@@ -384,12 +808,19 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
                 }
                 catch
                 {
+                    // Type-name probing is best effort: when the provider cannot report it, fall through to the generic value path.
                 }
             }
 
-            return type;
+            // SqlClient returns null for a CLR type whose assembly isn't loaded (hierarchyid without
+            // Microsoft.SqlServer.Types); the value is still read, or reported, through GetValue.
+            return type ?? UnresolvedColumnType(i) ?? typeof(object);
         }
-        catch (Exception)
+        catch (InvalidCastException) when (UnresolvedColumnType(i) is { } unresolvedType)
+        {
+            return unresolvedType;
+        }
+        catch (Exception ex)
         {
             // Npgsql 9 workaround: some types (like timestamp) are not supported via standard GetFieldType
             try
@@ -402,6 +833,14 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
             }
             catch
             {
+                // Type-name probing is best effort: when the provider cannot report it, fall through to the generic value path.
+            }
+
+            // A type the provider has no handler for (an extension type Npgsql can't read) is reported
+            // as object; reading it then fails as a DataMappingException naming the column.
+            if (ex is InvalidCastException)
+            {
+                return typeof(object);
             }
 
             throw;
@@ -430,6 +869,9 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
             _metricsCollector.RecordRowsRead(_rowsRead);
         }
 
+        _metricsCollector.RecordReaderDurations(_leaseStartTimestamp, Volatile.Read(ref _firstRowTimestamp),
+            _timeProvider.GetTimestamp());
+
         var affected = _reader.RecordsAffected;
         if (affected > 0)
         {
@@ -437,20 +879,20 @@ internal class TrackedReader : SafeAsyncDisposableBase, ITrackedReader, IInterna
         }
     }
 
-    private void DisposeLockerSynchronously()
+    private static void DisposeLockerSynchronously(IAsyncDisposable? locker)
     {
-        if (_connectionLocker == null)
+        if (locker == null)
         {
             return;
         }
 
-        if (_connectionLocker is IDisposable disposable)
+        if (locker is IDisposable disposable)
         {
             disposable.Dispose();
             return;
         }
 
-        Task.Run(async () => { await _connectionLocker.DisposeAsync().ConfigureAwait(false); }).GetAwaiter()
+        Task.Run(async () => { await locker.DisposeAsync().ConfigureAwait(false); }).GetAwaiter()
             .GetResult();
     }
 

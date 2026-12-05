@@ -1,32 +1,16 @@
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 
 namespace pengdows.crud.exceptions.translators;
 
+/// <summary>
+/// Each database's translator is declared by its dialect (<see cref="DatabaseTraits"/>, REV-039);
+/// anything without one (Unknown, combined flags) gets <see cref="FallbackExceptionTranslator"/>.
+/// </summary>
 internal sealed class DbExceptionTranslatorRegistry : IDbExceptionTranslatorRegistry
 {
-    private static readonly IDbExceptionTranslator SqlServer = new SqlServerExceptionTranslator();
-    private static readonly IDbExceptionTranslator Postgres = new PostgresExceptionTranslator();
-    private static readonly IDbExceptionTranslator MySql = new MySqlExceptionTranslator();
-    private static readonly IDbExceptionTranslator Sqlite = new SqliteExceptionTranslator();
-    private static readonly IDbExceptionTranslator DuckDb = new DuckDbExceptionTranslator();
-    private static readonly IDbExceptionTranslator Oracle = new OracleExceptionTranslator();
-    private static readonly IDbExceptionTranslator Firebird = new FirebirdExceptionTranslator();
-    private static readonly IDbExceptionTranslator Fallback = new FallbackExceptionTranslator();
-
     public IDbExceptionTranslator Get(SupportedDatabase database)
     {
-        return database switch
-        {
-            SupportedDatabase.SqlServer => SqlServer,
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb or SupportedDatabase.YugabyteDb or
-                SupportedDatabase.AuroraPostgreSql => Postgres,
-            SupportedDatabase.MySql or SupportedDatabase.MariaDb or SupportedDatabase.AuroraMySql or
-                SupportedDatabase.TiDb => MySql,
-            SupportedDatabase.Sqlite => Sqlite,
-            SupportedDatabase.DuckDB => DuckDb,
-            SupportedDatabase.Oracle => Oracle,
-            SupportedDatabase.Firebird => Firebird,
-            _ => Fallback
-        };
+        return DatabaseTraits.For(database).ExceptionTranslator;
     }
 }

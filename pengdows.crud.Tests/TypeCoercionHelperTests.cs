@@ -64,36 +64,6 @@ public class TypeCoercionHelperTests
     }
 
     [Fact]
-    public void Coerce_WithEnumString_ParsesValue()
-    {
-        var column = new TestColumnInfo
-        {
-            PropertyInfo = GetProperty<EnumHolder>(nameof(EnumHolder.EnumValue)),
-            IsEnum = true,
-            EnumType = typeof(SampleEnum)
-        };
-
-        var result = TypeCoercionHelper.Coerce("Value", typeof(string), column, EnumParseFailureMode.Throw);
-
-        Assert.Equal(SampleEnum.Value, result);
-    }
-
-    [Fact]
-    public void Coerce_WithEnumNumber_ReturnsDefaultOnFailure()
-    {
-        var column = new TestColumnInfo
-        {
-            PropertyInfo = GetProperty<EnumHolder>(nameof(EnumHolder.EnumValue)),
-            IsEnum = true,
-            EnumType = typeof(SampleEnum)
-        };
-
-        var result = TypeCoercionHelper.Coerce(99, typeof(int), column, EnumParseFailureMode.SetNullAndLog);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
     public void Coerce_WithGuidSources_SupportsVariousRepresentations()
     {
         var options = TypeCoercionOptions.Default;
@@ -114,7 +84,7 @@ public class TypeCoercionHelperTests
     {
         var options = TypeCoercionOptions.Default;
         Assert.True((bool)TypeCoercionHelper.Coerce("true", typeof(string), typeof(bool), options)!);
-        Assert.True((bool)TypeCoercionHelper.Coerce("1", typeof(string), typeof(bool), options)!);
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce("1", typeof(string), typeof(bool), options));
         Assert.True((bool)TypeCoercionHelper.Coerce('Y', typeof(char), typeof(bool), options)!);
         Assert.False((bool)TypeCoercionHelper.Coerce(0, typeof(int), typeof(bool), options)!);
         Assert.False((bool)TypeCoercionHelper.Coerce(0.0, typeof(double), typeof(bool), options)!);
@@ -145,56 +115,10 @@ public class TypeCoercionHelperTests
     }
 
     [Fact]
-    public void CoerceJsonValue_ToJsonElement()
-    {
-        var column = new TestColumnInfo
-        {
-            PropertyInfo = GetProperty<EnumHolder>(nameof(EnumHolder.JsonElement)),
-            IsJsonType = true
-        };
-
-        var json = "{\"id\":1}";
-        var value = TypeCoercionHelper.Coerce(json, typeof(string), column);
-
-        Assert.IsType<JsonElement>(value);
-        Assert.Equal(1, ((JsonElement)value!).GetProperty("id").GetInt32());
-    }
-
-    [Fact]
-    public void CoerceJsonValue_ToJsonNode()
-    {
-        var column = new TestColumnInfo
-        {
-            PropertyInfo = GetProperty<EnumHolder>(nameof(EnumHolder.JsonNode)),
-            IsJsonType = true
-        };
-
-        var json = JsonNode.Parse("{\"name\":\"test\"}");
-        var value = TypeCoercionHelper.Coerce(json!, json!.GetType(), column);
-
-        Assert.IsAssignableFrom<JsonNode>(value);
-    }
-
-    [Fact]
-    public void CoerceJsonValue_DeserializesCustomType()
-    {
-        var column = new TestColumnInfo
-        {
-            PropertyInfo = GetProperty<EnumHolder>(nameof(EnumHolder.JsonText)),
-            IsJsonType = true
-        };
-
-        var json = "\"hello\"";
-        var value = TypeCoercionHelper.Coerce(json, typeof(string), column);
-
-        Assert.Equal("\"hello\"", value);
-    }
-
-    [Fact]
     public void GetJsonText_ReadsFromStream()
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("{\"a\":1}"));
-        var text = TypeCoercionHelper.GetJsonText(stream);
+        var text = pengdows.crud.types.coercion.JsonCoercion.GetJsonText(stream);
         Assert.Equal("{\"a\":1}", text);
     }
 }

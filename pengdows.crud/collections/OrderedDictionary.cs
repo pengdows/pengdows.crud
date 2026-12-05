@@ -44,6 +44,10 @@ internal sealed class OrderedDictionary<TKey, TValue> :
 {
     private const int DefaultCapacity = 16;
     private const int SmallCapacity = 8;
+
+    // PERF-031: most containers hold one to four parameters; small mode starts here and doubles to
+    // SmallCapacity before hashing. A requested capacity within small mode is allocated exactly.
+    private const int InitialSmallCapacity = 4;
     private const double TrimThreshold = 0.9;
 
     private struct Entry
@@ -87,11 +91,13 @@ internal sealed class OrderedDictionary<TKey, TValue> :
         _comparer = comparer ?? EqualityComparer<TKey>.Default;
 
         if (capacity <= 0)
+        {
             return; // fully lazy
+        }
 
         if (capacity <= SmallCapacity)
         {
-            _entries = new Entry[Math.Max(capacity, SmallCapacity)];
+            _entries = new Entry[capacity];
             return;
         }
 
@@ -242,7 +248,9 @@ internal sealed class OrderedDictionary<TKey, TValue> :
             if (e.HashCode == hashCode && comparer.Equals(e.Key, key))
             {
                 for (var j = i; j < _count - 1; j++)
+                {
                     _entries[j] = _entries[j + 1];
+                }
 
                 _entries[_count - 1] = default!;
                 _count--;
@@ -272,7 +280,9 @@ internal sealed class OrderedDictionary<TKey, TValue> :
     public bool Remove(TKey key, out TValue value)
     {
         if (TryGetValue(key, out value))
+        {
             return Remove(key);
+        }
 
         return false;
     }
@@ -308,7 +318,7 @@ internal sealed class OrderedDictionary<TKey, TValue> :
 
         if (!IsHashMode && capacity <= SmallCapacity)
         {
-            var newEntries = new Entry[Math.Max(capacity, SmallCapacity)];
+            var newEntries = new Entry[capacity];
             Array.Copy(_entries, 0, newEntries, 0, _count);
             _entries = newEntries;
             return;
@@ -401,7 +411,9 @@ internal sealed class OrderedDictionary<TKey, TValue> :
                 var i = iPlus1 - 1;
                 ref var e = ref _entries[i];
                 if (e.HashCode == hashCode && comparer.Equals(e.Key, key))
+                {
                     return ref e.Value;
+                }
 
                 iPlus1 = e.Next;
             }
@@ -414,7 +426,9 @@ internal sealed class OrderedDictionary<TKey, TValue> :
         {
             ref var e = ref _entries[i];
             if (e.HashCode == hashCode && comparer.Equals(e.Key, key))
+            {
                 return ref e.Value;
+            }
         }
 
         return ref Unsafe.NullRef<TValue>();
@@ -425,7 +439,9 @@ internal sealed class OrderedDictionary<TKey, TValue> :
         ArgumentNullException.ThrowIfNull(key);
 
         if (_entries.Length == 0)
-            _entries = new Entry[SmallCapacity];
+        {
+            _entries = new Entry[InitialSmallCapacity];
+        }
 
         var comparer = _comparer;
         var hashCode = (uint)comparer.GetHashCode(key);
@@ -439,9 +455,14 @@ internal sealed class OrderedDictionary<TKey, TValue> :
                 if (e.HashCode == hashCode && comparer.Equals(e.Key, key))
                 {
                     if (behavior == InsertionBehavior.ThrowOnExisting)
+                    {
                         ThrowAddingDuplicateWithKeyArgumentException(key);
+                    }
+
                     if (behavior == InsertionBehavior.NoneIfExists)
+                    {
                         return false;
+                    }
 
                     e.Value = value;
                     _version = unchecked(_version + 1);
@@ -456,6 +477,19 @@ internal sealed class OrderedDictionary<TKey, TValue> :
                 ne.Key = key;
                 ne.Value = value;
                 ne.Next = 0;
+
+                _version = unchecked(_version + 1);
+                return true;
+            }
+
+            if (_entries.Length < SmallCapacity)
+            {
+                Array.Resize(ref _entries, Math.Min(SmallCapacity, _entries.Length * 2));
+                ref var ge = ref _entries[_count++];
+                ge.HashCode = hashCode;
+                ge.Key = key;
+                ge.Value = value;
+                ge.Next = 0;
 
                 _version = unchecked(_version + 1);
                 return true;
@@ -477,9 +511,14 @@ internal sealed class OrderedDictionary<TKey, TValue> :
             if (e.HashCode == hashCode && comparer.Equals(e.Key, key))
             {
                 if (behavior == InsertionBehavior.ThrowOnExisting)
+                {
                     ThrowAddingDuplicateWithKeyArgumentException(key);
+                }
+
                 if (behavior == InsertionBehavior.NoneIfExists)
+                {
                     return false;
+                }
 
                 e.Value = value;
                 _version = unchecked(_version + 1);

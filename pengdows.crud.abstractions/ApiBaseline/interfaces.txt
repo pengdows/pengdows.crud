@@ -19,10 +19,12 @@ interface pengdows.crud.configuration.IDbProviderLoader
 interface pengdows.crud.connection.IConnectionLocalState
 interface pengdows.crud.dialects.IDatabaseProductInfo
 interface pengdows.crud.dialects.ISqlDialect
+interface pengdows.crud.exceptions.IReadOnlyViolation
 interface pengdows.crud.infrastructure.ISafeAsyncDisposableBase : System.IAsyncDisposable, System.IDisposable
 interface pengdows.crud.isolation.IIsolationResolver
 interface pengdows.crud.metrics.IMetricsOptions
 interface pengdows.crud.tenant.ITenantConnectionResolver
+interface pengdows.crud.tenant.ITenantContextLease : System.IAsyncDisposable, System.IDisposable
 interface pengdows.crud.tenant.ITenantContextRegistry
 interface pengdows.crud.threading.ILockerAsync : System.IAsyncDisposable, System.IDisposable
 interface pengdows.crud.wrappers.ITrackedReader : System.Data.IDataReader, System.Data.IDataRecord, System.IAsyncDisposable, System.IDisposable
@@ -50,6 +52,7 @@ method pengdows.crud.IDatabaseContext::MakeParameterName(System.Data.Common.DbPa
 method pengdows.crud.IDatabaseContext::MakeParameterName(string) -> string
 method pengdows.crud.IDatabaseContext::WrapObjectName(string) -> string
 method pengdows.crud.IDatabaseContextFactory::Create(pengdows.crud.configuration.IDatabaseContextConfiguration, System.Data.Common.DbProviderFactory, Microsoft.Extensions.Logging.ILoggerFactory) -> pengdows.crud.IDatabaseContext
+method pengdows.crud.IDatabaseContextFactory::CreateAsync(pengdows.crud.configuration.IDatabaseContextConfiguration, System.Data.Common.DbProviderFactory, Microsoft.Extensions.Logging.ILoggerFactory, System.Threading.CancellationToken) -> System.Threading.Tasks.Task`1<pengdows.crud.IDatabaseContext>
 method pengdows.crud.IEphemeralSecureString::Reveal() -> string
 method pengdows.crud.IEphemeralSecureString::WithRevealed(System.Action`1<string>) -> void
 method pengdows.crud.IEphemeralSecureString::WithRevealedAsync(System.Func`2<string, System.Threading.Tasks.ValueTask>) -> System.Threading.Tasks.ValueTask
@@ -70,6 +73,7 @@ method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::BuildUpdateAsync(TEntit
 method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::BuildUpdateAsync(TEntity, pengdows.crud.IDatabaseContext, System.Threading.CancellationToken) -> System.Threading.Tasks.ValueTask`1<pengdows.crud.ISqlContainer>
 method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::BuildUpsert(TEntity, pengdows.crud.IDatabaseContext) -> pengdows.crud.ISqlContainer
 method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::BuildWhereByPrimaryKey(System.Collections.Generic.IReadOnlyCollection`1<TEntity>, pengdows.crud.ISqlContainer, string) -> void
+method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::ColumnName(string) -> string
 method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::CountAllAsync(pengdows.crud.IDatabaseContext) -> System.Threading.Tasks.ValueTask`1<long>
 method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::CountWhereAsync(string, string, bool, pengdows.crud.IDatabaseContext) -> System.Threading.Tasks.ValueTask`1<long>
 method pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::CountWhereEqualsAsync(string, string, string, string, pengdows.crud.IDatabaseContext) -> System.Threading.Tasks.ValueTask`1<long>
@@ -168,6 +172,7 @@ method pengdows.crud.ITableGateway`2<TEntity, TRowID>::BuildUpdateAsync(TEntity,
 method pengdows.crud.ITableGateway`2<TEntity, TRowID>::BuildUpsert(TEntity, pengdows.crud.IDatabaseContext) -> pengdows.crud.ISqlContainer
 method pengdows.crud.ITableGateway`2<TEntity, TRowID>::BuildWhere(string, System.Collections.Generic.IEnumerable`1<TRowID>, pengdows.crud.ISqlContainer) -> pengdows.crud.ISqlContainer
 method pengdows.crud.ITableGateway`2<TEntity, TRowID>::BuildWhereByPrimaryKey(System.Collections.Generic.IReadOnlyCollection`1<TEntity>, pengdows.crud.ISqlContainer, string) -> void
+method pengdows.crud.ITableGateway`2<TEntity, TRowID>::ColumnName(string) -> string
 method pengdows.crud.ITableGateway`2<TEntity, TRowID>::CountAllAsync(pengdows.crud.IDatabaseContext) -> System.Threading.Tasks.ValueTask`1<long>
 method pengdows.crud.ITableGateway`2<TEntity, TRowID>::CountWhereAsync(string, string, bool, pengdows.crud.IDatabaseContext) -> System.Threading.Tasks.ValueTask`1<long>
 method pengdows.crud.ITableGateway`2<TEntity, TRowID>::CountWhereEqualsAsync(string, string, string, string, pengdows.crud.IDatabaseContext) -> System.Threading.Tasks.ValueTask`1<long>
@@ -195,6 +200,8 @@ method pengdows.crud.ITableGateway`2<TEntity, TRowID>::UpsertAsync(System.Collec
 method pengdows.crud.ITableGateway`2<TEntity, TRowID>::UpsertAsync(TEntity, pengdows.crud.IDatabaseContext, System.Threading.CancellationToken) -> System.Threading.Tasks.ValueTask`1<int>
 method pengdows.crud.ITransactionContext::Commit() -> void
 method pengdows.crud.ITransactionContext::CommitAsync(System.Threading.CancellationToken) -> System.Threading.Tasks.ValueTask
+method pengdows.crud.ITransactionContext::ReleaseSavepointAsync(string) -> System.Threading.Tasks.ValueTask
+method pengdows.crud.ITransactionContext::ReleaseSavepointAsync(string, System.Threading.CancellationToken) -> System.Threading.Tasks.ValueTask
 method pengdows.crud.ITransactionContext::Rollback() -> void
 method pengdows.crud.ITransactionContext::RollbackAsync(System.Threading.CancellationToken) -> System.Threading.Tasks.ValueTask
 method pengdows.crud.ITransactionContext::RollbackToSavepointAsync(string) -> System.Threading.Tasks.ValueTask
@@ -249,7 +256,10 @@ method pengdows.crud.isolation.IIsolationResolver::Resolve(pengdows.crud.enums.I
 method pengdows.crud.isolation.IIsolationResolver::ResolveWithDetail(pengdows.crud.enums.IsolationProfile) -> pengdows.crud.isolation.IsolationResolution
 method pengdows.crud.isolation.IIsolationResolver::Validate(System.Data.IsolationLevel) -> void
 method pengdows.crud.tenant.ITenantConnectionResolver::GetDatabaseContextConfiguration(string) -> pengdows.crud.configuration.IDatabaseContextConfiguration
+method pengdows.crud.tenant.ITenantContextRegistry::AcquireLease(string) -> pengdows.crud.tenant.ITenantContextLease
+method pengdows.crud.tenant.ITenantContextRegistry::AcquireLeaseAsync(string, System.Threading.CancellationToken) -> System.Threading.Tasks.Task`1<pengdows.crud.tenant.ITenantContextLease>
 method pengdows.crud.tenant.ITenantContextRegistry::GetContext(string) -> pengdows.crud.IDatabaseContext
+method pengdows.crud.tenant.ITenantContextRegistry::GetContextAsync(string, System.Threading.CancellationToken) -> System.Threading.Tasks.Task`1<pengdows.crud.IDatabaseContext>
 method pengdows.crud.tenant.ITenantContextRegistry::Invalidate(string) -> void
 method pengdows.crud.tenant.ITenantContextRegistry::InvalidateAll() -> void
 method pengdows.crud.threading.ILockerAsync::Lock() -> void
@@ -273,6 +283,7 @@ property pengdows.crud.IDataSourceInformation::ParameterMarker : string { get; }
 property pengdows.crud.IDataSourceInformation::ParameterMarkerPattern : string { get; }
 property pengdows.crud.IDataSourceInformation::ParameterNameMaxLength : int { get; }
 property pengdows.crud.IDataSourceInformation::ParameterNamePatternRegex : System.Text.RegularExpressions.Regex { get; }
+property pengdows.crud.IDataSourceInformation::ParsedVersion : System.Version { get; }
 property pengdows.crud.IDataSourceInformation::ProcWrappingStyle : pengdows.crud.enums.ProcWrappingStyle { get; }
 property pengdows.crud.IDataSourceInformation::Product : pengdows.crud.enums.SupportedDatabase { get; }
 property pengdows.crud.IDataSourceInformation::QuotePrefix : string { get; }
@@ -318,6 +329,7 @@ property pengdows.crud.IMapperOptions::ColumnsOnly : bool { get; }
 property pengdows.crud.IMapperOptions::EnumMode : pengdows.crud.enums.EnumParseFailureMode { get; }
 property pengdows.crud.IMapperOptions::NamePolicy : System.Func`2<string, string> { get; }
 property pengdows.crud.IMapperOptions::Strict : bool { get; }
+property pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::AuditCreationPolicy : pengdows.crud.enums.AuditCreationPolicy { get; set; }
 property pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::EnumParseBehavior : pengdows.crud.enums.EnumParseFailureMode { get; }
 property pengdows.crud.IPrimaryKeyTableGateway`1<TEntity>::WrappedTableName : string { get; }
 property pengdows.crud.ISqlContainer::CompositeIdentifierSeparator : string { get; }
@@ -328,6 +340,7 @@ property pengdows.crud.ISqlContainer::QuotePrefix : string { get; }
 property pengdows.crud.ISqlContainer::QuoteSuffix : string { get; }
 property pengdows.crud.ISqlQueryBuilder::Length : int { get; }
 property pengdows.crud.ISqlQueryBuilder::Version : int { get; }
+property pengdows.crud.ITableGateway`2<TEntity, TRowID>::AuditCreationPolicy : pengdows.crud.enums.AuditCreationPolicy { get; set; }
 property pengdows.crud.ITableGateway`2<TEntity, TRowID>::EnumParseBehavior : pengdows.crud.enums.EnumParseFailureMode { get; }
 property pengdows.crud.ITableGateway`2<TEntity, TRowID>::WrappedTableName : string { get; }
 property pengdows.crud.ITransactionContext::IsCompleted : bool { get; }
@@ -336,12 +349,16 @@ property pengdows.crud.ITransactionContext::TransactionId : System.Guid { get; }
 property pengdows.crud.ITransactionContext::WasCommitted : bool { get; }
 property pengdows.crud.ITransactionContext::WasRolledBack : bool { get; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::ApplicationName : string { get; set; }
+property pengdows.crud.configuration.IDatabaseContextConfiguration::ClampPoolsToServerConnectionLimit : bool { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::ConnectionString : string { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::DbMode : pengdows.crud.enums.DbMode { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::EnableMetrics : bool { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::EnableSingleWriterFairness : bool { get; set; }
+property pengdows.crud.configuration.IDatabaseContextConfiguration::EnforceUniqueConnectionString : bool { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::MaxConcurrentReads : System.Nullable`1<int> { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::MaxConcurrentWrites : System.Nullable`1<int> { get; set; }
+property pengdows.crud.configuration.IDatabaseContextConfiguration::MaxQueuedReads : System.Nullable`1<int> { get; set; }
+property pengdows.crud.configuration.IDatabaseContextConfiguration::MaxQueuedWrites : System.Nullable`1<int> { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::MetricsOptions : pengdows.crud.metrics.IMetricsOptions { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::ModeLockTimeout : System.Nullable`1<System.TimeSpan> { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::PoolAcquireTimeout : System.TimeSpan { get; set; }
@@ -350,6 +367,9 @@ property pengdows.crud.configuration.IDatabaseContextConfiguration::ProviderName
 property pengdows.crud.configuration.IDatabaseContextConfiguration::ReadOnlyConnectionString : string { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::ReadWriteMode : pengdows.crud.enums.ReadWriteMode { get; set; }
 property pengdows.crud.configuration.IDatabaseContextConfiguration::ReaderPlanCacheSize : System.Nullable`1<int> { get; set; }
+property pengdows.crud.configuration.IDatabaseContextConfiguration::ResourceConnectionHeadroom : int { get; set; }
+property pengdows.crud.configuration.IDatabaseContextConfiguration::SessionInitializationFailureMode : System.Nullable`1<pengdows.crud.enums.SessionInitializationFailureMode> { get; set; }
+property pengdows.crud.configuration.IDatabaseContextConfiguration::SessionSettingsMode : System.Nullable`1<pengdows.crud.enums.SessionSettingsMode> { get; set; }
 property pengdows.crud.connection.IConnectionLocalState::PrepareDisabled : bool { get; }
 property pengdows.crud.connection.IConnectionLocalState::SessionSettingsApplied : bool { get; }
 property pengdows.crud.dialects.IDatabaseProductInfo::DatabaseType : pengdows.crud.enums.SupportedDatabase { get; set; }
@@ -386,6 +406,7 @@ property pengdows.crud.dialects.ISqlDialect::QuotePrefix : string { get; }
 property pengdows.crud.dialects.ISqlDialect::QuoteSuffix : string { get; }
 property pengdows.crud.dialects.ISqlDialect::ReadCommittedCompatibleIsolationLevel : System.Data.IsolationLevel { get; }
 property pengdows.crud.dialects.ISqlDialect::RequiresStoredProcParameterNameMatch : bool { get; }
+property pengdows.crud.dialects.ISqlDialect::SavepointCapabilities : pengdows.crud.enums.SavepointCapabilities { get; }
 property pengdows.crud.dialects.ISqlDialect::SupportsArrayTypes : bool { get; }
 property pengdows.crud.dialects.ISqlDialect::SupportsBatchInsert : bool { get; }
 property pengdows.crud.dialects.ISqlDialect::SupportsBatchUpdate : bool { get; }
@@ -431,3 +452,4 @@ property pengdows.crud.metrics.IMetricsOptions::EnableApproxPercentiles : bool {
 property pengdows.crud.metrics.IMetricsOptions::LongConnectionThreshold : System.TimeSpan { get; }
 property pengdows.crud.metrics.IMetricsOptions::PercentileWindowSize : int { get; }
 property pengdows.crud.metrics.IMetricsOptions::SlowCommandThreshold : System.TimeSpan { get; }
+property pengdows.crud.tenant.ITenantContextLease::Context : pengdows.crud.IDatabaseContext { get; }

@@ -3,15 +3,20 @@
 // PURPOSE: Exception for unsupported transaction modes on specific providers.
 //
 // AI SUMMARY:
-// - Thrown when requested transaction mode not supported by database.
+// - Thrown by IsolationResolver.ResolveForTransaction when a requested IsolationProfile
+//   cannot be guaranteed by the database.
 // - Extends NotSupportedException (more specific than Exception).
-// - Use cases: isolation levels, savepoints, read-only transactions.
-// - Example: SQLite doesn't support all isolation levels.
-// - Check dialect.SupportsXxx properties before requesting features.
+// - Cases: SafeNonBlockingReads on SQL Server with neither snapshot isolation nor READ_COMMITTED_SNAPSHOT, or any profile whose
+//   strongest available isolation level is weaker than the profile requires.
 // =============================================================================
 
 namespace pengdows.crud.exceptions;
 
+/// <remarks>
+/// Obsolete: 3.0 removes this type. An isolation profile the database cannot honor throws
+/// <see cref="NotSupportedException"/> there unless the caller passes <c>IsolationResolutionPolicy.AllowLower</c>.
+/// This type derives from <see cref="NotSupportedException"/>, so catching that base type works on 2.0.x and 3.0.
+/// </remarks>
 public class TransactionModeNotSupportedException : NotSupportedException
 {
     public TransactionModeNotSupportedException(string message)

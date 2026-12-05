@@ -6,7 +6,7 @@ Quick reference for pengdows.crud main interfaces and methods.
 
 ### Tier 1: Build Methods (return ISqlContainer, no execution)
 
-All synchronous except `BuildUpdateAsync`:
+The standard build methods are synchronous except `BuildUpdateAsync`, which may load the original row:
 
 ```csharp
 // INSERT statement
@@ -14,7 +14,7 @@ ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null);
 
 // SELECT with no WHERE (starting point for custom queries)
 ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null);
-ISqlContainer BuildBaseRetrieve(string alias, string[]? extraSelectExpressions, IDatabaseContext? context = null);
+ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IDatabaseContext? context = null);
 
 // SELECT with WHERE clause by IDs
 ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? ids, string alias, IDatabaseContext? context = null);
@@ -100,32 +100,38 @@ ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContex
 ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default);
 ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
 
-// Count Operations
-ValueTask<long> CountAllAsync(IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<long> CountWhereAsync(ISqlContainer sc, CancellationToken ct = default);
-ValueTask<long> CountWhereNullAsync(string columnName, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<long> CountWhereEqualsAsync<TValue>(string columnName, TValue value, IDatabaseContext? context = null, CancellationToken ct = default);
+// Count
+ValueTask<long> CountAllAsync(IDatabaseContext? context = null);
+ValueTask<long> CountWhereAsync(string column, string value, bool isLike = false, IDatabaseContext? context = null);
+ValueTask<long> CountWhereNullAsync(string column, IDatabaseContext? context = null);
+ValueTask<long> CountWhereEqualsAsync(string column, string value, string? andWhereNull = null, string? andWhereNotNull = null, IDatabaseContext? context = null); // at most one of andWhereNull/andWhereNotNull
 ```
 
 ### Other Members
 
 ```csharp
 string WrappedTableName { get; }                    // Fully qualified, quoted table name
-EnumParseFailureMode EnumParseBehavior { get; set; } // Enum parse failure handling
+EnumParseFailureMode EnumParseBehavior { get; }      // Enum parse failure handling (set via constructor)
+string ColumnName(string propertyName);              // Mapped column name for custom SQL: ColumnName(nameof(Order.CustomerId))
+// Any entity, from a context: ctx.ColumnName<Customer>(nameof(Customer.Name))  (DatabaseContextColumnNameExtensions)
+
+// Public on the concrete gateway classes, NOT on the interfaces:
 Action<object, object?> GetOrCreateSetter(PropertyInfo prop); // Compiled setter
-TEntity MapReaderToObject(ITrackedReader reader);    // Row-to-entity mapping
+TEntity MapReaderToObject(ITrackedReader reader);             // Row-to-entity mapping
 ```
 
 ## IPrimaryKeyTableGateway<TEntity>
 
-For entities with **no surrogate `[Id]` column** — all operations use `[PrimaryKey]` columns. Throws `SqlGenerationException` at construction if no `[PrimaryKey]` defined.
+For entities with **no surrogate `[Id]` column** — all operations use `[PrimaryKey]` columns. Throws `InvalidOperationException` at construction if no `[PrimaryKey]` defined.
 
 ### Tier 1: Build Methods
 
 ```csharp
 ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null);
-ISqlContainer BuildBaseRetrieve(string alias, string[]? extraSelectExpressions = null);
-ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? objects, string alias = "");
+ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null);
+ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IDatabaseContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? objects, string alias, IDatabaseContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? objects, IDatabaseContext? context = null);
 ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
 ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default);
 ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null);
@@ -149,19 +155,47 @@ IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc, CancellationToken ct
 ### Tier 3: Convenience Methods
 
 ```csharp
+// Create
 ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchCreateAsync
+
+// Retrieve (by [PrimaryKey] only — no TRowID overload)
 ValueTask<TEntity?> RetrieveOneAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
+
+// Update
 ValueTask<int> UpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default); // loadOriginal ignored
+ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchUpdateAsync
+
+// Delete (entity collection only — no DeleteAsync(id) overload)
+ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchDeleteAsync
+
+// Upsert
 ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchUpsertAsync
+
+// Explicit Batch Operations
 ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
 ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
 ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
 ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
+```
+
+### WHERE Clause Helpers
+
+```csharp
+void BuildWhereByPrimaryKey(IReadOnlyCollection<TEntity>? entities, ISqlContainer sc, string alias = "");
+```
+
+### Other Members
+
+```csharp
+string WrappedTableName { get; }
+EnumParseFailureMode EnumParseBehavior { get; }
+string ColumnName(string propertyName);
+// Public on the concrete PrimaryKeyTableGateway, not on the interface:
+Action<object, object?> GetOrCreateSetter(PropertyInfo prop);
+TEntity MapReaderToObject(ITrackedReader reader);
 ```
 
 ### Key Differences from `ITableGateway<TEntity, TRowID>`
@@ -181,7 +215,7 @@ ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabase
 
 ```csharp
 ISqlQueryBuilder Query { get; }           // SQL text builder (pooled, zero-alloc appends)
-bool HasWhereAppended { get; set; }       // Whether WHERE exists
+bool HasWhereAppended { get; }            // Whether WHERE exists
 int ParameterCount { get; }               // Current parameter count
 string QuotePrefix { get; }               // Dialect quote prefix
 string QuoteSuffix { get; }               // Dialect quote suffix
@@ -228,7 +262,7 @@ ValueTask<int> ExecuteNonQueryAsync(CommandType type, CancellationToken ct);
 ValueTask<int> ExecuteNonQueryAsync(ExecutionType execType, CommandType type = CommandType.Text);
 
 // Scalar — unambiguous distinguishing between None/Null/Value:
-ValueTask<T>               ExecuteScalarRequiredAsync<T>(CommandType type = CommandType.Text); // throws if no rows or null
+ValueTask<T>               ExecuteScalarRequiredAsync<T>(CommandType type = CommandType.Text); // throws if no rows; null throws for non-nullable T, returns default for nullable T
 ValueTask<T?>              ExecuteScalarOrNullAsync<T>(CommandType type = CommandType.Text);   // null if no rows or DBNull
 ValueTask<ScalarResult<T>> TryExecuteScalarAsync<T>(CommandType type = CommandType.Text);      // status: None, Null, or Value
 
@@ -258,11 +292,11 @@ string WrapForStoredProc(ExecutionType type, bool includeParameters = true, bool
 ### Transaction Management
 
 ```csharp
-ITransactionContext BeginTransaction(IsolationLevel? level = null, ExecutionType type = ExecutionType.Write, bool? readOnly = null);
-ITransactionContext BeginTransaction(IsolationProfile profile, ExecutionType type = ExecutionType.Write, bool? readOnly = null);
+ITransactionContext BeginTransaction(IsolationLevel? level = null, ExecutionType type = ExecutionType.Write);
+ITransactionContext BeginTransaction(IsolationProfile profile, ExecutionType type = ExecutionType.Write);
 
+ValueTask<ITransactionContext> BeginTransactionAsync(IsolationLevel? level = null, ExecutionType type = ExecutionType.Write, CancellationToken ct = default);
 ValueTask<ITransactionContext> BeginTransactionAsync(IsolationProfile profile, ExecutionType type = ExecutionType.Write, CancellationToken ct = default);
-ValueTask<ITransactionContext> BeginTransactionAsync(IsolationLevel? level = null, ExecutionType type = ExecutionType.Write, bool? readOnly = null, CancellationToken ct = default);
 ```
 
 ### SQL Container Creation
@@ -277,21 +311,21 @@ ISqlContainer CreateSqlContainer(string? query = null);
 ISqlDialect Dialect { get; }                   // SQL dialect in use for this context
 SupportedDatabase Product { get; }             // Detected database product
 DbMode ConnectionMode { get; }                 // Connection strategy
-DbDataSource? DataSource { get; }              // Native data source (e.g. NpgsqlDataSource), or null if not available
+DbDataSource? DataSource { get; }              // [Obsolete], removed in 3.0: bypasses connection governance; use the context execution APIs
 TimeSpan? ModeLockTimeout { get; }             // Lock timeout; null = wait indefinitely
 long NumberOfOpenConnections { get; }
 long PeakOpenConnections { get; }
 int? ReaderPlanCacheSize { get; }              // Plan cache size for reader connections
 int MaxParameterLimit { get; }                 // Provider-specific parameter limit
 DatabaseMetrics Metrics { get; }               // Real-time metrics snapshot
-EventHandler<DatabaseMetrics> MetricsUpdated;  // Subscribe for real-time metric notifications
-string Name { get; set; }                      // Logical name for this context (for logging/multi-tenancy)
+EventHandler<DatabaseMetrics> MetricsUpdated;  // Raised when metrics change
+CommandPrepareMode PrepareMode { get; }        // Auto/Always/Never statement preparation
+bool SupportsInsertReturning { get; }          // True if INSERT ... RETURNING is supported
+bool SupportsNamedParameters { get; }          // False for providers that use positional ? markers
+string Name { get; }                           // Logical name for this context (for logging/multi-tenancy)
 Guid RootId { get; }                           // Unique identity of this context instance
 ReadWriteMode ReadWriteMode { get; }           // Read-only or read-write
 bool IsReadOnlyConnection { get; }             // True if context was opened read-only
-CommandPrepareMode PrepareMode { get; }        // Statement preparation mode (Auto/Always/Never)
-bool SupportsInsertReturning { get; }          // True if the database supports INSERT ... RETURNING
-bool SupportsNamedParameters { get; }          // True if the database uses named (not positional) parameters
 string DatabaseProductName { get; }            // Database product name string
 ```
 
@@ -314,8 +348,10 @@ void Commit();
 ValueTask CommitAsync(CancellationToken ct = default);
 void Rollback();
 ValueTask RollbackAsync(CancellationToken ct = default);
-ValueTask SavepointAsync(string name, CancellationToken ct = default);
-ValueTask RollbackToSavepointAsync(string name, CancellationToken ct = default);
+ValueTask SavepointAsync(string name, CancellationToken ct);
+ValueTask RollbackToSavepointAsync(string name, CancellationToken ct);
+ValueTask ReleaseSavepointAsync(string name, CancellationToken ct);
+// Each savepoint call throws NotSupportedException when the dialect's SavepointCapabilities lacks Create/Rollback/Release.
 ```
 
 ### Transaction State
@@ -327,6 +363,35 @@ bool WasRolledBack { get; }
 bool IsCompleted { get; }
 IsolationLevel IsolationLevel { get; }
 ```
+
+---
+
+## IDataReaderMapper / DataReaderMapper
+
+General-purpose, attribute-free mapper: hydrates any POCO (`class, new()`) from any
+`ITrackedReader` result by public-property name matching — no `[Table]`/`[Column]` needed.
+Separate from and unrelated to `TableGateway`'s attribute-driven hydration; use it for results
+with no corresponding entity (e.g. a stored procedure's output). Public since 2.0.6 (BP-305).
+See `docs/data-reader-mapper.md`.
+
+```csharp
+// Static entry points:
+ValueTask<List<T>> DataReaderMapper.LoadObjectsFromDataReaderAsync<T>(ITrackedReader reader, CancellationToken ct = default);
+ValueTask<List<T>> DataReaderMapper.LoadAsync<T>(ITrackedReader reader, IMapperOptions options, CancellationToken ct = default);
+IAsyncEnumerable<T> DataReaderMapper.StreamAsync<T>(ITrackedReader reader, CancellationToken ct = default);
+IAsyncEnumerable<T> DataReaderMapper.StreamAsync<T>(ITrackedReader reader, IMapperOptions options, CancellationToken ct = default);
+
+// Or via the singleton instance:
+IDataReaderMapper mapper = DataReaderMapper.Instance;
+
+// MapperOptions: Strict (throw DataMappingException when a matched column can't be converted;
+// default logs a warning and keeps the property default), ColumnsOnly (map only [Column]
+// properties, by [Column] name), NamePolicy (string -> string transform, e.g. strip underscores
+// for snake_case columns), EnumMode (EnumParseFailureMode).
+var options = new MapperOptions(NamePolicy: name => name.Replace("_", ""));
+```
+
+---
 
 ## Parameter Naming Convention
 
@@ -360,9 +425,20 @@ public enum SupportedDatabase
     TiDb = 1024,
     Snowflake = 2048,
     AuroraMySql = 4096,
-    AuroraPostgreSql = 8192
+    AuroraPostgreSql = 8192,
+    Db2 = 16384,            // 2.0.6: LUW only
+    FlatFile = 32768,       // 2.0.6: pengdows.flatfile
+    SingleStore = 65536,    // 2.0.6: detected via SHOW VARIABLES LIKE 'memsql_version'; MySQL dialect
+    SybaseASE = 131072,     // 2.0.6
+    Spanner = 262144,       // 2.0.6: PostgreSQL interface
+    Informix = 524288,      // 2.0.6
+    SapHana = 1048576,      // 2.0.6 (opt-in integration suite)
+    InterBase = 2097152,    // 2.0.6 (opt-in integration suite)
+    Access = 4194304        // 2.0.6 (Windows only)
 }
 ```
+
+Percona Server for MySQL, Citus, TimescaleDB and Fujitsu Enterprise Postgres have no value: they are detected as MySQL/PostgreSQL and run through that dialect.
 
 ## IAuditValueResolver / IAuditValues
 
@@ -378,6 +454,48 @@ public interface IAuditValues
 }
 ```
 
+## ScalarResult\<T\>
+
+Returned by `TryExecuteScalarAsync<T>` to unambiguously distinguish between three outcomes:
+
+```csharp
+public enum ScalarStatus { None, Null, Value }
+
+public readonly record struct ScalarResult<T>(ScalarStatus Status, T? Value)
+{
+    // Status: None = no rows, Null = row returned DBNull, Value = has value
+    // Value: meaningful only when Status == Value
+    public bool HasValue { get; }         // True only when Status == Value
+    public T Required { get; }            // Returns Value or throws InvalidOperationException if not Value
+}
+```
+
+**Usage:**
+
+```csharp
+var result = await sc.TryExecuteScalarAsync<int>();
+switch (result.Status)
+{
+    case ScalarStatus.None:  // query returned no rows
+    case ScalarStatus.Null:  // row returned but value was DBNull
+    case ScalarStatus.Value: // result.Value is valid
+        Console.WriteLine(result.Required); // throws if not Value
+}
+```
+
+## EnumParseFailureMode
+
+Controls how `TableGateway` handles enum values that cannot be parsed when reading from the database. Set once via the gateway constructor's `enumParseBehavior` parameter (default `Throw`); the gateway's `EnumParseBehavior` property is init-only.
+
+```csharp
+public enum EnumParseFailureMode
+{
+    Throw,           // Throw an exception (default)
+    SetNullAndLog,   // Set property to null and log a warning
+    SetDefaultValue  // Set property to default(TEnum) silently
+}
+```
+
 ## Exception Hierarchy
 
 All database and framework errors are typed `DatabaseException` subclasses (namespace `pengdows.crud.exceptions`):
@@ -390,12 +508,17 @@ DatabaseException (abstract)           Properties: Database, SqlState, ErrorCode
 │   │   ├── ForeignKeyViolationException
 │   │   ├── NotNullViolationException
 │   │   └── CheckConstraintViolationException
-│   ├── TransientWriteConflictException (abstract, IsTransient = true)
+│   ├── TransientWriteConflictException (IsTransient = true)
 │   │   ├── DeadlockException
 │   │   └── SerializationConflictException
+│   ├── AmbiguousResultException            — commit outcome unknown (e.g. CockroachDB 40003; IsTransient = false)
 │   ├── ConcurrencyConflictException        — auto-thrown by UpdateAsync on [Version] mismatch
 │   ├── CommandTimeoutException             — command timed out (IsTransient = true)
 │   ├── ConnectionException                 — connection-level failure (provider translators)
+│   │   ├── ConnectionFailedException       — DatabaseContext construction could not connect (Phase/Role)
+│   │   ├── FileLockContentionException     — embedded-file lock contention (IsTransient = false)
+│   │   └── TooManyConnectionsException     — server reached but at its connection limit (IsTransient = true)
+│   ├── ReadOnlyViolationException          — write refused: read-only connection, transaction or database (many dialects; docs/read-only-enforcement.md)
 │   └── TransactionException               — begin/commit/rollback failure
 ├── SqlGenerationException                  — entity metadata programmer error (TypeMapRegistry)
 └── DataMappingException                    — strict-mode coercion failure (DataReaderMapper)
@@ -404,7 +527,8 @@ DatabaseException (abstract)           Properties: Database, SqlState, ErrorCode
 **Key throw sites:**
 - `SqlGenerationException` — thrown by `TypeMapRegistry` at entity registration/gateway construction for missing `[Table]`, empty column name, invalid enum `DbType`, duplicate columns, no `[Id]`/`[PrimaryKey]`, PK order errors, invalid `[Version]`/audit field types. Uses `SupportedDatabase.Unknown`.
 - `DataMappingException` — thrown in strict mode (`MapperOptions.Strict = true`) when column→property coercion fails. Uses `SupportedDatabase.Unknown`.
-- `ConnectionException` — thrown by provider translators for connection-level failures.
+- `ConnectionException` — thrown by provider translators for connection-level failures. `TransactionModeNotSupportedException` derives from `NotSupportedException`, not `DatabaseException`.
+- `TooManyConnectionsException` — a `ConnectionException` (`IsTransient = true`) for a server that was reached but reported it is at its connection limit (PostgreSQL 53300, MySQL 1040/1203/1226, Oracle ORA-02391/00018/00020 (and ORA-50201 wrapping the listener's ORA-12516/12519/12520), Db2 57030, Informix -25571, InterBase 335544744). SQL Server, SAP HANA and Sybase ASE only drop the socket at their limit, so they stay a plain `ConnectionException`.
 - `TransactionException` — thrown by `TransactionContext` for begin/commit/rollback failures. After failure, `IsCompleted = true` and the connection is released; `Dispose` will not attempt a second rollback.
 - `OperationCanceledException` — **never** wrapped; propagates as-is.
 
@@ -416,5 +540,17 @@ For multi-tenancy:
 public interface ITenantContextRegistry
 {
     IDatabaseContext GetContext(string tenant);
+    Task<IDatabaseContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default);
+    ITenantContextLease AcquireLease(string tenant);   // protects the context from a concurrent Invalidate
+    Task<ITenantContextLease> AcquireLeaseAsync(string tenant, CancellationToken cancellationToken = default);
+    void Invalidate(string tenant);
+    void InvalidateAll();
+    event Action<IDatabaseContext>? ContextCreated;
+    event Action<IDatabaseContext>? ContextRemoved;
 }
 ```
+
+All four resolution methods share one single-flight cache per tenant: the factory runs once however
+many callers race a new tenant. The async methods build a new tenant through
+`IDatabaseContextFactory.CreateAsync` (`DatabaseContext.CreateAsync`), so the calling thread isn't
+blocked; their token cancels only that caller's wait, never the shared construction.

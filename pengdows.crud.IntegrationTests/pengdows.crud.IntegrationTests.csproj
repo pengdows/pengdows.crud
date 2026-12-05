@@ -1,21 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <IsPackable>false</IsPackable>
         <IsTestProject>true</IsTestProject>
+        <NoWarn>$(NoWarn);CS0618</NoWarn>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0"/>
         <PackageReference Include="xunit" Version="2.9.3"/>
+        <PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
+        <!-- Transitive via System.Security.Permissions from the Sybase ASE and Informix drivers; 4.7.0 has GHSA-rxg9-xrhp-64gj. -->
+        <PackageReference Include="System.Drawing.Common" Version="9.0.21" />
         <PackageReference Include="Xunit.SkippableFact" Version="1.4.13"/>
         <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
         </PackageReference>
+        <PackageReference Include="Npgsql" Version="9.0.3"/>
+        <!-- Native SQLite extensions the SqliteNativeExtensionTypeTests load: SpatiaLite (win-x64 only) and sqlite-vec. -->
+        <PackageReference Include="mod_spatialite" Version="4.3.0.100-rc1" ExcludeAssets="contentFiles;build" />
+        <PackageReference Include="HiraokaHyperTools.sqlite-vec" Version="0.1.9" ExcludeAssets="contentFiles" />
+        <PackageReference Include="Testcontainers" Version="4.4.0"/>
         <PackageReference Include="coverlet.collector" Version="6.0.4">
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
             <PrivateAssets>all</PrivateAssets>
@@ -27,5 +37,18 @@
         <ProjectReference Include="..\pengdows.crud.fakeDb\pengdows.crud.fakeDb.csproj"/>
         <ProjectReference Include="..\testbed\testbed.csproj"/>
     </ItemGroup>
+
+    <!-- One Db2 native-library bootstrap, shared with the testbed: dotnet test never runs testbed's Program.cs,
+         so the file's module initializer registers the resolver when this assembly loads. -->
+    <ItemGroup>
+        <Compile Include="..\testbed\Db2\Db2NativeLibraryBootstrap.cs" Link="Infrastructure\Db2NativeLibraryBootstrap.cs"/>
+    </ItemGroup>
+
+    <!-- pengdows.flatfile (NuGet) arrives through testbed; PENGDOWS_FLATFILE gates the
+         FlatFile-specific test code, as in testbed/testbed.csproj. -->
+    <PropertyGroup>
+        <DefineConstants>$(DefineConstants);PENGDOWS_FLATFILE</DefineConstants>
+    </PropertyGroup>
+
 
 </Project>

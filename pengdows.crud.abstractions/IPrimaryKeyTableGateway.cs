@@ -35,6 +35,47 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// Determines what happens when enum parsing fails.
     /// </summary>
     EnumParseFailureMode EnumParseBehavior { get; }
+
+    /// <summary>
+    /// Controls how <c>CreatedBy</c>/<c>CreatedOn</c> audit fields treat an entity's existing
+    /// values on create. Defaults to <see cref="AuditCreationPolicy.PreserveExplicitValues"/>.
+    /// </summary>
+    /// <remarks>
+    /// Set once when the gateway is constructed (object initializer, e.g.
+    /// <c>new TableGateway&lt;T, TId&gt;(ctx) { AuditCreationPolicy = ... }</c>). A gateway is a
+    /// singleton shared by every caller, so a request-time setter would let one caller change the
+    /// policy for all of them. The accessor is <c>set</c>, not <c>init</c>, only so existing implementers and proxies
+    /// of the 2.0.5 interface stay compatible (3.0 makes it <c>init</c>).
+    /// </remarks>
+    // Default implementation keeps implementations compiled against 2.0.5 binary compatible.
+    AuditCreationPolicy AuditCreationPolicy
+    {
+        get => AuditCreationPolicy.PreserveExplicitValues;
+        set
+        {
+            if (value != AuditCreationPolicy.PreserveExplicitValues)
+            {
+                throw new NotSupportedException(
+                    $"{GetType().Name} does not support {nameof(AuditCreationPolicy)}.{value}.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns the database column name that <typeparamref name="TEntity"/>'s property
+    /// <paramref name="propertyName"/> is mapped to with <c>[Column]</c>, for custom SQL. Pass
+    /// <c>nameof(TEntity.Property)</c> so a renamed property or column can't leave a hard-coded
+    /// name behind, and wrap the result for your container's context:
+    /// <c>sc.WrapObjectName("o." + ColumnName(nameof(Order.CustomerId)))</c>.
+    /// </summary>
+    /// <param name="propertyName">The CLR property name (case-sensitive).</param>
+    /// <returns>The unquoted column name.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="propertyName"/> is null.</exception>
+    /// <exception cref="ArgumentException">The property doesn't exist or has no <c>[Column]</c> mapping.</exception>
+    // Default implementation keeps implementations compiled against 2.0.5 binary compatible.
+    string ColumnName(string propertyName) =>
+        throw new NotSupportedException($"{GetType().Name} does not support {nameof(ColumnName)}.");
+
     // =========================================================================
     // CREATE
     // =========================================================================
@@ -70,13 +111,16 @@ public interface IPrimaryKeyTableGateway<TEntity>
         IDatabaseContext? context = null);
 
     /// <summary>
-    /// Builds a SELECT … WHERE [PrimaryKey] IN (…) for the given entity list.
+    /// Builds a SELECT … WHERE (pk1 = … AND pk2 = …) OR … over the <c>[PrimaryKey]</c> values of
+    /// the given entity list. Throws <see cref="ArgumentException"/> if the list is null or empty.
     /// </summary>
     ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects, string alias,
         IDatabaseContext? context = null);
 
     /// <summary>
-    /// Builds a SELECT … WHERE [PrimaryKey] IN (…) for the given entity list, without alias.
+    /// Builds a SELECT … WHERE (pk1 = … AND pk2 = …) OR … over the <c>[PrimaryKey]</c> values of
+    /// the given entity list, without alias. Throws <see cref="ArgumentException"/> if the list is
+    /// null or empty.
     /// </summary>
     ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects,
         IDatabaseContext? context = null);
@@ -98,7 +142,8 @@ public interface IPrimaryKeyTableGateway<TEntity>
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Builds an UPDATE statement, optionally reloading the original row first.
+    /// Builds an UPDATE statement. <paramref name="loadOriginal"/> exists for symmetry with
+    /// <c>ITableGateway</c> and is ignored: the SET clause always lists every updateable column.
     /// </summary>
     ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
         IDatabaseContext? context = null, CancellationToken cancellationToken = default);
@@ -106,12 +151,23 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// <summary>
     /// Executes an UPDATE keyed on <c>[PrimaryKey]</c> columns. Returns rows affected.
     /// </summary>
+    /// <remarks>
+    /// For entities with a <c>[Version]</c> column, 0 rows affected (version mismatch or row
+    /// deleted) throws <c>ConcurrencyConflictException</c>.
+    /// On success, a numeric <c>[Version]</c> is written back into the entity as the incremented value.
+    /// </remarks>
     ValueTask<int> UpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Executes an UPDATE, optionally reloading original. Returns rows affected.
+    /// Executes an UPDATE. <paramref name="loadOriginal"/> is ignored (see
+    /// <see cref="BuildUpdateAsync(TEntity, bool, IDatabaseContext?, CancellationToken)"/>). Returns rows affected.
     /// </summary>
+    /// <remarks>
+    /// For entities with a <c>[Version]</c> column, 0 rows affected (version mismatch or row
+    /// deleted) throws <c>ConcurrencyConflictException</c>.
+    /// On success, a numeric <c>[Version]</c> is written back into the entity as the incremented value.
+    /// </remarks>
     ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IDatabaseContext? context = null,
         CancellationToken cancellationToken = default);
 
@@ -207,6 +263,13 @@ public interface IPrimaryKeyTableGateway<TEntity>
         IDatabaseContext? context = null);
 
     /// <summary>Executes a batch UPDATE keyed on <c>[PrimaryKey]</c>. Returns total rows affected.</summary>
+    /// <remarks>
+    /// For entities with a <c>[Version]</c> column, an entity whose UPDATE affects 0 rows (version
+    /// mismatch or row deleted) throws <c>ConcurrencyConflictException</c>. Entities processed
+    /// before the conflicting one have already been written; run the batch inside a transaction to
+    /// make it all-or-nothing. Each successfully updated entity gets its incremented
+    /// <c>[Version]</c> written back.
+    /// </remarks>
     ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
         CancellationToken cancellationToken = default);
 
@@ -215,6 +278,16 @@ public interface IPrimaryKeyTableGateway<TEntity>
         IDatabaseContext? context = null);
 
     /// <summary>Executes a batch UPSERT keyed on <c>[PrimaryKey]</c>. Returns total rows affected.</summary>
+    /// <remarks>
+    /// With a <c>[Version]</c> column, a stale version on an existing row is detected where the
+    /// generated SQL carries a version guard: <c>MERGE</c> dialects (except Firebird) and
+    /// <c>INSERT ... ON CONFLICT DO UPDATE ... WHERE</c> dialects. MySQL/MariaDB-family
+    /// <c>ON DUPLICATE KEY UPDATE</c> and Firebird <c>UPDATE OR INSERT</c> have no version guard and
+    /// cannot detect a stale version: the row is overwritten and no exception is thrown.
+    /// Where it is detected, a statement that affects fewer rows than it contains entities throws
+    /// <c>ConcurrencyConflictException</c>. Statements executed before the conflicting one have
+    /// already been written; run the batch inside a transaction to make it all-or-nothing.
+    /// </remarks>
     ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
         CancellationToken cancellationToken = default);
 
@@ -224,7 +297,8 @@ public interface IPrimaryKeyTableGateway<TEntity>
 
     /// <summary>
     /// Appends a WHERE clause to <paramref name="sc"/> using <c>[PrimaryKey]</c> column values
-    /// from each entity in <paramref name="listOfObjects"/>.
+    /// from each entity in <paramref name="listOfObjects"/> (one AND-ed key clause per entity,
+    /// OR-ed together). Throws <see cref="ArgumentException"/> if the list is null or empty.
     /// </summary>
     void BuildWhereByPrimaryKey(IReadOnlyCollection<TEntity>? listOfObjects, ISqlContainer sc,
         string alias = "");
@@ -250,7 +324,10 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// <summary>
     /// Returns <c>SELECT COUNT(*)</c> where <paramref name="column"/> equals <paramref name="value"/>,
     /// optionally combined with an IS NULL or IS NOT NULL check on a second column.
-    /// Exactly one of <paramref name="andWhereNull"/> or <paramref name="andWhereNotNull"/> may be set.
+    /// At most one of <paramref name="andWhereNull"/> or <paramref name="andWhereNotNull"/> may be set.
+    /// <exception cref="ArgumentException">
+    /// Both <paramref name="andWhereNull"/> and <paramref name="andWhereNotNull"/> were supplied.
+    /// </exception>
     /// </summary>
     ValueTask<long> CountWhereEqualsAsync(string column, string value,
         string? andWhereNull = null, string? andWhereNotNull = null,

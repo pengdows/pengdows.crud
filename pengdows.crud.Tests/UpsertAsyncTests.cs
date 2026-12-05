@@ -127,9 +127,10 @@ public class UpsertAsyncTests : RealSqliteContextTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_Sqlite_ZeroRows_DoesNotThrowConcurrencyConflictException()
+    public async Task UpsertAsync_Sqlite_ZeroRows_ThrowsConcurrencyConflictException()
     {
-        // SQLite SupportsOnConflictWhere = false — no version WHERE clause, no conflict detection.
+        // SQLite supports DO UPDATE ... WHERE (3.24+), so a stale version is detected: 0 rows
+        // means the version predicate rejected the update.
         var typeMap = new TypeMapRegistry();
         typeMap.Register<VersionedUpsertEntity>();
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
@@ -142,8 +143,66 @@ public class UpsertAsyncTests : RealSqliteContextTestBase, IAsyncLifetime
         var gateway = new TableGateway<VersionedUpsertEntity, int>(context);
         var entity = new VersionedUpsertEntity { Id = 1, Name = "v", Version = 1 };
 
-        var affected = await gateway.UpsertAsync(entity, context);
-        Assert.Equal(0, affected);
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(async () =>
+            await gateway.UpsertAsync(entity, context));
+    }
+
+    [Fact]
+    public async Task UpsertAsync_SqlServer_StaleVersion_RestoresAuditFieldsExactlyOnce()
+    {
+        // On the version-conflict path (0 rows + detectable conflict), RestoreAuditFields must
+        // run exactly once. It must not run a second, redundant time when the
+        // ConcurrencyConflictException propagates to the enclosing catch block.
+        var typeMap = new TypeMapRegistry();
+        typeMap.Register<AuditedVersionedUpsertEntity>();
+        var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+        var connection = new fakeDbConnection();
+        connection.EnqueueNonQueryResult(0); // version mismatch → 0 rows from MERGE
+        factory.Connections.Add(connection);
+        await using var context = new DatabaseContext(
+            new DatabaseContextConfiguration { ConnectionString = "Data Source=test;EmulatedProduct=SqlServer", DbMode = DbMode.SingleConnection },
+            factory, NullLoggerFactory.Instance, typeMap);
+        var gateway = new TableGateway<AuditedVersionedUpsertEntity, int>(context);
+        var staleEntity = new AuditedVersionedUpsertEntity { Id = 1, Name = "new", Version = 3 };
+
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(async () =>
+            await gateway.UpsertAsync(staleEntity, context));
+
+        // Stamped once before the write (time-only audit fields need no resolver, as on create)
+        // and restored exactly once after the conflict.
+        Assert.Equal(2, staleEntity.LastUpdatedOnSetCount);
+        Assert.Null(staleEntity.LastUpdatedOn);
+    }
+
+    [Table("audited_versioned_upsert")]
+    private sealed class AuditedVersionedUpsertEntity
+    {
+        [Id]
+        [Column("Id", DbType.Int32)]
+        public int Id { get; set; }
+
+        [Column("Name", DbType.String)]
+        public string Name { get; set; } = string.Empty;
+
+        [Version]
+        [Column("Version", DbType.Int32)]
+        public int Version { get; set; }
+
+        private DateTime? _lastUpdatedOn;
+
+        public int LastUpdatedOnSetCount { get; private set; }
+
+        [LastUpdatedOn]
+        [Column("LastUpdatedOn", DbType.DateTime)]
+        public DateTime? LastUpdatedOn
+        {
+            get => _lastUpdatedOn;
+            set
+            {
+                _lastUpdatedOn = value;
+                LastUpdatedOnSetCount++;
+            }
+        }
     }
 
     [Table("versioned_upsert")]

@@ -7,7 +7,6 @@ public class TypeCoercionHelperAdditionalTests
 {
     [Theory]
     [InlineData("true", true)]
-    [InlineData("1", true)]
     [InlineData("False", false)]
     public void CoerceBoolean_FromString(string input, bool expected)
     {
@@ -50,7 +49,7 @@ public class TypeCoercionHelperAdditionalTests
     public void GetJsonText_SerializesObject()
     {
         var payload = new { Value = 123 };
-        var json = TypeCoercionHelper.GetJsonText(payload);
+        var json = pengdows.crud.types.coercion.JsonCoercion.GetJsonText(payload);
         Assert.Contains("\"Value\":123", json);
     }
 }

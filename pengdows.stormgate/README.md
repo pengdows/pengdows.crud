@@ -18,6 +18,25 @@ The standard ADO.NET pool is excellent at managing idle connections, but it isn'
 
 ---
 
+## What StormGate Does *Not* Fix
+
+StormGate gates how many connections may be concurrently open — opening or already held by the
+application, for the full lifetime of the lease, not just the moment of the open handshake.
+That's the right lever for a real client-server database (SQL Server, PostgreSQL, MySQL, Oracle,
+etc.) whose server enforces a connection limit and gets overwhelmed either by a thundering herd
+of simultaneous opens or by too many connections held open at once.
+
+It is **not** a fix for SQLite's (or any single-writer, file-based database's) write-locking
+behavior. SQLite allows only one writer at a time against the file regardless of how many
+connections are already open and idle — that's a write-serialization problem at the transaction
+level, not a connection-admission problem. Gating opens does nothing for connections that are
+already open and contending to write. If you're hitting `SQLITE_BUSY`/"database is locked"
+errors, you need [**pengdows.crud**](https://github.com/pengdows/pengdows.crud)'s
+`DbMode.SingleWriter` — a turnstile governor purpose-built to serialize write *tasks* against a
+file-based SQLite/DuckDB database while still allowing fully concurrent reads.
+
+---
+
 ## How It Works
 
 StormGate places a `SemaphoreSlim` gate in front of your connection opens.
@@ -62,6 +81,13 @@ public interface IConnectionFactory
 
 public sealed class StormGate : IConnectionFactory, IDisposable, IAsyncDisposable
 {
+    // Wrap an existing DbDataSource
+    public StormGate(
+        DbDataSource dataSource,
+        int maxConcurrentOpens,
+        TimeSpan acquireTimeout,
+        ILogger? logger = null);
+
     // Factory method to create a gate from a provider factory
     public static StormGate Create(
         DbProviderFactory factory,
@@ -69,8 +95,25 @@ public sealed class StormGate : IConnectionFactory, IDisposable, IAsyncDisposabl
         int maxConcurrentOpens,
         TimeSpan acquireTimeout,
         ILogger? logger = null);
+
+    // Open a gated connection; the permit is released when the connection closes or is disposed
+    public Task<DbConnection> OpenAsync(CancellationToken ct = default);
+
+    // Acquire a permit from the same budget without opening a connection
+    // (used by pengdows.stormgate.EntityFrameworkCore's interceptor)
+    public Task<StormGatePermit> AcquirePermitAsync(CancellationToken ct = default);
+    public StormGatePermit AcquirePermit(CancellationToken ct = default);
+
+    public void Dispose();
+    public ValueTask DisposeAsync();
+
+    // Dispose exactly once to release the slot
+    public readonly struct StormGatePermit : IDisposable, IAsyncDisposable { }
 }
 ```
+
+`maxConcurrentOpens` must be greater than zero and `acquireTimeout` must not be negative; otherwise
+the constructor throws `ArgumentOutOfRangeException`.
 
 ---
 
@@ -82,7 +125,7 @@ Pass an `ILogger` to get operational visibility:
 var gate = StormGate.Create(..., logger: loggerFactory.CreateLogger<StormGate>());
 ```
 
-*   **Warning**: Logged when a permit times out (**Saturation Signal**). If you see this, you are either leaking connections, under-provisioned, or the database is the bottleneck.
+*   **Warning**: Logged when a permit times out (**Saturation Signal**). If you see this, you are either leaking connections, under-provisioned, or the database is the bottleneck. Also logged when the provider's connection string builder silently drops keys during normalization.
 *   **Error**: Logged when the underlying connection fails to open after a permit was successfully acquired.
 *   **Debug**: Information about provider resolution and connection string normalization.
 
@@ -99,6 +142,76 @@ services.AddSingleton<IConnectionFactory>(_ =>
         acquireTimeout: TimeSpan.FromSeconds(1)));
 ```
 
+## Entity Framework Core
+
+StormGate governs a connection lease, so open the connection through the gate and give that
+already-open connection to EF Core. Set `contextOwnsConnection: false`: the caller must dispose
+the gated connection after the `DbContext` so the StormGate permit is returned.
+
+This SQL Server example requires `Microsoft.EntityFrameworkCore.SqlServer`, `Microsoft.Data.SqlClient`,
+and `pengdows.stormgate`:
+
+```csharp
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using pengdows.stormgate;
+
+var gate = StormGate.Create(
+    SqlClientFactory.Instance,
+    connectionString,
+    maxConcurrentOpens: 32,
+    acquireTimeout: TimeSpan.FromSeconds(1));
+
+// Scope both objects to the database operation. Dispose the context first.
+await using var connection = await gate.OpenAsync(cancellationToken);
+
+var options = new DbContextOptionsBuilder<AppDbContext>()
+    .UseSqlServer(connection, contextOwnsConnection: false)
+    .Options;
+
+await using var db = new AppDbContext(options);
+var customers = await db.Customers
+    .Where(customer => customer.IsActive)
+    .ToListAsync(cancellationToken);
+```
+
+`contextOwnsConnection: false` is essential here. With it, EF Core may close the supplied
+connection as part of normal operation, but it does not dispose the wrapper; the outer
+`await using` owns that disposal and releases the StormGate permit. Do not configure a shared
+`AddDbContext` registration with a single gated connection — acquire one per unit of work instead.
+
+For PostgreSQL, MySQL, or another provider, create the gate with that provider's
+`DbProviderFactory` and replace `UseSqlServer` with its corresponding EF Core provider method.
+
+**Not every EF Core provider tolerates this pattern.** `gate.OpenAsync()` returns a connection
+wrapped in StormGate's own generic `DbConnection`/`DbCommand` types, not the provider's concrete
+ones. Some providers' EF Core implementations cast the `DbCommand`/`DbDataReader`/`DbParameter`
+they're handed back to their own concrete type somewhere in their real pipeline — that cast fails
+against StormGate's wrapper the same way it would against any other non-native `DbConnection`
+wrapper. The failure is reproduced through `pengdows.crud.fakeDb` (not against a live server) for:
+
+| Provider | Fails on |
+| :--- | :--- |
+| Oracle | any command at all |
+| Db2 | any command at all |
+| Npgsql (PostgreSQL) | `SaveChanges` (reader cast) |
+| Firebird | any string-valued parameter |
+
+SQLite, SQL Server, MySQL/MariaDB, and Snowflake do not cast to a concrete type and work fine
+through this wrapper. If you're on one of the four providers above, use
+`pengdows.stormgate.EntityFrameworkCore`'s `StormGateConnectionInterceptor` instead (see the link
+below) — it never wraps the command/connection/reader pipeline, so it has no exposure to this
+failure mode for any provider. See
+[`EfProviderRawStormGateTests`](../pengdows.stormgate.EntityFrameworkCore.MultiProvider.Tests/EfProviderRawStormGateTests.cs)
+for the reproduction of each row above.
+
+**Using `AddDbContext`, `AddDbContextPool`, or `IDbContextFactory` instead of manual
+per-operation connections?** See
+[`pengdows.stormgate.EntityFrameworkCore`](../pengdows.stormgate.EntityFrameworkCore/README.md) —
+it gates the same way via a `DbConnectionInterceptor`, composing with EF Core's own connection
+management instead of requiring you to open and pass in connections by hand. It also avoids the
+provider-casting gap described above entirely.
+
 ---
 
 ## When to use StormGate vs pengdows.crud
@@ -109,7 +222,7 @@ services.AddSingleton<IConnectionFactory>(_ =>
 | **Complexity** | Minimal (1 class) | Full-featured Framework |
 | **Admission Control** | Single Global Gate | Read/Write Lane Separation |
 | **Metrics** | Basic (Logging) | 36+ Detailed Metrics |
-| **Multi-Dialect** | No (Provider Agnostic) | Yes (14+ DB specific optimizations) |
+| **Multi-Dialect** | No (Provider Agnostic) | Yes (23 supported database values, dialect-specific SQL and behavior) |
 | **Legacy Apps** | **Perfect** (Dapper, etc.) | Requires migration |
 
 ---

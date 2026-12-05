@@ -4,9 +4,9 @@
 //          Constructor, shared template infrastructure, CREATE, RETRIEVE.
 // =============================================================================
 
-using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using pengdows.crud.dialects;
 using pengdows.crud.enums;
@@ -28,7 +28,17 @@ public partial class PrimaryKeyTableGateway<TEntity> :
     // Per-dialect template cache
     // =========================================================================
 
-    private readonly ConcurrentDictionary<SupportedDatabase, Lazy<PkTemplates>> _pkTemplatesByDialect = new();
+    // Keyed by dialect INSTANCE (not the SupportedDatabase enum) so two contexts on the same
+    // product but different server versions never share stale SQL strings; a ConditionalWeakTable
+    // ties each entry's lifetime to its dialect instance so the cache doesn't grow without bound.
+    private readonly ConditionalWeakTable<ISqlDialect, Lazy<PkTemplates>> _pkTemplatesByDialect = new();
+
+    private protected override void ResetDialectCaches(ISqlDialect dialect)
+    {
+        base.ResetDialectCaches(dialect);
+        _pkTemplatesByDialect.Remove(dialect);
+    }
+
 
     /// <summary>Cached SQL fragments specific to PK-based operations.</summary>
     private sealed class PkTemplates
@@ -42,13 +52,20 @@ public partial class PrimaryKeyTableGateway<TEntity> :
         /// <summary>"UPDATE {table} SET " prefix.</summary>
         public string UpdateSqlPrefix = null!;
 
-        /// <summary>", version = version + 1" or null when no version column.</summary>
+        /// <summary>", version = version + 1" or null when there is no integer (non-byte[]) version column.</summary>
         public string? VersionIncrementClause;
 
         /// <summary>ON CONFLICT / MERGE / ON DUPLICATE KEY UPDATE fragment, or null when upsert not applicable.</summary>
         public string? UpsertUpdateFragment;
 
-        /// <summary>"AND t.\"ver\" = s.\"ver\"" appended to WHEN MATCHED arm; null when no [Version] column.</summary>
+        /// <summary>The columns the MERGE update fragment sets, for MergeBindsValuesDirectly (WRT-004).</summary>
+        public List<IColumnInfo>? UpsertMergeUpdateColumns;
+        // SET fragment for ON CONFLICT / ON DUPLICATE KEY (single-row and batch).
+        public string? UpsertUpdateFragmentOnConflict;
+        // Oracle: the MERGE version check as a WHERE on the UPDATE branch.
+        public string? UpsertMergeUpdateWhere;
+
+        /// <summary>"AND t.\"ver\" = s.\"ver\"" appended to WHEN MATCHED arm; null when there is no integer (non-byte[]) [Version] column.</summary>
         public string? UpsertMergeVersionCondition;
 
         /// <summary>"WHERE \"table\".\"ver\" = EXCLUDED.\"ver\"" for ON CONFLICT WHERE; null when not applicable.</summary>
@@ -82,9 +99,20 @@ public partial class PrimaryKeyTableGateway<TEntity> :
     // Template infrastructure
     // =========================================================================
 
-    private PkTemplates GetPkTemplatesForDialect(ISqlDialect dialect) =>
+    private PkTemplates GetPkTemplatesForDialect(ISqlDialect dialect)
+    {
+        // Fast path first: GetValue allocates its factory delegate (and closure) even on a hit.
+        if (_pkTemplatesByDialect.TryGetValue(dialect, out var cached))
+        {
+            return cached.Value;
+        }
+
+        return AddPkTemplatesForDialect(dialect);
+    }
+
+    private PkTemplates AddPkTemplatesForDialect(ISqlDialect dialect) =>
         _pkTemplatesByDialect
-            .GetOrAdd(dialect.DatabaseType, _ => new Lazy<PkTemplates>(() => BuildPkTemplates(dialect)))
+            .GetValue(dialect, _ => new Lazy<PkTemplates>(() => BuildPkTemplates(dialect)))
             .Value;
 
     private PkTemplates BuildPkTemplates(ISqlDialect dialect)
@@ -104,20 +132,36 @@ public partial class PrimaryKeyTableGateway<TEntity> :
         var updateSqlPrefix = $"UPDATE {BuildWrappedTableName(dialect)} SET ";
 
         string? versionIncrementClause = null;
-        if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
+        if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
         {
             versionIncrementClause =
-                $", {dialect.WrapSimpleName(_versionColumn.Name)} = {dialect.WrapSimpleName(_versionColumn.Name)} + 1";
+                $", {dialect.WrapSimpleName(_versionColumn.Name)} = {WrapColumnReference(dialect, _versionColumn.Name)} + 1";
         }
 
-        string? upsertUpdateFragment = BuildUpsertUpdateFragment(dialect, updateColumns);
+        // Two fragments, because one dialect can need both: PostgreSQL 15+ uses MERGE for a
+        // single row and ON CONFLICT for batches.
+        string? upsertUpdateFragmentOnConflict = dialect.SupportsInsertOnConflict || dialect.SupportsOnDuplicateKey
+            ? BuildOnConflictUpdateFragment(dialect, updateColumns)
+            : null;
+        string? upsertUpdateFragment = dialect.SupportsMerge
+            ? BuildMergeUpdateFragment(dialect, updateColumns)
+            : upsertUpdateFragmentOnConflict;
 
         string? upsertMergeVersionCondition = null;
+        string? upsertMergeUpdateWhere = null;
         string? upsertOnConflictVersionWhere = null;
-        if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
+        if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
         {
             var wrappedVer = dialect.WrapSimpleName(_versionColumn.Name);
-            upsertMergeVersionCondition = $"AND t.{wrappedVer} = s.{wrappedVer}";
+            // Oracle has no "WHEN MATCHED AND"; its check is a WHERE on the UPDATE branch.
+            if (dialect.MergeMatchedConditionAsUpdateWhere())
+            {
+                upsertMergeUpdateWhere = $"WHERE t.{wrappedVer} = s.{wrappedVer}";
+            }
+            else
+            {
+                upsertMergeVersionCondition = $"AND t.{wrappedVer} = s.{wrappedVer}";
+            }
             if (dialect.SupportsOnConflictWhere)
             {
                 upsertOnConflictVersionWhere =
@@ -132,19 +176,67 @@ public partial class PrimaryKeyTableGateway<TEntity> :
             UpdateSqlPrefix = updateSqlPrefix,
             VersionIncrementClause = versionIncrementClause,
             UpsertUpdateFragment = upsertUpdateFragment,
+            UpsertMergeUpdateColumns = dialect.SupportsMerge
+                ? updateColumns.Where(c => _auditValueResolver != null || !c.IsLastUpdatedBy).ToList()
+                : null,
+            UpsertUpdateFragmentOnConflict = upsertUpdateFragmentOnConflict,
+            UpsertMergeUpdateWhere = upsertMergeUpdateWhere,
             UpsertMergeVersionCondition = upsertMergeVersionCondition,
             UpsertOnConflictVersionWhere = upsertOnConflictVersionWhere
         };
     }
 
-    private string? BuildUpsertUpdateFragment(ISqlDialect dialect, List<IColumnInfo> updateColumns)
+    private string? BuildMergeUpdateFragment(ISqlDialect dialect, List<IColumnInfo> updateColumns)
     {
         var frag = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
         try
         {
-            if (dialect.SupportsMerge)
+            var tp = dialect.MergeUpdateRequiresTargetAlias ? "t." : "";
+            foreach (var col in updateColumns)
             {
-                var tp = dialect.MergeUpdateRequiresTargetAlias ? "t." : "";
+                if (_auditValueResolver == null && col.IsLastUpdatedBy)
+                {
+                    continue;
+                }
+
+                if (frag.Length > 0)
+                {
+                    frag.Append(", ");
+                }
+
+                frag.Append(tp);
+                frag.Append(dialect.WrapSimpleName(col.Name));
+                frag.Append(" = s.");
+                frag.Append(dialect.WrapSimpleName(col.Name));
+            }
+
+            if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
+            {
+                frag.Append(", ");
+                frag.Append(tp);
+                frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
+                // Always read the target row: unqualified, the reference is ambiguous on engines
+                // that expose the source's column too (PostgreSQL).
+                frag.Append(" = t.");
+                frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
+                frag.Append(" + 1");
+            }
+
+            return frag.Length > 0 ? frag.ToString() : null;
+        }
+        finally
+        {
+            frag.Dispose();
+        }
+    }
+
+    private string? BuildOnConflictUpdateFragment(ISqlDialect dialect, List<IColumnInfo> updateColumns)
+    {
+        var frag = SbLite.Create(stackalloc char[SbLite.DefaultStack]);
+        try
+        {
+            try
+            {
                 foreach (var col in updateColumns)
                 {
                     if (_auditValueResolver == null && col.IsLastUpdatedBy)
@@ -157,57 +249,30 @@ public partial class PrimaryKeyTableGateway<TEntity> :
                         frag.Append(", ");
                     }
 
-                    frag.Append(tp);
                     frag.Append(dialect.WrapSimpleName(col.Name));
-                    frag.Append(" = s.");
-                    frag.Append(dialect.WrapSimpleName(col.Name));
+                    frag.Append(" = ");
+                    frag.Append(dialect.UpsertIncomingColumn(col.Name));
                 }
 
-                if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
+                if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
                 {
                     frag.Append(", ");
-                    frag.Append(tp);
                     frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
                     frag.Append(" = ");
-                    frag.Append(tp);
+                    if (dialect.SupportsInsertOnConflict || !string.IsNullOrEmpty(dialect.UpsertIncomingAlias))
+                    {
+                        // EXCLUDED (ON CONFLICT) and MySQL 8.0.19+'s "AS incoming" row alias both
+                        // carry the same column, so an unqualified reference is rejected as ambiguous.
+                        frag.Append(BuildWrappedTableName(dialect));
+                        frag.Append(".");
+                    }
                     frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
                     frag.Append(" + 1");
                 }
             }
-            else
+            catch (NotSupportedException)
             {
-                try
-                {
-                    foreach (var col in updateColumns)
-                    {
-                        if (_auditValueResolver == null && col.IsLastUpdatedBy)
-                        {
-                            continue;
-                        }
-
-                        if (frag.Length > 0)
-                        {
-                            frag.Append(", ");
-                        }
-
-                        frag.Append(dialect.WrapSimpleName(col.Name));
-                        frag.Append(" = ");
-                        frag.Append(dialect.UpsertIncomingColumn(col.Name));
-                    }
-
-                    if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
-                    {
-                        frag.Append(", ");
-                        frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
-                        frag.Append(" = ");
-                        frag.Append(dialect.WrapSimpleName(_versionColumn.Name));
-                        frag.Append(" + 1");
-                    }
-                }
-                catch (NotSupportedException)
-                {
-                    frag.Clear();
-                }
+                frag.Clear();
             }
 
             return frag.Length > 0 ? frag.ToString() : null;
@@ -238,7 +303,7 @@ public partial class PrimaryKeyTableGateway<TEntity> :
             SetAuditFields(entity, false);
         }
 
-        PrepareVersionForCreate(entity);
+        InitializeVersion(entity);
 
         var insertableColumns = GetCachedInsertableColumns();
         var sc = ctx.CreateSqlContainer();
@@ -259,9 +324,23 @@ public partial class PrimaryKeyTableGateway<TEntity> :
             throw new ArgumentNullException(nameof(entity));
         }
 
-        var ctx = context ?? _context;
-        await using var sc = BuildCreate(entity, ctx);
-        return await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false) == 1;
+        // BuildCreate mutates audit fields as a side effect of building the INSERT, before
+        // anything executes. Restore them if the write never actually succeeds.
+        var auditSnapshot = SnapshotAuditFields(entity);
+        try
+        {
+            var ctx = context ?? _context;
+            await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
+            await using var sc = BuildCreate(entity, ctx);
+            return RestoreAuditFieldsIfFailed(
+                await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false) == 1,
+                entity, auditSnapshot);
+        }
+        catch
+        {
+            RestoreAuditFields(entity, auditSnapshot);
+            throw;
+        }
     }
 
     // =========================================================================
@@ -278,6 +357,7 @@ public partial class PrimaryKeyTableGateway<TEntity> :
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken, forRead: true).ConfigureAwait(false); // TYPE-020
         await using var sc = BuildRetrieve(new[] { objectToRetrieve }, string.Empty, ctx);
         return await LoadSingleAsync(sc, cancellationToken).ConfigureAwait(false);
     }
@@ -285,25 +365,6 @@ public partial class PrimaryKeyTableGateway<TEntity> :
     // =========================================================================
     // Private helpers
     // =========================================================================
-
-    private void PrepareVersionForCreate(TEntity entity)
-    {
-        if (_versionColumn == null)
-        {
-            return;
-        }
-
-        var current = _versionColumn.MakeParameterValueFromField(entity);
-        if (current == null || Utils.IsZeroNumeric(current))
-        {
-            var target = Nullable.GetUnderlyingType(_versionColumn.PropertyInfo.PropertyType) ??
-                         _versionColumn.PropertyInfo.PropertyType;
-            if (Utils.IsZeroNumeric(TypeCoercionHelper.ConvertWithCache(0, target)))
-            {
-                _versionColumn.PropertyInfo.SetValue(entity, TypeCoercionHelper.ConvertWithCache(1, target));
-            }
-        }
-    }
 
     /// <summary>
     /// Appends "INSERT INTO {table} ({cols}) VALUES ({params})" to <paramref name="sc"/>
@@ -331,7 +392,8 @@ public partial class PrimaryKeyTableGateway<TEntity> :
             sc.Query.Append(dialect.WrapSimpleName(insertableColumns[i].Name));
         }
 
-        sc.Query.Append(") VALUES (");
+        var fromSelect = dialect.InsertsFromSelect(insertableColumns);
+        sc.Query.Append(fromSelect ? ") SELECT " : ") VALUES (");
 
         for (var i = 0; i < insertableColumns.Count; i++)
         {
@@ -345,10 +407,11 @@ public partial class PrimaryKeyTableGateway<TEntity> :
             var value = col.MakeParameterValueFromField(entity);
             var param = dialect.CreateDbParameter(pName, col.DbType, value);
 
-            if (col.IsJsonType)
+            dialect.MarkColumnParameter(param, col);
+
+            if (dialect.RendersColumnArgument(col))
             {
-                dialect.TryMarkJsonParameter(param, col);
-                sc.Query.Append(dialect.RenderJsonArgument(dialect.MakeParameterName(pName), col));
+                sc.Query.Append(dialect.RenderColumnArgument(dialect.MakeParameterName(pName), col));
             }
             else
             {
@@ -358,7 +421,11 @@ public partial class PrimaryKeyTableGateway<TEntity> :
             parameters.Add(param);
         }
 
-        sc.Query.Append(')');
+        if (!fromSelect)
+        {
+            sc.Query.Append(')');
+        }
+
         return parameters;
     }
 }

@@ -44,21 +44,14 @@ internal static class CompiledBinderFactory<TEntity> where TEntity : class, new(
 
             if (column.IsJsonType)
             {
-                var serializeMethod = ResolveJsonSerializeMethod(property.PropertyType);
-                finalValueExpr = Expression.Call(serializeMethod, propertyAccess, Expression.Constant(column.JsonSerializerOptions));
+                finalValueExpr = Expression.Call(
+                    typeof(CompiledBinderFactory<TEntity>).GetMethod(nameof(SerializeJsonValue),
+                        BindingFlags.NonPublic | BindingFlags.Static)!,
+                    boxedValue, Expression.Constant(column.JsonSerializerOptions));
             }
             else if (column.IsEnum)
             {
-                if (column.EnumAsString)
-                {
-                    var toStringMethod = typeof(object).GetMethod(nameof(object.ToString))!;
-                    finalValueExpr = Expression.Call(boxedValue, toStringMethod);
-                }
-                else
-                {
-                    finalValueExpr = Expression.Convert(propertyAccess, column.EnumUnderlyingType!);
-                    finalValueExpr = Expression.Convert(finalValueExpr, typeof(object));
-                }
+                finalValueExpr = EnumValue(propertyAccess, column);
             }
 
             // Create DbParameter: dialect.CreateDbParameter(name, dbType, value)
@@ -70,7 +63,7 @@ internal static class CompiledBinderFactory<TEntity> where TEntity : class, new(
                 finalValueExpr);
 
             // Add to list: parameters.Add(param)
-            expressions.Add(Expression.Call(listParam, listAddMethod, createParamCall));
+            expressions.Add(Expression.Call(listParam, listAddMethod, MarkJson(createParamCall, column, dialect)));
             expressions.Add(Expression.PostIncrementAssign(countVar));
         }
 
@@ -115,21 +108,14 @@ internal static class CompiledBinderFactory<TEntity> where TEntity : class, new(
             Expression finalValueExpr = boxedUpdated;
             if (column.IsJsonType)
             {
-                var serializeMethod = ResolveJsonSerializeMethod(property.PropertyType);
-                finalValueExpr = Expression.Call(serializeMethod, updatedVal, Expression.Constant(column.JsonSerializerOptions));
+                finalValueExpr = Expression.Call(
+                    typeof(CompiledBinderFactory<TEntity>).GetMethod(nameof(SerializeJsonValue),
+                        BindingFlags.NonPublic | BindingFlags.Static)!,
+                    boxedUpdated, Expression.Constant(column.JsonSerializerOptions));
             }
             else if (column.IsEnum)
             {
-                if (column.EnumAsString)
-                {
-                    var toStringMethod = typeof(object).GetMethod(nameof(object.ToString))!;
-                    finalValueExpr = Expression.Call(boxedUpdated, toStringMethod);
-                }
-                else
-                {
-                    finalValueExpr = Expression.Convert(updatedVal, column.EnumUnderlyingType!);
-                    finalValueExpr = Expression.Convert(finalValueExpr, typeof(object));
-                }
+                finalValueExpr = EnumValue(updatedVal, column);
             }
 
             // Dirty check: if (original == null || !ValuesAreEqual(updatedVal, originalVal, dbType))
@@ -149,7 +135,7 @@ internal static class CompiledBinderFactory<TEntity> where TEntity : class, new(
                 finalValueExpr);
 
             var thenBlock = Expression.Block(
-                Expression.Call(listParam, listAddMethod, createParamCall),
+                Expression.Call(listParam, listAddMethod, MarkJson(createParamCall, column, dialect)),
                 Expression.PostIncrementAssign(countVar)
             );
 
@@ -161,6 +147,61 @@ internal static class CompiledBinderFactory<TEntity> where TEntity : class, new(
         var block = Expression.Block(new[] { countVar }, expressions);
         return Expression.Lambda<UpdateBinder>(block, updatedParam, originalParam, listParam).Compile();
     }
+
+    // A JSON or enum column's parameter gets the same dialect marking the uncompiled paths apply
+    // (MarkColumnParameter): JSON's text DbType and Npgsql jsonb metadata, an untyped enum on PostgreSQL,
+    // and the DbType for a NULL in a provider-typed column (WRT-011). Decided once, when compiled.
+    private static Expression MarkJson(Expression createParamCall, IColumnInfo column, ISqlDialect dialect)
+    {
+        if (dialect is not dialects.SqlDialect { } sqlDialect || !sqlDialect.MarksColumnParameter(column))
+        {
+            return createParamCall;
+        }
+
+        return Expression.Call(
+            typeof(CompiledBinderFactory<TEntity>).GetMethod(nameof(MarkJsonParameter),
+                BindingFlags.NonPublic | BindingFlags.Static)!,
+            Expression.Constant(dialect, typeof(ISqlDialect)), createParamCall,
+            Expression.Constant(column, typeof(IColumnInfo)));
+    }
+
+    private static DbParameter MarkJsonParameter(ISqlDialect dialect, DbParameter parameter, IColumnInfo column)
+    {
+        dialect.MarkColumnParameter(parameter, column);
+        return parameter;
+    }
+
+    // An enum is written as ColumnInfo writes it for batch and primary-key paths (REV-054): its
+    // [EnumLiteral] text for any string column type, otherwise its underlying number; null is SQL
+    // NULL. The literal converter is resolved once, when the binder is compiled.
+    private static Expression EnumValue(Expression property, IColumnInfo column)
+    {
+        if (column.EnumAsString || column.DbType is DbType.String or DbType.AnsiString
+                or DbType.StringFixedLength or DbType.AnsiStringFixedLength)
+        {
+            var converter = (column as ColumnInfo)?.EnumStringConverter ??
+                            ColumnInfo.BuildEnumStringConverter(column.EnumType!);
+            return Expression.Call(
+                typeof(CompiledBinderFactory<TEntity>).GetMethod(nameof(EnumText), BindingFlags.NonPublic | BindingFlags.Static)!,
+                Expression.Convert(property, typeof(object)),
+                Expression.Constant(converter));
+        }
+
+        if (Nullable.GetUnderlyingType(property.Type) != null)
+        {
+            return Expression.Condition(
+                Expression.Property(property, nameof(Nullable<int>.HasValue)),
+                Expression.Convert(
+                    Expression.Convert(Expression.Property(property, nameof(Nullable<int>.Value)), column.EnumUnderlyingType!),
+                    typeof(object)),
+                Expression.Constant(null, typeof(object)));
+        }
+
+        return Expression.Convert(Expression.Convert(property, column.EnumUnderlyingType!), typeof(object));
+    }
+
+    private static object? EnumText(object? value, Func<object, string> converter) =>
+        value is null ? null : converter(value);
 
     private static MethodInfo ResolveGenericCreateDbParameter()
     {
@@ -177,19 +218,23 @@ internal static class CompiledBinderFactory<TEntity> where TEntity : class, new(
         throw new InvalidOperationException("Could not find generic CreateDbParameter method on ISqlDialect");
     }
 
-    private static MethodInfo ResolveJsonSerializeMethod(Type inputType)
+    // JSON-shaped values are written as the JSON they hold: System.Text.Json serializes a
+    // JsonValue struct's (nonexistent) public properties as "{}", and a JsonDocument as its
+    // properties too. default(JsonElement) and default(JsonValue) hold nothing and are SQL NULL.
+    private static string? SerializeJsonValue(object? value, JsonSerializerOptions options)
     {
-        var methods = typeof(JsonSerializer).GetMethods();
-        foreach (var m in methods)
+        // A null reference is SQL NULL, and a [Json] string is JSON-encoded like any other value:
+        // both as ColumnInfo writes them for batch and primary-key paths, and as the read side
+        // deserializes them (REV-047).
+        return value switch
         {
-            if (m.Name == nameof(JsonSerializer.Serialize) &&
-                m.IsGenericMethod &&
-                m.GetParameters().Length == 2 &&
-                m.GetParameters()[1].ParameterType == typeof(JsonSerializerOptions))
-            {
-                return m.MakeGenericMethod(inputType);
-            }
-        }
-        throw new InvalidOperationException("Could not find JsonSerializer.Serialize<T>(T, options) overload.");
+            null => null,
+            JsonElement { ValueKind: JsonValueKind.Undefined } => null,
+            types.valueobjects.JsonValue { IsDefault: true } => null,
+            JsonDocument document => document.RootElement.GetRawText(),
+            JsonElement element => element.GetRawText(),
+            types.valueobjects.JsonValue jsonValue => jsonValue.AsString(),
+            _ => JsonSerializer.Serialize(value, options)
+        };
     }
 }

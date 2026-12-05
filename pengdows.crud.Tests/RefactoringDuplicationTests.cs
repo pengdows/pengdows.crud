@@ -79,7 +79,7 @@ public class RefactoringDuplicationTests
         var dialect = new OracleDialect(CreateFactory(SupportedDatabase.Oracle), _logger);
         var result = dialect.GetInsertReturningClause("id");
         Assert.Contains("RETURNING", result);
-        Assert.Contains("INTO", result);
+        Assert.EndsWith("INTO :o0", result);
     }
 
     #endregion
@@ -87,9 +87,9 @@ public class RefactoringDuplicationTests
     #region Task 2: TryEnterReadOnlyTransaction helper — base class helper
 
     [Fact]
-    public void TryExecuteReadOnlySql_OracleDialect_SwallowsExceptions()
+    public void ReadOnlyEntry_OracleDialect_IsConfigured()
     {
-        // Oracle's TryEnterReadOnlyTransaction delegates to TryExecuteReadOnlySql
+        // Oracle's TryEnterReadOnlyTransaction delegates to ExecuteReadOnlySql
         var dialect = new OracleDialect(CreateFactory(SupportedDatabase.Oracle), _logger);
         // We can't easily test the helper directly since it requires a transaction context,
         // but we verify the dialect is properly configured
@@ -97,7 +97,7 @@ public class RefactoringDuplicationTests
     }
 
     [Fact]
-    public void TryExecuteReadOnlySql_MariaDbDialect_SwallowsExceptions()
+    public void ReadOnlyEntry_MariaDbDialect_IsConfigured()
     {
         var dialect = new MariaDbDialect(CreateFactory(SupportedDatabase.MariaDb), _logger);
         Assert.Equal(SupportedDatabase.MariaDb, dialect.DatabaseType);
@@ -175,42 +175,13 @@ public class RefactoringDuplicationTests
 
     #endregion
 
-    #region Task 6: ProviderParameterFactory reflection caching
-
-    [Fact]
-    public void ProviderParameterFactory_HandlesNonNpgsqlParameter_Gracefully()
-    {
-        var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-        var parameter = factory.CreateParameter()!;
-        var result = ProviderParameterFactory.TryConfigureParameter(
-            parameter, typeof(Guid), Guid.NewGuid(), SupportedDatabase.PostgreSql);
-
-        // Should not throw regardless of result
-        Assert.IsType<bool>(result);
-    }
-
-    [Fact]
-    public void ProviderParameterFactory_HandlesMultipleCallsWithCaching()
-    {
-        var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-
-        // Call multiple times to exercise cached paths
-        for (int i = 0; i < 5; i++)
-        {
-            var parameter = factory.CreateParameter()!;
-            ProviderParameterFactory.TryConfigureParameter(
-                parameter, typeof(Guid), Guid.NewGuid(), SupportedDatabase.PostgreSql);
-        }
-    }
-
-    #endregion
 
     #region Task 8: AdvancedCoercions null check removal
 
     [Fact]
     public void PostgreSqlIntervalCoercion_TryRead_NullDbValue_ReturnsFalse()
     {
-        var coercion = new PostgreSqlIntervalCoercion();
+        var coercion = new ConverterRead<PostgreSqlInterval>();
         var nullDbValue = new DbValue(null);
         var result = coercion.TryRead(nullDbValue, out var value);
 
@@ -221,7 +192,7 @@ public class RefactoringDuplicationTests
     [Fact]
     public void PostgreSqlIntervalCoercion_TryRead_ValidTimeSpan_ReturnsTrue()
     {
-        var coercion = new PostgreSqlIntervalCoercion();
+        var coercion = new ConverterRead<PostgreSqlInterval>();
         var ts = TimeSpan.FromHours(2);
         var dbValue = new DbValue(ts);
         var result = coercion.TryRead(dbValue, out var value);
@@ -233,7 +204,7 @@ public class RefactoringDuplicationTests
     [Fact]
     public void IntervalYearMonthCoercion_TryRead_NullDbValue_ReturnsFalse()
     {
-        var coercion = new IntervalYearMonthCoercion();
+        var coercion = new ConverterRead<IntervalYearMonth>();
         var nullDbValue = new DbValue(null);
         var result = coercion.TryRead(nullDbValue, out var value);
 
@@ -244,7 +215,7 @@ public class RefactoringDuplicationTests
     [Fact]
     public void IntervalDaySecondCoercion_TryRead_NullDbValue_ReturnsFalse()
     {
-        var coercion = new IntervalDaySecondCoercion();
+        var coercion = new ConverterRead<IntervalDaySecond>();
         var nullDbValue = new DbValue(null);
         var result = coercion.TryRead(nullDbValue, out var value);
 
@@ -255,7 +226,7 @@ public class RefactoringDuplicationTests
     [Fact]
     public void IntervalDaySecondCoercion_TryRead_ValidTimeSpan_ReturnsTrue()
     {
-        var coercion = new IntervalDaySecondCoercion();
+        var coercion = new ConverterRead<IntervalDaySecond>();
         var ts = TimeSpan.FromDays(3).Add(TimeSpan.FromHours(4));
         var dbValue = new DbValue(ts);
         var result = coercion.TryRead(dbValue, out var value);
@@ -309,43 +280,9 @@ public class RefactoringDuplicationTests
     [InlineData(SupportedDatabase.SqlServer)]
     public void SessionSettingsDialects_CanBeConstructed_AfterRefactoring(SupportedDatabase db)
     {
-        // After extracting LogSessionSettingsResult to the base class,
-        // verify that each dialect constructs and has correct DatabaseType
+        // Each dialect constructs and reports its DatabaseType.
         var dialect = CreateDialect(db);
         Assert.Equal(db, dialect.DatabaseType);
-    }
-
-    [Fact]
-    public void LogSessionSettingsResult_ExposedToSubclasses_ViaTestDialect()
-    {
-        // Verify the protected helper is accessible from subclasses
-        var result = TestableDialect.CallLogSessionSettingsResult(_logger);
-        Assert.NotNull(result);
-    }
-
-    /// <summary>
-    /// Testable dialect subclass that exposes the protected LogSessionSettingsResult helper.
-    /// </summary>
-    private sealed class TestableDialect : SqlDialect
-    {
-        internal TestableDialect(DbProviderFactory factory, ILogger logger) : base(factory, logger)
-        {
-        }
-
-        public override SupportedDatabase DatabaseType => SupportedDatabase.SqlServer;
-        public override string ParameterMarker => "@";
-
-        public static string CallLogSessionSettingsResult(ILogger logger)
-        {
-            var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
-            var dialect = new TestableDialect(factory, logger);
-            var result = new SessionSettingsResult(
-                "SET ANSI_NULLS ON;",
-                new Dictionary<string, string> { ["ANSI_NULLS"] = "OFF" },
-                false);
-            dialect.LogSessionSettingsResult(result, "Test");
-            return result.Settings;
-        }
     }
 
     #endregion

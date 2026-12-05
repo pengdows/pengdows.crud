@@ -27,6 +27,34 @@ public class DbModeTests : DatabaseTestBase
     {
         var tableCreator = new TestTableCreator(context);
         await tableCreator.CreateTestTableAsync();
+        await WaitUntilReadTransactionsCanReadTableAsync(context);
+    }
+
+    // A read transaction can be a snapshot (Oracle's SET TRANSACTION READ ONLY), and Oracle refuses
+    // a snapshot read of a table whose DDL is only moments old (ORA-01466, a retryable
+    // SerializationConflictException). The table was just recreated, so wait until a read
+    // transaction can read it; elsewhere the first attempt succeeds.
+    private async Task WaitUntilReadTransactionsCanReadTableAsync(IDatabaseContext context)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            try
+            {
+                await using var tx = context.BeginTransaction(context.Dialect.ReadCommittedCompatibleIsolationLevel,
+                    ExecutionType.Read);
+                var gateway = CreateTableGateway(context);
+                await using var sc = gateway.BuildBaseRetrieve("t", tx);
+                await gateway.LoadListAsync(sc);
+                tx.Commit();
+                return;
+            }
+            catch (pengdows.crud.exceptions.SerializationConflictException ex) when (DateTime.UtcNow < deadline)
+            {
+                Output.WriteLine($"{context.Product}: new table not yet readable by a read transaction: {ex.Message}");
+                await Task.Delay(TimeSpan.FromMilliseconds(500));
+            }
+        }
     }
 
     [SkippableFact]
@@ -34,10 +62,17 @@ public class DbModeTests : DatabaseTestBase
     {
         await RunTestAgainstAllProvidersAsync(async (provider, context) =>
         {
-            // Arrange - SQLite/DuckDB containers use SingleWriter mode, others use Standard
-            var expectedMode = provider is SupportedDatabase.Sqlite or SupportedDatabase.DuckDB
-                ? DbMode.SingleWriter
-                : DbMode.Standard;
+            // Arrange - fixture contexts use Best: SQLite/DuckDB/FlatFile resolve to SingleWriter,
+            // Firebird and Db2 LUW to PreventDatabaseUnload (a sentinel per pool, never used for work),
+            // others to Standard
+            var expectedMode = provider switch
+            {
+                // Access (Jet/ACE) is embedded and file-based, so Best coerces it to SingleWriter too.
+                SupportedDatabase.Sqlite or SupportedDatabase.DuckDB or SupportedDatabase.FlatFile
+                    or SupportedDatabase.Access => DbMode.SingleWriter,
+                SupportedDatabase.Firebird or SupportedDatabase.Db2 => DbMode.PreventDatabaseUnload,
+                _ => DbMode.Standard
+            };
             Assert.Equal(expectedMode, context.ConnectionMode);
 
             var helper = CreateTableGateway(context);
@@ -96,25 +131,17 @@ public class DbModeTests : DatabaseTestBase
             await using var transaction = context.BeginTransaction(context.Dialect.ReadCommittedCompatibleIsolationLevel);
             var helper = CreateTableGateway(context);
 
+            // Every driver counts, including ones that never raise StateChange (Snowflake): the
+            // transaction's connection is open from BeginTransaction on.
             var connCountInTransaction = transaction.NumberOfOpenConnections;
-            if (provider == SupportedDatabase.Snowflake)
-            {
-                Output.WriteLine("Snowflake opens connections lazily; skipping initial connection count assertion");
-            }
-            else
-            {
-                Assert.True(connCountInTransaction > 0, "Transaction should have at least one connection open");
-            }
+            Assert.True(connCountInTransaction > 0, "Transaction should have at least one connection open");
 
             await helper.CreateAsync(entity1, transaction);
             await helper.CreateAsync(entity2, transaction);
 
             // Connection should still be open during transaction
-            if (provider != SupportedDatabase.Snowflake)
-            {
-                Assert.True(transaction.NumberOfOpenConnections > 0,
-                    "Connection should remain open during transaction");
-            }
+            Assert.True(transaction.NumberOfOpenConnections > 0,
+                "Connection should remain open during transaction");
 
             transaction.Commit();
 
@@ -186,7 +213,8 @@ public class DbModeTests : DatabaseTestBase
 
             // Assert - Verify data was read correctly
             Assert.True(await reader.ReadAsync());
-            var readId = reader.GetInt64(0);
+            // Convert: a 64-bit key column may be a DECIMAL (Access), which GetInt64 rejects.
+            var readId = Convert.ToInt64(reader.GetValue(0));
             Assert.Equal(entity.Id, readId);
         });
     }
@@ -402,31 +430,15 @@ public class DbModeTests : DatabaseTestBase
     {
         await RunTestAgainstAllProvidersAsync(async (provider, context) =>
         {
-            // Skip SQLite which has limited isolation support
-            if (provider == SupportedDatabase.Sqlite)
-            {
-                Output.WriteLine("Skipping isolation test for SQLite");
-                return;
-            }
-
-            if (provider == SupportedDatabase.DuckDB)
-            {
-                Output.WriteLine("Skipping isolation test for DuckDB");
-                return;
-            }
-
-            if (provider == SupportedDatabase.SqlServer && !context.RCSIEnabled)
-            {
-                Output.WriteLine("Skipping isolation test for SQL Server without RCSI");
-                return;
-            }
-
             // Arrange
             var entity = CreateTestEntity(NameEnum.Test, 1000);
             await CreateTableGateway(context).CreateAsync(entity, context);
 
-            // Act - Transaction 1: Read the entity
-            await using var tx1 = context.BeginTransaction(context.Dialect.ReadCommittedCompatibleIsolationLevel);
+            // Act - Transaction 1: Read the entity. It only reads, so it is a read transaction; only
+            // tx2 writes, which also lets single-writer engines (SQLite, DuckDB, pengdows.flatfile)
+            // run this test.
+            await using var tx1 = context.BeginTransaction(context.Dialect.ReadCommittedCompatibleIsolationLevel,
+                ExecutionType.Read);
             var helper1 = CreateTableGateway(context);
             var read1 = await helper1.RetrieveOneAsync(entity.Id, tx1);
             Assert.NotNull(read1);
@@ -440,12 +452,35 @@ public class DbModeTests : DatabaseTestBase
             await helper2.UpdateAsync(read2, tx2);
             // Don't commit tx2 yet
 
-            // Transaction 1: Read again - should NOT see uncommitted changes
-            var readAgain = await helper1.RetrieveOneAsync(entity.Id, tx1);
-            Assert.NotNull(readAgain);
-            Assert.Equal(entity.Value, readAgain!.Value); // Should still see original value
+            // Transaction 1: Read again - should NOT see uncommitted changes. A locking engine honors
+            // that either by blocking the read on tx2's row lock until tx2 ends (Sybase ASE), so tx2
+            // is rolled back if the read hasn't returned promptly, or by refusing the locked row at
+            // once (Informix's default NOT WAIT lock mode: a transient lock-conflict error). Never may
+            // the read return tx2's uncommitted 2000.
+            var readAgainTask = helper1.RetrieveOneAsync(entity.Id, tx1).AsTask();
+            var completedFirst = await Task.WhenAny(readAgainTask, Task.Delay(TimeSpan.FromSeconds(3)));
+            if (completedFirst != readAgainTask)
+            {
+                Output.WriteLine($"{provider}: read blocked on the uncommitted write; rolling the writer back");
+                tx2.Rollback();
+            }
 
-            tx2.Rollback(); // Cleanup
+            try
+            {
+                var readAgain = await readAgainTask;
+                Assert.NotNull(readAgain);
+                Assert.Equal(entity.Value, readAgain!.Value); // Should still see original value
+            }
+            catch (pengdows.crud.exceptions.TransientWriteConflictException ex)
+            {
+                Output.WriteLine($"{provider}: read refused on the uncommitted write's lock: {ex.Message}");
+            }
+
+            if (!tx2.IsCompleted)
+            {
+                tx2.Rollback(); // Cleanup
+            }
+
             tx1.Commit();
 
             // Assert - Original value should be preserved

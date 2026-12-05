@@ -16,7 +16,7 @@ public class MyEntity { }
 
 **Parameters:**
 - `name` (string) — Table name (no dot-notation; do not embed schema in name)
-- `schema` (string, optional) — Schema name as a separate parameter
+- `schema` (string, optional) — Schema name as a separate parameter (e.g., "dbo", "public", "wiki")
 
 **Notes:**
 - Required on all entities used with TableGateway
@@ -29,14 +29,14 @@ Maps a property to a database column with type information.
 
 ```csharp
 [Column("column_name", DbType.String)]
-[Column("column_name", DbType.Int32, 2)]  // With explicit ordinal (read order)
+[Column("column_name", DbType.Int32, 2)]  // With explicit ordinal
 public string Name { get; set; }
 ```
 
 **Parameters:**
 - `name` (string) — Database column name
 - `type` (DbType) — ADO.NET database type
-- `ordinal` (int, default: 0) — Column read order; controls reader column index during mapping
+- `ordinal` (int, optional, default: 0) — Column order in generated SQL column lists; 0 = assigned automatically (reader mapping is by column name, not ordinal)
 
 **Supported DbTypes:**
 - `DbType.String` — Text/varchar columns
@@ -175,7 +175,7 @@ public DateTime? UpdatedAt { get; set; }
 
 **Behavior:**
 - Set during both INSERT and UPDATE with current UTC time
-- Nullable to distinguish never-updated records (NULL) from updated ones
+- Set on INSERT as well as UPDATE, so it does not mark never-updated rows: a row never updated carries its creation-time value
 - Automatically maintained by the framework
 
 ## Behavior Modifier Attributes
@@ -231,7 +231,7 @@ public object Status { get; set; }
 - `enumType` (Type) — The enum type; must actually be an enum (validated at construction)
 
 **Notes:**
-- Enum parsing behavior is configured at the TableGateway level via `EnumParseBehavior` property
+- Enum parsing behavior is set through the gateway constructor's `enumParseBehavior` parameter; `EnumParseBehavior` is init-only afterwards
 - Invalid enum values throw by default, or can be configured to return default/null
 - Supports both string and integer storage in the database (controlled by `DbType` on `[Column]`)
 
@@ -287,7 +287,7 @@ public Dictionary<string, object>? Metadata { get; set; }
 
 ### CorrelationTokenAttribute
 
-Marks a property used as a unique correlation token for generated-ID retrieval fallback. Used when the database doesn't support `RETURNING`/`OUTPUT` and session-scoped identity functions are unreliable.
+Marks a property used as a unique correlation token for generated-ID retrieval fallback. Needed only where the dialect's plan is `CorrelationToken` (Snowflake): no `RETURNING`/`OUTPUT`, sequence prefetch or session last-id function. Without it `CreateAsync` throws `NotSupportedException` there before writing (DEC-007). See `docs/generated-keys.md`.
 
 ```csharp
 [CorrelationToken]

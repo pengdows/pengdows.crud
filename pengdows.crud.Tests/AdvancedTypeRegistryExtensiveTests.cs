@@ -114,35 +114,6 @@ public class AdvancedTypeRegistryExtensiveTests
     #region Enhanced Parameter Configuration
 
     [Fact]
-    public void TryConfigureParameterEnhanced_FallsBackToProviderParameterFactory()
-    {
-        var registry = new AdvancedTypeRegistry();
-        var param = new TestDbParameter();
-
-        // Try with a type that isn't registered in AdvancedTypeRegistry
-        // but might be handled by ProviderParameterFactory
-        var result =
-            registry.TryConfigureParameterEnhanced(param, typeof(decimal), 42.5m, SupportedDatabase.PostgreSql);
-
-        // Should fall back to ProviderParameterFactory or ParameterBindingRules
-        // The exact behavior depends on the implementation, but it should not throw
-        Assert.True(result || !result); // Either succeeds or fails gracefully
-    }
-
-    [Fact]
-    public void TryConfigureParameterEnhanced_FallsBackToParameterBindingRules()
-    {
-        var registry = new AdvancedTypeRegistry();
-        var param = new TestDbParameter();
-
-        // Try with a simple type that should be handled by binding rules
-        var result = registry.TryConfigureParameterEnhanced(param, typeof(string), "test", SupportedDatabase.SqlServer);
-
-        // Should either work via advanced types or fall back to binding rules
-        Assert.True(result);
-    }
-
-    [Fact]
     public void CoercionRegistry_Property_ReturnsSharedInstance()
     {
         var registry = new AdvancedTypeRegistry();
@@ -212,39 +183,43 @@ public class AdvancedTypeRegistryExtensiveTests
     #region Spatial Mappings Testing
 
     [Fact]
-    public void Geometry_SqlServer_ConfiguresUdt()
+    public void Geometry_SqlServer_ConfiguresBinary()
     {
+        // TYPE-002: bound as SRID-prefixed WKB varbinary, never a UDT (which would need
+        // Microsoft.SqlServer.Types); the gateway SQL builds the geometry server-side.
         var registry = AdvancedTypeRegistry.Shared;
         var mapping = registry.GetMapping(typeof(Geometry), SupportedDatabase.SqlServer);
 
         Assert.NotNull(mapping);
-        Assert.Equal(DbType.Object, mapping.DbType);
+        Assert.Equal(DbType.Binary, mapping.DbType);
         Assert.NotNull(mapping.ConfigureParameter);
 
         var param = new SqlServerLikeParameter();
-        // Use null to test the configuration path - the actual value doesn't matter for parameter setup
         mapping.ConfigureParameter(param, null);
 
-        Assert.Equal(MockSqlDbType.Udt, param.SqlDbType);
-        Assert.Equal("geometry", param.UdtTypeName);
+        Assert.Equal(DbType.Binary, param.DbType);
+        Assert.NotEqual(MockSqlDbType.Udt, param.SqlDbType);
+        Assert.Null(param.UdtTypeName);
     }
 
     [Fact]
-    public void Geography_SqlServer_ConfiguresUdt()
+    public void Geography_SqlServer_ConfiguresBinary()
     {
+        // TYPE-002: bound as SRID-prefixed WKB varbinary, never a UDT (which would need
+        // Microsoft.SqlServer.Types); the gateway SQL builds the geography server-side.
         var registry = AdvancedTypeRegistry.Shared;
         var mapping = registry.GetMapping(typeof(Geography), SupportedDatabase.SqlServer);
 
         Assert.NotNull(mapping);
-        Assert.Equal(DbType.Object, mapping.DbType);
+        Assert.Equal(DbType.Binary, mapping.DbType);
         Assert.NotNull(mapping.ConfigureParameter);
 
         var param = new SqlServerLikeParameter();
-        // Use null to test the configuration path - the actual value doesn't matter for parameter setup
         mapping.ConfigureParameter(param, null);
 
-        Assert.Equal(MockSqlDbType.Udt, param.SqlDbType);
-        Assert.Equal("geography", param.UdtTypeName);
+        Assert.Equal(DbType.Binary, param.DbType);
+        Assert.NotEqual(MockSqlDbType.Udt, param.SqlDbType);
+        Assert.Null(param.UdtTypeName);
     }
 
     [Fact]
@@ -314,13 +289,13 @@ public class AdvancedTypeRegistryExtensiveTests
         var mapping = registry.GetMapping(typeof(Range<int>), SupportedDatabase.PostgreSql);
 
         Assert.NotNull(mapping);
-        Assert.Equal(DbType.String, mapping.DbType);
+        Assert.Equal(DbType.Object, mapping.DbType);
         Assert.NotNull(mapping.ConfigureParameter);
 
         var param = new PostgreSqlLikeParameter();
         mapping.ConfigureParameter(param, new Range<int>(1, 10));
 
-        Assert.Equal(MockNpgsqlDbType.Int4Range, param.NpgsqlDbType);
+        Assert.Equal(MockNpgsqlDbType.IntegerRange, param.NpgsqlDbType);
     }
 
     [Fact]
@@ -330,13 +305,13 @@ public class AdvancedTypeRegistryExtensiveTests
         var mapping = registry.GetMapping(typeof(Range<DateTime>), SupportedDatabase.PostgreSql);
 
         Assert.NotNull(mapping);
-        Assert.Equal(DbType.String, mapping.DbType);
+        Assert.Equal(DbType.Object, mapping.DbType);
         Assert.NotNull(mapping.ConfigureParameter);
 
         var param = new PostgreSqlLikeParameter();
         mapping.ConfigureParameter(param, new Range<DateTime>(DateTime.Today, DateTime.Today.AddDays(1)));
 
-        Assert.Equal(MockNpgsqlDbType.TsRange, param.NpgsqlDbType);
+        Assert.Equal(MockNpgsqlDbType.TimestampRange, param.NpgsqlDbType);
     }
 
     #endregion
@@ -376,19 +351,58 @@ public class AdvancedTypeRegistryExtensiveTests
     }
 
     [Fact]
-    public void MacAddress_PostgreSql_ConfiguresMacAddrType()
+    public void MacAddress_PostgreSql_SixByteAddress_ConfiguresMacAddrType()
     {
+        // Goes through the real production entry point (TryConfigureParameter), not
+        // mapping.ConfigureParameter directly - the registered MacAddressConverter runs first,
+        // so calling ConfigureParameter with a bare MacAddress wouldn't exercise the same path.
         var registry = AdvancedTypeRegistry.Shared;
         var mapping = registry.GetMapping(typeof(MacAddress), SupportedDatabase.PostgreSql);
-
         Assert.NotNull(mapping);
         Assert.Equal(DbType.String, mapping.DbType);
-        Assert.NotNull(mapping.ConfigureParameter);
 
         var param = new PostgreSqlLikeParameter();
-        mapping.ConfigureParameter(param, new MacAddress(PhysicalAddress.Parse("00-11-22-33-44-55")));
+        var configured = registry.TryConfigureParameter(
+            param, typeof(MacAddress), new MacAddress(PhysicalAddress.Parse("00-11-22-33-44-55")),
+            SupportedDatabase.PostgreSql);
 
+        Assert.True(configured);
+        // 6-byte EUI-48 address -> PostgreSQL macaddr, not macaddr8.
         Assert.Equal(MockNpgsqlDbType.MacAddr, param.NpgsqlDbType);
+        // Npgsql's macaddr handler binds from PhysicalAddress; a string with
+        // NpgsqlDbType.MacAddr is rejected live ("Writing values of 'System.String' ...").
+        Assert.IsType<PhysicalAddress>(param.Value);
+    }
+
+    [Fact]
+    public void MacAddress_PostgreSql_EightByteAddress_ConfiguresMacAddr8Type()
+    {
+        var registry = AdvancedTypeRegistry.Shared;
+
+        var param = new PostgreSqlLikeParameter();
+        var configured = registry.TryConfigureParameter(
+            param, typeof(MacAddress), new MacAddress(PhysicalAddress.Parse("00-11-22-33-44-55-66-77")),
+            SupportedDatabase.PostgreSql);
+
+        Assert.True(configured);
+        // 8-byte EUI-64 address -> PostgreSQL macaddr8.
+        Assert.Equal(MockNpgsqlDbType.MacAddr8, param.NpgsqlDbType);
+        Assert.IsType<PhysicalAddress>(param.Value);
+    }
+
+    [Fact]
+    public void MacAddress_PostgreSql_DefaultValue_DoesNotThrow()
+    {
+        // TableGateway builds its cached templates from a default entity; default(MacAddress)
+        // has a null Address, which used to NRE in the PostgreSQL converter (MacAddress.ToString).
+        var registry = AdvancedTypeRegistry.Shared;
+        var param = new PostgreSqlLikeParameter();
+
+        var configured = registry.TryConfigureParameter(
+            param, typeof(MacAddress), default(MacAddress), SupportedDatabase.PostgreSql);
+
+        Assert.True(configured);
+        Assert.Equal(DBNull.Value, param.Value);
     }
 
     #endregion
@@ -705,6 +719,42 @@ public class AdvancedTypeRegistryExtensiveTests
         Assert.Equal("10.0.0.1", param3.Value);
     }
 
+    [Fact]
+    public void HStore_PostgreSql_ConfiguresHstoreTypeWithDictionaryValue()
+    {
+        // Production write path (SqlDialect.CreateDbParameter -> AdvancedTypeRegistry): an HStore
+        // must reach Npgsql as NpgsqlDbType.Hstore with a Dictionary value. Passing the raw HStore
+        // struct fails live ("Writing values of 'HStore' is not supported ...").
+        var registry = AdvancedTypeRegistry.Shared;
+        var param = new PostgreSqlLikeParameter();
+        var hstore = new HStore(new System.Collections.Generic.Dictionary<string, string?>
+        {
+            ["role"] = "admin",
+            ["nickname"] = null
+        });
+
+        Assert.True(registry.IsMappedType(typeof(HStore)));
+        Assert.True(registry.TryConfigureParameter(param, typeof(HStore), hstore, SupportedDatabase.PostgreSql));
+
+        Assert.Equal(MockNpgsqlDbType.Hstore, param.NpgsqlDbType);
+        var dict = Assert.IsAssignableFrom<System.Collections.Generic.IDictionary<string, string?>>(param.Value);
+        Assert.Equal("admin", dict["role"]);
+        Assert.Null(dict["nickname"]);
+    }
+
+    [Fact]
+    public void HStore_PostgreSqlDialect_CreateDbParameter_BindsDictionaryValue()
+    {
+        var factory = new pengdows.crud.fakeDb.fakeDbFactory(SupportedDatabase.PostgreSql);
+        using var context = new DatabaseContext("Data Source=test;EmulatedProduct=PostgreSql", factory);
+        var hstore = new HStore(new System.Collections.Generic.Dictionary<string, string?> { ["k"] = "v" });
+
+        var param = context.CreateDbParameter("h", DbType.Object, hstore);
+
+        var dict = Assert.IsAssignableFrom<System.Collections.Generic.IDictionary<string, string?>>(param.Value);
+        Assert.Equal("v", dict["k"]);
+    }
+
     #endregion
 
     #region Mock Parameter Classes for Testing
@@ -747,11 +797,16 @@ public class AdvancedTypeRegistryExtensiveTests
         Inet = 16,
         Uuid = 32,
         Interval = 64,
-        Int4Range = 128,
-        TsRange = 256,
+        // Real NpgsqlDbType member names; the old Int4Range/TsRange names don't exist in Npgsql,
+        // which let the registry's wrong names pass here while failing against real PostgreSQL.
+        IntegerRange = 128,
+        TimestampRange = 256,
+        BigIntRange = 4096,
         MacAddr = 512,
         Jsonb = 1024,
-        JSON = 2048
+        JSON = 2048,
+        Hstore = 8192,
+        MacAddr8 = 16384
     }
 
     private class MySqlLikeParameter : TestDbParameter

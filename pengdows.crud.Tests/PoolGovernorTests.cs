@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using pengdows.crud.exceptions;
@@ -10,6 +11,23 @@ namespace pengdows.crud.Tests;
 
 public sealed class PoolGovernorTests
 {
+    // Fix for flaky failures under system load: a fixed `Task.Delay(50)` assumes the background
+    // AcquireAsync task has already been scheduled and reached the point where it registers as
+    // queued within that window — under heavy load (CPU contention, GC pauses, thread-pool
+    // starvation) that assumption can be false, failing the test for a reason unrelated to the
+    // behavior being verified. Poll the actual condition instead, with a generous deadline, so
+    // the test is as fast as possible in the common case and robust under load. Same convention
+    // as TenantTests.cs/TenantContextLeaseTests.cs/TenantProviderMigrationTests.cs's own
+    // WaitUntilAsync helpers.
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+    }
+
     [Fact]
     public async Task AcquireAsync_WhenCapacityAvailable_TracksStats()
     {
@@ -32,7 +50,7 @@ public sealed class PoolGovernorTests
         await using var first = await governor.AcquireAsync();
 
         var waiter = governor.AcquireAsync();
-        await Task.Delay(50);
+        await WaitUntilAsync(() => governor.GetSnapshot().Queued >= 1);
 
         var queuedSnapshot = governor.GetSnapshot();
         Assert.True(queuedSnapshot.Queued >= 1);
@@ -55,6 +73,90 @@ public sealed class PoolGovernorTests
         Assert.Equal(PoolLabel.Reader, ex.PoolLabel);
         Assert.Equal("reader-key", ex.PoolKeyHash);
         Assert.True(ex.Snapshot.TotalSlotTimeouts >= 1);
+    }
+
+    // CORE-027: PoolGovernor previously had no admission-closed state at all. Dispose()
+    // unconditionally tore down the semaphore with no guard against a concurrent Acquire, and
+    // WaitForDrainAsync only watched the holder count — nothing stopped new work from being admitted while
+    // draining, so a busy pool could never actually finish draining, and Dispose() racing an
+    // in-flight Acquire could throw ObjectDisposedException at the acquirer instead of failing
+    // predictably. Close() gives the governor an explicit, checked terminal state.
+    [Fact]
+    public void Close_ThenAcquire_ThrowsObjectDisposedException()
+    {
+        var governor = new PoolGovernor(PoolLabel.Reader, "reader-key", 2, TimeSpan.FromSeconds(5));
+        governor.Close();
+
+        Assert.Throws<ObjectDisposedException>(() => governor.Acquire());
+    }
+
+    [Fact]
+    public void Close_ThenTryAcquire_ThrowsObjectDisposedException()
+    {
+        var governor = new PoolGovernor(PoolLabel.Reader, "reader-key", 2, TimeSpan.FromSeconds(5));
+        governor.Close();
+
+        Assert.Throws<ObjectDisposedException>(() => governor.TryAcquire(out _));
+    }
+
+    [Fact]
+    public async Task Close_ThenAcquireAsync_ThrowsObjectDisposedException()
+    {
+        var governor = new PoolGovernor(PoolLabel.Reader, "reader-key", 2, TimeSpan.FromSeconds(5));
+        governor.Close();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await governor.AcquireAsync());
+    }
+
+    [Fact]
+    public async Task Close_ThenTryAcquireAsync_ThrowsObjectDisposedException()
+    {
+        var governor = new PoolGovernor(PoolLabel.Reader, "reader-key", 2, TimeSpan.FromSeconds(5));
+        governor.Close();
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await governor.TryAcquireAsync());
+    }
+
+    [Fact]
+    public async Task Close_PreventsNewAdmission_SoWaitForDrainAsyncActuallyCompletes()
+    {
+        // Before Close() existed, a steady stream of new acquires could keep the holder count above zero
+        // forever, so WaitForDrainAsync had no way to guarantee progress toward completion.
+        var governor = new PoolGovernor(PoolLabel.Writer, "writer-key", 1, TimeSpan.FromSeconds(5));
+        var slot = await governor.AcquireAsync();
+
+        governor.Close();
+
+        // New admission must be rejected once closed, even though a slot is still held.
+        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await governor.AcquireAsync());
+
+        var drainTask = governor.WaitForDrainAsync(TimeSpan.FromSeconds(5));
+        Assert.False(drainTask.IsCompleted);
+
+        await slot.DisposeAsync();
+
+        await drainTask;
+    }
+
+    [Fact]
+    public void Dispose_IsIdempotent()
+    {
+        var governor = new PoolGovernor(PoolLabel.Reader, "reader-key", 1, TimeSpan.FromSeconds(5));
+
+        governor.Dispose();
+        var ex = Record.Exception(() => governor.Dispose());
+
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public void Dispose_ClosesAdmission()
+    {
+        var governor = new PoolGovernor(PoolLabel.Reader, "reader-key", 1, TimeSpan.FromSeconds(5));
+
+        governor.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => governor.Acquire());
     }
 
     [Fact]
@@ -161,7 +263,7 @@ public sealed class PoolGovernorTests
         var waiter = governor.AcquireAsync(cts.Token);
 
         // Give the waiter time to enter the semaphore queue
-        await Task.Delay(50);
+        await WaitUntilAsync(() => governor.GetSnapshot().Queued >= 1);
         Assert.True(governor.GetSnapshot().Queued >= 1);
 
         cts.Cancel();
@@ -212,5 +314,50 @@ public sealed class PoolGovernorTests
 
         // If ObjectDisposedException propagated, this will rethrow it.
         await disposeTask;
+    }
+
+    // Regression: today, waiters beyond maxSlots pile up on the semaphore unbounded —
+    // the only shedding mechanism is the acquire-timeout deadline. This proves a
+    // (cap+1)th waiter is rejected immediately once the queue depth cap is hit,
+    // rather than waiting out the (deliberately long) acquire timeout.
+    [Fact]
+    public async Task AcquireAsync_WhenQueueDepthExceeded_ThrowsImmediately_NotAfterFullTimeout()
+    {
+        var governor = new PoolGovernor(PoolLabel.Reader, "queue-cap-key", 1,
+            TimeSpan.FromSeconds(30), trackMetrics: false); // metrics OFF on purpose — must still protect.
+
+        var held = await governor.AcquireAsync(); // occupies the only slot indefinitely
+        using var cts = new CancellationTokenSource();
+
+        var cap = governor.MaxQueueDepth;
+        var blockedWaiters = new Task[cap];
+        for (var i = 0; i < cap; i++)
+        {
+            blockedWaiters[i] = governor.AcquireAsync(cts.Token).AsTask();
+        }
+
+        try
+        {
+            // Give the queued waiters a moment to actually register as queued before
+            // sending the one that should be rejected immediately.
+            await Task.Delay(50);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            await Assert.ThrowsAsync<PoolSaturatedException>(async () => await governor.AcquireAsync());
+            sw.Stop();
+
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5),
+                $"Expected immediate rejection, took {sw.Elapsed}");
+        }
+        finally
+        {
+            // Unblock and clean up the queued waiters so nothing lingers past this test.
+            cts.Cancel();
+            await held.DisposeAsync();
+            await Task.WhenAll(blockedWaiters.Select(async t =>
+            {
+                try { await t; } catch (OperationCanceledException) { }
+            }));
+        }
     }
 }

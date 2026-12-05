@@ -30,6 +30,11 @@ public class SpatialConverterBranchTests
         {
             return spatial.WithProviderValue(providerValue);
         }
+
+        protected override Geometry FromBinaryWithSrid(ReadOnlySpan<byte> wkb, int srid, object providerValue)
+        {
+            return Geometry.FromWellKnownBinary(wkb, srid, providerValue);
+        }
     }
 
     private sealed class SqlGeometryStub
@@ -66,14 +71,28 @@ public class SpatialConverterBranchTests
         var wkt = Geometry.FromWellKnownText("POINT(1 2)", 4326);
         var geo = Geometry.FromGeoJson("{\"type\":\"Point\"}", 4326);
 
-        Assert.IsType<byte[]>(converter.ToProviderValue(wkb, SupportedDatabase.PostgreSql));
-        Assert.Equal("POINT(1 2)", converter.ToProviderValue(wkt, SupportedDatabase.PostgreSql));
-        Assert.Equal("{\"type\":\"Point\"}", converter.ToProviderValue(geo, SupportedDatabase.PostgreSql));
+        // One byte cannot carry an SRID header, so it fails rather than being written without its SRID.
+        Assert.Throws<ArgumentException>(() => converter.ToProviderValue(wkb, SupportedDatabase.PostgreSql));
+        // TYPE-002: bound as bytea, so WKT is encoded to EWKB; GeoJSON text can't be sent as bytea.
+        Assert.Equal(GeometryConverter.AddSridToWkb(WellKnownTextEncoder.Encode("POINT(1 2)"), 4326),
+            converter.ToProviderValue(wkt, SupportedDatabase.PostgreSql));
+        Assert.Throws<NotSupportedException>(() => converter.ToProviderValue(geo, SupportedDatabase.PostgreSql));
 
         var mysqlBytes = converter.ToProviderValue(wkt, SupportedDatabase.MySql);
         Assert.IsType<byte[]>(mysqlBytes);
 
-        Assert.Throws<InvalidOperationException>(() => converter.ToProviderValue(geo, SupportedDatabase.MySql));
+        Assert.Throws<NotSupportedException>(() => converter.ToProviderValue(geo, SupportedDatabase.MySql));
+    }
+
+    [Fact]
+    public void ConvertToProvider_YugabyteUsesPostgresSridEncoding()
+    {
+        var converter = new TestSpatialConverter();
+        var wkt = Geometry.FromWellKnownText("POINT(1 2)", 4326);
+
+        var result = converter.ToProviderValue(wkt, SupportedDatabase.YugabyteDb);
+
+        Assert.Equal(GeometryConverter.AddSridToWkb(WellKnownTextEncoder.Encode("POINT(1 2)"), 4326), result);
     }
 
     [Fact]
@@ -83,7 +102,8 @@ public class SpatialConverterBranchTests
         var geo = Geometry.FromGeoJson("{\"type\":\"Point\"}", 4326);
 
         Assert.Equal("{\"type\":\"Point\"}", converter.ToProviderValue(geo, SupportedDatabase.Unknown));
-        Assert.Throws<InvalidOperationException>(() => converter.ToProviderValue(geo, SupportedDatabase.Oracle));
+        // TYPE-021: Oracle is written as EWKT, which GeoJSON alone can't supply.
+        Assert.Throws<NotSupportedException>(() => converter.ToProviderValue(geo, SupportedDatabase.Oracle));
     }
 
     [Fact]

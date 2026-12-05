@@ -9,14 +9,19 @@
 //   1. [PrimaryKey] columns if any exist
 //   2. [Id] column if writable ([Id(true)] or [Id])
 //   3. Error if neither available
-// - Database-specific syntax:
-//   * SQL Server/Oracle/Snowflake: MERGE ... WHEN MATCHED [AND t.ver = s.ver] THEN UPDATE
-//   * PostgreSQL/CockroachDB: INSERT ... ON CONFLICT DO UPDATE [WHERE table.ver = EXCLUDED.ver]
+// - Database-specific syntax (single-entity; MERGE preferred when supported):
+//   * MERGE-capable dialects (e.g. SQL Server, Oracle, Snowflake, Db2, PostgreSQL 15+,
+//     DuckDB 1.4+): MERGE ... WHEN MATCHED [AND t.ver = s.ver] THEN UPDATE
+//     (Oracle: WHEN MATCHED THEN UPDATE ... [WHERE t.ver = s.ver])
+//   * ON CONFLICT dialects without MERGE (e.g. PostgreSQL < 15, CockroachDB, SQLite):
+//     INSERT ... ON CONFLICT DO UPDATE [WHERE table.ver = EXCLUDED.ver when supported]
 //   * MySQL/MariaDB: INSERT ... ON DUPLICATE KEY UPDATE (no version guard possible in this syntax)
 //   * Firebird: UPDATE OR INSERT ... MATCHING (...)
 // - Optimistic concurrency:
-//   * MERGE dialects: WHEN MATCHED AND t.ver = s.ver guard; 0 rows = version mismatch → ConcurrencyConflictException
-//   * ON CONFLICT WHERE dialects (PostgreSQL/CockroachDB): DO UPDATE WHERE predicate; 0 rows = DO NOTHING → exception
+//   * MERGE dialects: WHEN MATCHED AND t.ver = s.ver guard (Oracle: UPDATE ... WHERE);
+//     0 rows = version mismatch → ConcurrencyConflictException
+//   * ON CONFLICT WHERE dialects (PostgreSQL family, SQLite, DuckDB): DO UPDATE WHERE predicate;
+//     0 rows = DO NOTHING → exception
 //   * ON DUPLICATE KEY (MySQL/MariaDB) and Firebird: cannot detect conflicts — no exception thrown
 // - Handles audit columns and version columns appropriately.
 // - Throws NotSupportedException for fallback/unknown dialects.
@@ -48,31 +53,45 @@ public partial class TableGateway<TEntity, TRowID>
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
         var dialect = GetDialect(ctx);
+        var auditSnapshot = SnapshotAuditFields(entity);
 
-        // BuildUpsert creates a dynamic container - proper disposal required to avoid resource leaks
-        // Use async disposal for async operations
-        await using var sc = BuildUpsert(entity, ctx);
-        var rowsAffected = await sc.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
-
-        // Optimistic concurrency: throw only when the dialect enforced a version predicate in the SQL.
-        // MERGE dialects (SQL Server/Oracle/Snowflake) use WHEN MATCHED AND t.ver=s.ver → 0 rows on mismatch.
-        // ON CONFLICT WHERE dialects (PostgreSQL/CockroachDB) use DO UPDATE WHERE → DO NOTHING on mismatch.
-        // Firebird UPDATE OR INSERT, MySQL ON DUPLICATE KEY, and non-WHERE ON CONFLICT (SQLite/DuckDB)
-        // cannot detect version conflicts — do NOT throw for those dialects.
-        if (rowsAffected == 0 && _versionColumn != null)
+        try
         {
-            var canDetect = dialect.SupportsOnConflictWhere
-                || (dialect.SupportsMerge && ctx.DataSourceInfo.Product != SupportedDatabase.Firebird);
-            if (canDetect)
-            {
-                throw new ConcurrencyConflictException(
-                    $"Concurrency conflict on {typeof(TEntity).Name}: version mismatch or row deleted.",
-                    ctx.Product);
-            }
-        }
+            // BuildUpsert creates a dynamic container - proper disposal required to avoid resource leaks
+            // Use async disposal for async operations
+            await using var sc = BuildUpsert(entity, ctx);
+            var rowsAffected = await ExecuteUpsertAsync(sc, ctx, cancellationToken).ConfigureAwait(false);
 
-        return rowsAffected;
+            // Optimistic concurrency: throw only when the dialect enforced a version predicate in the SQL.
+            // MERGE dialects (e.g. SQL Server/Oracle/Snowflake) skip the matched update on a version
+            // mismatch → 0 rows. ON CONFLICT WHERE dialects (PostgreSQL family, SQLite, DuckDB) use
+            // DO UPDATE WHERE → DO NOTHING on mismatch. Firebird UPDATE OR INSERT and MySQL ON
+            // DUPLICATE KEY cannot detect version conflicts — do NOT throw for those dialects.
+            if (rowsAffected == 0)
+            {
+                if (_versionColumn != null)
+                {
+                    var canDetect = UpsertCanDetectVersionConflict(dialect);
+                    if (canDetect)
+                    {
+                        // The enclosing catch below restores audit fields for this path -
+                        // don't restore here too, or it happens twice.
+                        throw VersionConflict(ctx);
+                    }
+                }
+
+                RestoreAuditFields(entity, auditSnapshot);
+            }
+
+            return rowsAffected;
+        }
+        catch
+        {
+            RestoreAuditFields(entity, auditSnapshot);
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -84,29 +103,20 @@ public partial class TableGateway<TEntity, TRowID>
         }
 
         var ctx = context ?? _context;
-        _ = ResolveUpsertKey();
+        RejectNullUpsertKey(entity, ResolveUpsertKey());
 
         if (ctx.DataSourceInfo.IsUsingFallbackDialect)
         {
             throw new NotSupportedException($"Upsert not supported for {ctx.Product}");
         }
 
-        if (ctx.DataSourceInfo.SupportsMerge)
+        return SelectSingleRowUpsertShape(ctx) switch
         {
-            return BuildUpsertMerge(entity, ctx);
-        }
-
-        if (ctx.DataSourceInfo.SupportsInsertOnConflict)
-        {
-            return BuildUpsertOnConflict(entity, ctx);
-        }
-
-        if (ctx.DataSourceInfo.SupportsOnDuplicateKey)
-        {
-            return BuildUpsertOnDuplicate(entity, ctx);
-        }
-
-        throw new NotSupportedException($"Upsert not supported for {ctx.Product}");
+            SingleRowUpsertShape.Merge => BuildUpsertMerge(entity, ctx),
+            SingleRowUpsertShape.OnConflict => BuildUpsertOnConflict(entity, ctx),
+            SingleRowUpsertShape.OnDuplicate => BuildUpsertOnDuplicate(entity, ctx),
+            _ => throw new NotSupportedException($"Upsert not supported for {ctx.Product}"),
+        };
     }
 
     private IReadOnlyList<IColumnInfo> ResolveUpsertKey()
@@ -123,51 +133,6 @@ public partial class TableGateway<TEntity, TRowID>
         }
 
         throw new NotSupportedException(UpsertNoWritableKeyMessage);
-    }
-
-    private void PrepareForInsertOrUpsert(TEntity e)
-    {
-        if (_auditValueResolver != null)
-        {
-            SetAuditFields(e, false);
-        }
-
-        if (_versionColumn == null || _versionColumn.PropertyInfo.PropertyType == typeof(byte[]))
-        {
-            return;
-        }
-
-        var v = _versionColumn.MakeParameterValueFromField(e);
-        if (v == null || Utils.IsZeroNumeric(v))
-        {
-            var t = Nullable.GetUnderlyingType(_versionColumn.PropertyInfo.PropertyType) ??
-                    _versionColumn.PropertyInfo.PropertyType;
-            _versionColumn.PropertyInfo.SetValue(e, TypeCoercionHelper.ConvertWithCache(1, t));
-        }
-    }
-
-    /// <summary>
-    /// Batch variant: applies pre-resolved audit values instead of calling Resolve() per entity.
-    /// </summary>
-    private void PrepareForInsertOrUpsert(TEntity e, IAuditValues? cachedAuditValues)
-    {
-        if (_auditValueResolver != null)
-        {
-            SetAuditFields(e, false, cachedAuditValues);
-        }
-
-        if (_versionColumn == null || _versionColumn.PropertyInfo.PropertyType == typeof(byte[]))
-        {
-            return;
-        }
-
-        var v = _versionColumn.MakeParameterValueFromField(e);
-        if (v == null || Utils.IsZeroNumeric(v))
-        {
-            var t = Nullable.GetUnderlyingType(_versionColumn.PropertyInfo.PropertyType) ??
-                    _versionColumn.PropertyInfo.PropertyType;
-            _versionColumn.PropertyInfo.SetValue(e, TypeCoercionHelper.ConvertWithCache(1, t));
-        }
     }
 
     private ISqlContainer BuildUpsertOnConflict(TEntity entity, IDatabaseContext context)
@@ -196,9 +161,9 @@ public partial class TableGateway<TEntity, TRowID>
 
                 var pName = template.UpsertParameterNames[i];
                 var placeholder = dialect.MakeParameterName(pName);
-                if (template.UpsertColumns[i].IsJsonType)
+                if (dialect.RendersColumnArgument(template.UpsertColumns[i]))
                 {
-                    placeholder = dialect.RenderJsonArgument(placeholder, template.UpsertColumns[i]);
+                    placeholder = dialect.RenderColumnArgument(placeholder, template.UpsertColumns[i]);
                 }
 
                 valSb.Append(placeholder);
@@ -208,39 +173,26 @@ public partial class TableGateway<TEntity, TRowID>
             binder(entity, parameters);
 
             var conflictCols = ResolveUpsertKey();
+            var overridesSystemIdentity = OverridesSystemIdentity(dialect);
 
             var sc = ctx.CreateSqlContainer();
             sc.Query.Append("INSERT INTO ")
                 .Append(BuildWrappedTableName(dialect))
                 .Append(" (")
                 .Append(colSb.AsSpan())
-                .Append(") VALUES (")
+                .Append(")");
+
+            if (overridesSystemIdentity)
+            {
+                sc.Query.Append(" OVERRIDING SYSTEM VALUE");
+            }
+
+            sc.Query.Append(" VALUES (")
                 .Append(valSb.AsSpan())
-                .Append(") ON CONFLICT (");
-
-            for (var i = 0; i < conflictCols.Count; i++)
-            {
-                if (i > 0)
-                {
-                    sc.Query.Append(", ");
-                }
-                sc.Query.Append(dialect.WrapSimpleName(conflictCols[i].Name));
-            }
-
-            sc.Query.Append(") DO UPDATE SET ")
-                .Append(template.UpsertUpdateFragment);
-
-            if (_versionColumn != null && dialect.SupportsOnConflictWhere)
-            {
-                var wrappedVersion = dialect.WrapSimpleName(_versionColumn.Name);
-                sc.Query.Append(" WHERE ")
-                    .Append(BuildWrappedTableName(dialect))
-                    .Append(".")
-                    .Append(wrappedVersion)
-                    .Append(" = ")
-                    .Append("EXCLUDED.")
-                    .Append(wrappedVersion);
-            }
+                .Append(")");
+            // The version guard the batch upsert uses too: none for an opaque version (DRY-016).
+            AppendOnConflictClause(sc.Query, dialect, conflictCols, template.UpsertUpdateFragmentOnConflict,
+                template.UpsertOnConflictVersionWhere);
 
             sc.AddParameters(parameters);
             return sc;
@@ -279,9 +231,9 @@ public partial class TableGateway<TEntity, TRowID>
 
                 var pName = template.UpsertParameterNames[i];
                 var placeholder = dialect.MakeParameterName(pName);
-                if (template.UpsertColumns[i].IsJsonType)
+                if (dialect.RendersColumnArgument(template.UpsertColumns[i]))
                 {
-                    placeholder = dialect.RenderJsonArgument(placeholder, template.UpsertColumns[i]);
+                    placeholder = dialect.RenderColumnArgument(placeholder, template.UpsertColumns[i]);
                 }
 
                 valSb.Append(placeholder);
@@ -306,7 +258,8 @@ public partial class TableGateway<TEntity, TRowID>
             }
 
             sc.Query.Append(" ON DUPLICATE KEY UPDATE ")
-                .Append(template.UpsertUpdateFragment);
+                .Append(ReuseParametersForUnreliableIncoming(dialect, template.UpsertUpdateFragmentOnConflict!,
+                    template.UpsertColumns, template.UpsertParameterNames));
 
             sc.AddParameters(parameters);
             return sc;
@@ -321,19 +274,26 @@ public partial class TableGateway<TEntity, TRowID>
     private ISqlContainer BuildUpsertMerge(TEntity entity, IDatabaseContext context)
     {
         var ctx = context ?? _context;
-        if (ctx.DataSourceInfo.Product == SupportedDatabase.Firebird)
+        if (!GetDialect(ctx).EmitsAnsiMergeSyntax())
         {
             return BuildFirebirdMergeUpsert(entity, ctx);
         }
 
         var dialect = GetDialect(ctx);
+        ThrowIfVersionedMergeUpsertUnsupported(dialect);
 
         PrepareForInsertOrUpsert(entity);
 
         var template = GetTemplatesForDialect(dialect);
         var binder = GetOrBuildUpsertBinder(dialect, template);
 
-        var mergeSource = dialect.RenderMergeSource(template.UpsertColumns, template.UpsertParameterNames);
+        // WRT-004: keys through the source, every other value bound directly where the dialect needs it.
+        var direct = dialect.MergeBindsValuesDirectly()
+            ? RenderDirectBoundMerge(dialect, template.UpsertColumns, template.UpsertParameterNames, ResolveUpsertKey(),
+                template.UpsertMergeUpdateColumns ?? new List<IColumnInfo>())
+            : default((string Source, string UpdateSet, string InsertValues)?);
+        var mergeSource = direct?.Source
+                          ?? dialect.RenderMergeSource(template.UpsertColumns, template.UpsertParameterNames, BuildWrappedTableName(dialect));
 
         var parameters = new List<DbParameter>(template.UpsertColumns.Count);
         binder(entity, parameters);
@@ -342,11 +302,21 @@ public partial class TableGateway<TEntity, TRowID>
         // Putting version in ON: stale version makes source row "unmatched" → WHEN NOT MATCHED fires
         // → INSERT fails with PK violation (row already exists). Correct: WHEN MATCHED AND t.ver=s.ver
         // leaves the row untouched → 0 rows → detectable conflict via ConcurrencyConflictException.
+        // Oracle has no "WHEN MATCHED AND" form; there the check is a WHERE on the UPDATE branch,
+        // which likewise leaves a stale row untouched.
         var whenMatchedClause = " WHEN MATCHED THEN UPDATE SET ";
-        if (_versionColumn != null && _versionColumn.PropertyInfo.PropertyType != typeof(byte[]))
+        string? matchedUpdateWhere = null;
+        if (_versionColumn != null && !_versionColumn.IsOpaqueVersionColumn())
         {
             var v = dialect.WrapSimpleName(_versionColumn.Name);
-            whenMatchedClause = $" WHEN MATCHED AND t.{v} = s.{v} THEN UPDATE SET ";
+            if (dialect.MergeMatchedConditionAsUpdateWhere())
+            {
+                matchedUpdateWhere = $" WHERE t.{v} = s.{v}";
+            }
+            else
+            {
+                whenMatchedClause = $" WHEN MATCHED AND t.{v} = s.{v} THEN UPDATE SET ";
+            }
         }
 
         // WHEN NOT MATCHED INSERT must use only columns projected into the USING source alias s.
@@ -390,21 +360,47 @@ public partial class TableGateway<TEntity, TRowID>
             }
 
             var onClause = dialect.RenderMergeOnClause(join.ToString());
+            var overridesSystemIdentity = OverridesSystemIdentity(dialect);
 
             var sc = ctx.CreateSqlContainer();
             sc.Query.Append("MERGE INTO ")
                 .Append(BuildWrappedTableName(dialect))
-                .Append(" t ")
+                .Append(dialect.MergeTargetLockHint() is { } lockHint ? " WITH (" + lockHint + ") t " : " t ")
                 .Append(mergeSource)
                 .Append(" ON ")
                 .Append(onClause)
                 .Append(whenMatchedClause)
-                .Append(template.UpsertUpdateFragment)
-                .Append(" WHEN NOT MATCHED THEN INSERT (")
+                .Append(direct?.UpdateSet ?? template.UpsertUpdateFragment);
+            if (matchedUpdateWhere != null)
+            {
+                sc.Query.Append(matchedUpdateWhere);
+            }
+
+            sc.Query.Append(" WHEN NOT MATCHED THEN INSERT (")
                 .Append(insertColSb.AsSpan())
-                .Append(") VALUES (")
-                .Append(insertValSb.AsSpan())
-                .Append(");");
+                .Append(")");
+
+            if (overridesSystemIdentity)
+            {
+                sc.Query.Append(" OVERRIDING SYSTEM VALUE");
+            }
+
+            sc.Query.Append(" VALUES (");
+            if (direct is { } bound)
+            {
+                sc.Query.Append(bound.InsertValues);
+            }
+            else
+            {
+                sc.Query.Append(insertValSb.AsSpan());
+            }
+
+            sc.Query.Append(")");
+
+            if (dialect.RequiresMergeStatementTerminator())
+            {
+                sc.Query.Append(';');
+            }
 
             sc.AddParameters(parameters);
             return sc;
@@ -444,9 +440,9 @@ public partial class TableGateway<TEntity, TRowID>
 
                 var pName = template.UpsertParameterNames[i];
                 var placeholder = dialect.MakeParameterName(pName);
-                if (template.UpsertColumns[i].IsJsonType)
+                if (dialect.RendersColumnArgument(template.UpsertColumns[i]))
                 {
-                    placeholder = dialect.RenderJsonArgument(placeholder, template.UpsertColumns[i]);
+                    placeholder = dialect.RenderColumnArgument(placeholder, template.UpsertColumns[i]);
                 }
 
                 valSb.Append(placeholder);

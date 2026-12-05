@@ -11,11 +11,12 @@
 // - RegisterMapping<T>(): Associates CLR type with ProviderTypeMapping for a database.
 // - RegisterConverter<T>(): Registers AdvancedTypeConverter for complex transformations.
 // - TryConfigureParameter(): Configures DbParameter with provider-specific type info.
-// - TryConfigureParameterEnhanced(): Tries legacy system, then CoercionRegistry, then ParameterBindingRules.
-// - Default mappings: JSON (JSONB, JSON), spatial (Geometry, Geography), arrays, ranges,
-//   network types (inet, cidr, macaddr), temporal (interval), LOBs, identity/concurrency.
+// - Default mappings (JSON, spatial, arrays, ranges, network, temporal, LOBs, identity) are
+//   declared by each dialect class (DatabaseTraits.RegisterTypeMappings, REV-039) and collected
+//   here; this file names no database.
 // - ProviderTypeMapping: Holds DbType + ConfigureParameter action for provider customization.
-// - Uses cached reflection to set provider-specific enum properties (NpgsqlDbType, OracleDbType, etc.).
+// - SetEnumProperty: cached reflection the dialects' mappings use to set provider-specific enum
+//   properties (NpgsqlDbType, OracleDbType, etc.).
 // - Thread-safe: All mutable collections are ConcurrentDictionary. Converter version stamp
 //   avoids per-call dictionary lookup on the hot path.
 // =============================================================================
@@ -23,14 +24,13 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
-using System.Globalization;
 using System.Reflection;
-using System.Text.Json;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.converters;
-using pengdows.crud.types.valueobjects;
 using pengdows.crud.types.coercion;
+using pengdows.crud.types.valueobjects;
 
 namespace pengdows.crud.types;
 
@@ -89,54 +89,14 @@ internal readonly struct CachedParameterConfig
 /// </summary>
 internal class AdvancedTypeRegistry
 {
-    // Provider-specific reflection property names.  Typos here fail silently at
-    // runtime; centralising makes them grep-able and keeps them in sync.
-    private static class NpgsqlNames
-    {
-        public const string DbTypeProperty = "NpgsqlDbType";
-        public const string DataTypeName = "DataTypeName";
-        public const string Jsonb = "Jsonb";
-        public const string Integer = "Integer";
-        public const string Text = "Text";
-        public const string Array = "Array";
-        public const string Int4Range = "Int4Range";
-        public const string TsRange = "TsRange";
-        public const string Inet = "Inet";
-        public const string Cidr = "Cidr";
-        public const string MacAddr = "MacAddr";
-        public const string Interval = "Interval";
-        public const string Uuid = "Uuid";
-    }
-
-    private static class OracleNames
-    {
-        public const string DbTypeProperty = "OracleDbType";
-        public const string IntervalYM = "IntervalYM";
-        public const string IntervalDS = "IntervalDS";
-        public const string TimeStampTZ = "TimeStampTZ";
-        public const string Blob = "Blob";
-        public const string Clob = "Clob";
-    }
-
-    private static class SqlServerNames
-    {
-        public const string DbTypeProperty = "SqlDbType";
-        public const string Udt = "Udt";
-        public const string UdtTypeName = "UdtTypeName";
-        public const string Timestamp = "Timestamp";
-    }
-
-    private static class MySqlNames
-    {
-        public const string DbTypeProperty = "MySqlDbType";
-        public const string Json = "JSON";
-    }
-
     public static AdvancedTypeRegistry Shared { get; } = new(true);
 
     private readonly ConcurrentDictionary<MappingKey, ProviderTypeMapping> _mappings = new();
     private readonly ConcurrentDictionary<Type, IAdvancedTypeConverter> _converters = new();
     private readonly ConcurrentDictionary<Type, byte> _mappedTypes = new(); // concurrent hashset pattern
+
+    /// <summary>The types with a converter (for the one-reader-per-type check).</summary>
+    internal IEnumerable<Type> ConverterTypes => _converters.Keys;
 
     // Performance cache for frequently accessed combinations
     private readonly ConcurrentDictionary<MappingKey, CachedParameterConfig?> _parameterCache = new();
@@ -182,6 +142,14 @@ internal class AdvancedTypeRegistry
         var type = typeof(T);
         _converters[type] = converter;
 
+        // A converter-only type reaches the registry too: its converted value is bound by the fallback when no mapping
+        // exists for the provider. The dialect's parameter path asks IsMappedType before it calls the registry. A spatial
+        // value stays off that path: the fallback never binds it (see ConverterOutputMappingFor).
+        if (!typeof(SpatialValue).IsAssignableFrom(type))
+        {
+            _mappedTypes[type] = 0;
+        }
+
         // Bump converter version — cached entries with old version will be rebuilt on next access
         Interlocked.Increment(ref _converterVersion);
 
@@ -216,7 +184,47 @@ internal class AdvancedTypeRegistry
     /// Configure a DbParameter with provider-specific type information.
     /// High-performance version with caching and version-stamped converter tracking.
     /// </summary>
-    public bool TryConfigureParameter(DbParameter parameter, Type clrType, object? value, SupportedDatabase provider)
+    // Binds a converter's output by its shape: text as a string, bytes as binary, a provider value as it is, and a value
+    // object as its canonical text. On the Npgsql family a value object is the driver's own (Npgsql maps an address to
+    // inet), so it is passed as it is there; text would not bind to a typed column.
+    private static ProviderTypeMapping ConverterOutputMappingFor(SupportedDatabase provider)
+    {
+        var textForValueObjects = !DatabaseTraits.For(provider).BindsNpgsqlValueTypes;
+        return new ProviderTypeMapping
+        {
+            DbType = DbType.Object,
+            ConfigureParameter = (param, value) =>
+            {
+                switch (value)
+                {
+                    case null:
+                        break;
+                    case string:
+                        param.DbType = DbType.String;
+                        break;
+                    case byte[]:
+                        param.DbType = DbType.Binary;
+                        break;
+                    case IConvertible or Guid or DateTimeOffset or TimeSpan:
+                        break; // a provider value the database binds as it is
+                    default:
+                        if (textForValueObjects && value.GetType().Namespace == "pengdows.crud.types.valueobjects")
+                        {
+                            // A library value object the converter left as is: its canonical text (Cidr, MacAddress, ...).
+                            // Any other object has no text of its own (a BitArray's ToString is its type name), so it is
+                            // left for the provider to refuse.
+                            param.DbType = DbType.String;
+                            param.Value = value.ToString();
+                        }
+                        break;
+                }
+            }
+        };
+    }
+
+    /// <param name="assignsObjectDbType">False when the dialect rejects <see cref="DbType.Object"/> (Informix): an Object mapping then leaves the DbType for the provider to infer.</param>
+    public bool TryConfigureParameter(DbParameter parameter, Type clrType, object? value, SupportedDatabase provider,
+        bool assignsObjectDbType = true)
     {
         // Unwrap nullable to ensure DateTime? matches DateTime mapping, etc.
         clrType = Nullable.GetUnderlyingType(clrType) ?? clrType;
@@ -230,8 +238,16 @@ internal class AdvancedTypeRegistry
             // Build and cache the configuration
             if (!_mappings.TryGetValue(key, out var foundMapping))
             {
-                _parameterCache[key] = null; // Cache negative result
-                return false;
+                // A type with a converter but no mapping for this provider is bound as the converter's output: text or
+                // binary. Without a converter there is nothing to bind it as, so the value goes to the provider raw. A
+                // spatial value is excluded: its binary form drops the SRID, so it would be stored silently wrong.
+                if (!_converters.ContainsKey(clrType) || typeof(SpatialValue).IsAssignableFrom(clrType))
+                {
+                    _parameterCache[key] = null; // Cache negative result
+                    return false;
+                }
+
+                foundMapping = ConverterOutputMappingFor(provider);
             }
 
             _converters.TryGetValue(clrType, out var initialConverter);
@@ -265,8 +281,12 @@ internal class AdvancedTypeRegistry
                 $"AdvancedTypeRegistry: converted {clrType.Name} for {provider} to {value?.GetType().FullName ?? "null"}");
         }
 
-        // Initialize parameter with default mapping values
-        parameter.DbType = config.Mapping.DbType;
+        // Initialize parameter with default mapping values (an Object mapping is left unset for a dialect that rejects it)
+        if (config.Mapping.DbType != DbType.Object || assignsObjectDbType)
+        {
+            parameter.DbType = config.Mapping.DbType;
+        }
+
         parameter.Value = value ?? DBNull.Value;
 
         // Apply provider-specific configuration
@@ -282,6 +302,23 @@ internal class AdvancedTypeRegistry
         return true;
     }
 
+    /// <summary>
+    /// The type a value of <paramref name="clrType"/> is mapped as when written: a Stream, TextReader or IPAddress
+    /// subclass (MemoryStream, StringReader, IPAddress.IPv6Loopback's ReadOnlyIPAddress) as Stream, TextReader or
+    /// IPAddress, which the mappings are registered for; any other type as itself. A subclass that missed its mapping
+    /// was bound raw, and the provider refused it ("Parameter value type ReadOnlyIPAddress is not supported").
+    /// </summary>
+    internal static Type WriteType(Type clrType) =>
+        clrType.IsValueType || clrType == typeof(string)
+            ? clrType
+            : typeof(Stream).IsAssignableFrom(clrType)
+                ? typeof(Stream)
+                : typeof(TextReader).IsAssignableFrom(clrType)
+                    ? typeof(TextReader)
+                    : typeof(System.Net.IPAddress).IsAssignableFrom(clrType)
+                        ? typeof(System.Net.IPAddress)
+                        : clrType;
+
     internal bool IsMappedType(Type clrType)
     {
         clrType = Nullable.GetUnderlyingType(clrType) ?? clrType;
@@ -289,165 +326,28 @@ internal class AdvancedTypeRegistry
     }
 
     /// <summary>
-    /// Enhanced parameter configuration using both legacy converters and new coercion system.
-    /// Provides fallback mechanism and optimal performance.
-    /// </summary>
-    public bool TryConfigureParameterEnhanced(DbParameter parameter, Type clrType, object? value,
-        SupportedDatabase provider)
-    {
-        // First try the legacy advanced type system for backward compatibility
-        if (TryConfigureParameter(parameter, clrType, value, provider))
-        {
-            return true;
-        }
-
-        // Fall back to the new coercion system for "weird" types
-        if (ProviderParameterFactory.TryConfigureParameter(parameter, clrType, value, provider))
-        {
-            return true;
-        }
-
-        // Final fallback: try parameter binding rules
-        return ParameterBindingRules.ApplyBindingRules(parameter, clrType, value, provider);
-    }
-
-    /// <summary>
     /// Get the coercion registry for direct access to weird type handling.
     /// </summary>
     public CoercionRegistry CoercionRegistry => CoercionRegistry.Shared;
 
+    // Each database's mappings are declared by its dialect (REV-039: no code outside the dialects
+    // names a database); the registry only collects them.
     private void RegisterDefaultMappings()
     {
-        // JSON/JSONB types (already well implemented, but formalize here)
-        RegisterJsonMappings();
-
-        // Spatial types
-        RegisterSpatialMappings();
-
-        // Array types
-        RegisterArrayMappings();
-
-        // Range types
-        RegisterRangeMappings();
-
-        // Network types
-        RegisterNetworkMappings();
-
-        // Temporal types
-        RegisterTemporalMappings();
-
-        // LOB types
-        RegisterLobMappings();
-
-        // Identity/Concurrency types
-        RegisterIdentityMappings();
-
-        // Snowflake-specific types
-        RegisterSnowflakeMappings();
-
-        // SQLite-specific types
-        RegisterSqliteMappings();
-
-        // Oracle-specific types
-        RegisterOracleMappings();
-
-        // Fallback mappings for Unknown/SQL-92
-        RegisterFallbackMappings();
-    }
-
-    private void RegisterFallbackMappings()
-    {
-        // For Unknown/Fallback dialects, we use the most compatible formats
-        // (doubles for decimals) which works for most lightweight providers.
-
-        RegisterMapping<decimal>(SupportedDatabase.Unknown, new ProviderTypeMapping
+        foreach (var traits in DatabaseTraits.All)
         {
-            DbType = DbType.Double,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.Double;
-                if (value != null)
-                {
-                    decimal dec = value is decimal d ? d : Convert.ToDecimal(value, CultureInfo.InvariantCulture);
-                    param.Value = (double)dec;
-                    var (p, s) = DecimalHelpers.Infer(dec);
-                    param.Precision = (byte)Math.Max(p, 18);
-                    param.Scale = (byte)s;
-                }
-            }
-        });
-    }
-
-    private void RegisterSqliteMappings()
-    {
-        // SQLite: store decimals as Double (REAL)
-        RegisterMapping<decimal>(SupportedDatabase.Sqlite, new ProviderTypeMapping
-        {
-            DbType = DbType.Double,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.Double;
-                if (value != null)
-                {
-                    decimal dec;
-                    if (value is decimal d)
-                    {
-                        dec = d;
-                    }
-                    else
-                    {
-                        dec = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
-                    }
-
-                    param.Value = (double)dec;
-
-                    // Maintain Precision/Scale metadata even when storing as double
-                    // to satisfy unit tests and provide consistent parameter shapes.
-                    var (inferredPrecision, inferredScale) = DecimalHelpers.Infer(dec);
-                    param.Precision = (byte)Math.Max(inferredPrecision, 18);
-                    param.Scale = (byte)inferredScale;
-                }
-            }
-        });
-
-        // SQLite: store byte arrays as BLOB
-        RegisterMapping<byte[]>(SupportedDatabase.Sqlite, new ProviderTypeMapping
-        {
-            DbType = DbType.Binary,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.Binary;
-                if (value is byte[] bytes)
-                {
-                    param.Value = bytes;
-                    param.Size = bytes.Length;
-                }
-            }
-        });
-    }
-
-    private void RegisterOracleMappings()
-    {
-        // Oracle: map bool to NUMBER(1) via Int16
-        RegisterMapping<bool>(SupportedDatabase.Oracle, new ProviderTypeMapping
-        {
-            DbType = DbType.Int16,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.Int16;
-                if (value is bool b)
-                {
-                    param.Value = b ? 1 : 0;
-                }
-            }
-        });
-
-        // Oracle Guid: handled by OracleDialect.GuidFormat (GuidStorageFormat.String).
-        // Removed from AdvancedTypeRegistry to keep Guid handling dialect-co-located.
+            traits.RegisterTypeMappings?.Invoke(this);
+        }
     }
 
     private void RegisterDefaultConverters()
     {
+        // Network address converters
+        RegisterConverter(new IPAddressConverter());
+        RegisterConverter(new PostgreSqlPointConverter());
+        RegisterConverter(new PostgreSqlLineConverter());
+        RegisterConverter(new PostgreSqlPolygonConverter());
+
         // Spatial converters
         RegisterConverter(new GeometryConverter());
         RegisterConverter(new GeographyConverter());
@@ -455,6 +355,10 @@ internal class AdvancedTypeRegistry
         // Range converters
         RegisterConverter(new PostgreSqlRangeConverter<int>());
         RegisterConverter(new PostgreSqlRangeConverter<DateTime>());
+        RegisterConverter(new PostgreSqlRangeConverter<long>());
+        RegisterConverter(new PostgreSqlRangeConverter<DateOnly>());
+        RegisterConverter(new PostgreSqlRangeConverter<decimal>());
+        RegisterConverter(new PostgreSqlRangeConverter<DateTimeOffset>());
 
         // Network converters
         RegisterConverter(new InetConverter());
@@ -477,366 +381,18 @@ internal class AdvancedTypeRegistry
         RegisterConverter(new JsonDocumentConverter());
     }
 
-    private void RegisterJsonMappings()
+    /// <summary>Sets one enum member: a compiled, cached setter (it runs per parameter).</summary>
+    internal static void SetEnumProperty(DbParameter parameter, string propertyName, string enumName)
     {
-        // PostgreSQL JSONB (shared by flavors)
-        var pgJson = new ProviderTypeMapping
+        if (parameter == null || string.IsNullOrEmpty(propertyName))
         {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.String;
-                param.GetType().GetProperty(NpgsqlNames.DataTypeName)?.SetValue(param, "jsonb");
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Jsonb);
-            }
-        };
-        RegisterMapping<JsonDocument>(SupportedDatabase.PostgreSql, pgJson);
-        RegisterMapping<JsonDocument>(SupportedDatabase.CockroachDb, pgJson);
-        RegisterMapping<JsonDocument>(SupportedDatabase.YugabyteDb, pgJson);
+            return;
+        }
 
-        // MySQL JSON (shared by flavors)
-        var mySqlJson = new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, MySqlNames.DbTypeProperty, MySqlNames.Json);
-            }
-        };
-        RegisterMapping<JsonDocument>(SupportedDatabase.MySql, mySqlJson);
-        RegisterMapping<JsonDocument>(SupportedDatabase.TiDb, mySqlJson);
-
-        // SQL Server JSON (stored as NVARCHAR(MAX))
-        RegisterMapping<JsonDocument>(SupportedDatabase.SqlServer, new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.String;
-                param.Size = -1; // NVARCHAR(MAX)
-            }
-        });
+        @internal.ProviderPropertySetter.TrySet(parameter, propertyName, enumName);
     }
 
-    private void RegisterSpatialMappings()
-    {
-        // SQL Server Geometry
-        RegisterMapping<Geometry>(SupportedDatabase.SqlServer, new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, SqlServerNames.DbTypeProperty, SqlServerNames.Udt);
-                param.GetType().GetProperty(SqlServerNames.UdtTypeName)?.SetValue(param, "geometry");
-            }
-        });
-
-        // SQL Server Geography
-        RegisterMapping<Geography>(SupportedDatabase.SqlServer, new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, SqlServerNames.DbTypeProperty, SqlServerNames.Udt);
-                param.GetType().GetProperty(SqlServerNames.UdtTypeName)?.SetValue(param, "geography");
-            }
-        });
-
-        // PostgreSQL PostGIS Geometry
-        RegisterMapping<Geometry>(SupportedDatabase.PostgreSql, new ProviderTypeMapping
-        {
-            DbType = DbType.Binary,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.Binary;
-                // Value should be converted to WKB by converter
-            }
-        });
-    }
-
-    private void RegisterArrayMappings()
-    {
-        // PostgreSQL int[] arrays
-        var pgIntArray = new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Array, NpgsqlNames.Integer);
-            }
-        };
-        RegisterMapping<int[]>(SupportedDatabase.PostgreSql, pgIntArray);
-        RegisterMapping<int[]>(SupportedDatabase.CockroachDb, pgIntArray);
-        RegisterMapping<int[]>(SupportedDatabase.YugabyteDb, pgIntArray);
-
-        // PostgreSQL text[] arrays
-        var pgTextArray = new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Array, NpgsqlNames.Text);
-            }
-        };
-        RegisterMapping<string[]>(SupportedDatabase.PostgreSql, pgTextArray);
-        RegisterMapping<string[]>(SupportedDatabase.CockroachDb, pgTextArray);
-        RegisterMapping<string[]>(SupportedDatabase.YugabyteDb, pgTextArray);
-    }
-
-    private void RegisterRangeMappings()
-    {
-        // PostgreSQL int4range
-        var pgIntRange = new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Int4Range);
-            }
-        };
-        RegisterMapping<Range<int>>(SupportedDatabase.PostgreSql, pgIntRange);
-        RegisterMapping<Range<int>>(SupportedDatabase.CockroachDb, pgIntRange);
-        RegisterMapping<Range<int>>(SupportedDatabase.YugabyteDb, pgIntRange);
-
-        // PostgreSQL tsrange
-        var pgTsRange = new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.TsRange);
-            }
-        };
-        RegisterMapping<Range<DateTime>>(SupportedDatabase.PostgreSql, pgTsRange);
-        RegisterMapping<Range<DateTime>>(SupportedDatabase.CockroachDb, pgTsRange);
-        RegisterMapping<Range<DateTime>>(SupportedDatabase.YugabyteDb, pgTsRange);
-    }
-
-    private void RegisterNetworkMappings()
-    {
-        // PostgreSQL inet
-        var pgInet = new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Inet);
-            }
-        };
-        RegisterMapping<Inet>(SupportedDatabase.PostgreSql, pgInet);
-        RegisterMapping<Inet>(SupportedDatabase.CockroachDb, pgInet);
-        RegisterMapping<Inet>(SupportedDatabase.YugabyteDb, pgInet);
-
-        // PostgreSQL cidr
-        var pgCidr = new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Cidr);
-            }
-        };
-        RegisterMapping<Cidr>(SupportedDatabase.PostgreSql, pgCidr);
-        RegisterMapping<Cidr>(SupportedDatabase.CockroachDb, pgCidr);
-        RegisterMapping<Cidr>(SupportedDatabase.YugabyteDb, pgCidr);
-
-        // PostgreSQL macaddr
-        var pgMac = new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.MacAddr);
-            }
-        };
-        RegisterMapping<MacAddress>(SupportedDatabase.PostgreSql, pgMac);
-        RegisterMapping<MacAddress>(SupportedDatabase.CockroachDb, pgMac);
-        RegisterMapping<MacAddress>(SupportedDatabase.YugabyteDb, pgMac);
-    }
-
-    private void RegisterTemporalMappings()
-    {
-        // PostgreSQL interval
-        var pgInterval = new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Interval);
-            }
-        };
-        RegisterMapping<PostgreSqlInterval>(SupportedDatabase.PostgreSql, pgInterval);
-        RegisterMapping<PostgreSqlInterval>(SupportedDatabase.CockroachDb, pgInterval);
-        RegisterMapping<PostgreSqlInterval>(SupportedDatabase.YugabyteDb, pgInterval);
-
-        RegisterMapping<IntervalYearMonth>(SupportedDatabase.Oracle, new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, OracleNames.DbTypeProperty, OracleNames.IntervalYM);
-            }
-        });
-
-        RegisterMapping<IntervalDaySecond>(SupportedDatabase.Oracle, new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, OracleNames.DbTypeProperty, OracleNames.IntervalDS);
-            }
-        });
-
-        // SQL Server DateTimeOffset (UTC policy)
-        RegisterMapping<DateTimeOffset>(SupportedDatabase.SqlServer, new ProviderTypeMapping
-        {
-            DbType = DbType.DateTimeOffset,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.DateTimeOffset;
-                // Note: The value arriving here is typed as DateTimeOffset (the registered CLR type),
-                // so a `value is DateTime` branch can never match and has been removed.
-            }
-        });
-
-        // Oracle DateTimeOffset uses TIMESTAMP WITH TIME ZONE (OracleDbType.TimeStampTZ)
-        RegisterMapping<DateTimeOffset>(SupportedDatabase.Oracle, new ProviderTypeMapping
-        {
-            DbType = DbType.Object,
-            ConfigureParameter = (param, value) =>
-            {
-                if (value is DateTimeOffset dto)
-                {
-                    // Normalize to UTC to avoid offset loss on round-trip.
-                    param.Value = dto.ToUniversalTime();
-                }
-                SetEnumProperty(param, OracleNames.DbTypeProperty, OracleNames.TimeStampTZ);
-            }
-        });
-    }
-
-    private void RegisterLobMappings()
-    {
-        // SQL Server varbinary(max)
-        RegisterMapping<Stream>(SupportedDatabase.SqlServer, new ProviderTypeMapping
-        {
-            DbType = DbType.Binary,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.Binary;
-                param.Size = -1; // varbinary(max)
-            }
-        });
-
-        RegisterMapping<TextReader>(SupportedDatabase.SqlServer, new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.String;
-                param.Size = -1; // nvarchar(max)
-            }
-        });
-
-        // PostgreSQL bytea
-        var pgStream = new ProviderTypeMapping
-        {
-            DbType = DbType.Binary,
-            ConfigureParameter = (param, value) => { param.DbType = DbType.Binary; }
-        };
-        RegisterMapping<Stream>(SupportedDatabase.PostgreSql, pgStream);
-        RegisterMapping<Stream>(SupportedDatabase.CockroachDb, pgStream);
-        RegisterMapping<Stream>(SupportedDatabase.YugabyteDb, pgStream);
-
-        var pgTextReader = new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.String;
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Text);
-            }
-        };
-        RegisterMapping<TextReader>(SupportedDatabase.PostgreSql, pgTextReader);
-        RegisterMapping<TextReader>(SupportedDatabase.CockroachDb, pgTextReader);
-        RegisterMapping<TextReader>(SupportedDatabase.YugabyteDb, pgTextReader);
-
-        // Oracle BLOB
-        RegisterMapping<Stream>(SupportedDatabase.Oracle, new ProviderTypeMapping
-        {
-            DbType = DbType.Binary,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, OracleNames.DbTypeProperty, OracleNames.Blob);
-            }
-        });
-
-        RegisterMapping<TextReader>(SupportedDatabase.Oracle, new ProviderTypeMapping
-        {
-            DbType = DbType.String,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, OracleNames.DbTypeProperty, OracleNames.Clob);
-            }
-        });
-    }
-
-    private void RegisterIdentityMappings()
-    {
-        // SQL Server rowversion
-        RegisterMapping<RowVersion>(SupportedDatabase.SqlServer, new ProviderTypeMapping
-        {
-            DbType = DbType.Binary,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.Binary;
-                param.Size = 8;
-                SetEnumProperty(param, SqlServerNames.DbTypeProperty, SqlServerNames.Timestamp);
-            }
-        });
-
-        // PostgreSQL UUID
-        var pgGuid = new ProviderTypeMapping
-        {
-            DbType = DbType.Guid,
-            ConfigureParameter = (param, value) =>
-            {
-                SetEnumProperty(param, NpgsqlNames.DbTypeProperty, NpgsqlNames.Uuid);
-            }
-        };
-        RegisterMapping<Guid>(SupportedDatabase.PostgreSql, pgGuid);
-        RegisterMapping<Guid>(SupportedDatabase.CockroachDb, pgGuid);
-        RegisterMapping<Guid>(SupportedDatabase.YugabyteDb, pgGuid);
-    }
-
-    private void RegisterSnowflakeMappings()
-    {
-        // Snowflake BINARY / VARBINARY columns via Stream
-        RegisterMapping<Stream>(SupportedDatabase.Snowflake, new ProviderTypeMapping
-        {
-            DbType = DbType.Binary,
-            ConfigureParameter = (param, value) => { param.DbType = DbType.Binary; }
-        });
-
-        // Snowflake TIMESTAMP_NTZ for DateTimeOffset (store UTC DateTime)
-        RegisterMapping<DateTimeOffset>(SupportedDatabase.Snowflake, new ProviderTypeMapping
-        {
-            DbType = DbType.DateTime,
-            ConfigureParameter = (param, value) =>
-            {
-                param.DbType = DbType.DateTime;
-                if (value is DateTimeOffset dto)
-                {
-                    param.Value = dto.UtcDateTime;
-                }
-            }
-        });
-
-        // Snowflake Guid: handled by SnowflakeDialect.GuidFormat (GuidStorageFormat.String).
-        // Removed from AdvancedTypeRegistry to keep Guid handling dialect-co-located.
-    }
-
-    private static void SetEnumProperty(DbParameter parameter, string propertyName, params string[] enumNames)
+    internal static void SetEnumProperty(DbParameter parameter, string propertyName, params string[] enumNames)
     {
         if (parameter == null || string.IsNullOrEmpty(propertyName) || enumNames.Length == 0)
         {

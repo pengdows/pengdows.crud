@@ -6,7 +6,7 @@
 // - Converts between database spatial values and Geometry value objects.
 // - Supports 2D/3D/4D geometries in Cartesian (flat-earth) coordinate systems.
 // - Provider-specific:
-//   * SQL Server: GEOMETRY type (SqlGeometry from Microsoft.SqlServer.Types)
+//   * SQL Server: GEOMETRY type, no Microsoft.SqlServer.Types needed (SqlServerSpatialFormat)
 //   * PostgreSQL: PostGIS GEOMETRY (WKB/EWKB/WKT/EWKT)
 //   * MySQL: GEOMETRY, POINT, LINESTRING, POLYGON types
 //   * Oracle: SDO_GEOMETRY with coordinate system
@@ -33,7 +33,7 @@ namespace pengdows.crud.types.converters;
 /// <remarks>
 /// <para><strong>Provider-specific behavior:</strong></para>
 /// <list type="bullet">
-/// <item><description><strong>SQL Server:</strong> Maps to GEOMETRY type. Uses SqlGeometry from Microsoft.SqlServer.Types.</description></item>
+/// <item><description><strong>SQL Server:</strong> Maps to GEOMETRY type. Written as SRID-prefixed WKB built server-side with STGeomFromWKB, read from the stored encoding; Microsoft.SqlServer.Types is not needed (a loaded SqlGeometry is still read).</description></item>
 /// <item><description><strong>PostgreSQL:</strong> Maps to PostGIS GEOMETRY type. Supports all OGC geometry types.</description></item>
 /// <item><description><strong>MySQL:</strong> Maps to GEOMETRY, POINT, LINESTRING, POLYGON types.</description></item>
 /// <item><description><strong>Oracle:</strong> Maps to SDO_GEOMETRY with coordinate system.</description></item>
@@ -111,7 +111,12 @@ internal sealed class GeometryConverter : SpatialConverter<Geometry>
         return spatial.WithProviderValue(providerValue);
     }
 
-    private static void ExtractSridFromEwkb(ReadOnlySpan<byte> source, out int srid, out byte[] normalized)
+    protected override Geometry FromBinaryWithSrid(ReadOnlySpan<byte> wkb, int srid, object providerValue)
+    {
+        return Geometry.FromWellKnownBinary(wkb, srid, providerValue);
+    }
+
+    internal static void ExtractSridFromEwkb(ReadOnlySpan<byte> source, out int srid, out byte[] normalized)
     {
         if (source.Length < 5)
         {
@@ -144,10 +149,22 @@ internal sealed class GeometryConverter : SpatialConverter<Geometry>
             ? BinaryPrimitives.ReadInt32LittleEndian(source.Slice(5, 4))
             : BinaryPrimitives.ReadInt32BigEndian(source.Slice(5, 4));
 
-        normalized = source.ToArray();
+        // Plain WKB: the SRID flag cleared and the 4 SRID bytes removed (TYPE-002).
+        normalized = new byte[source.Length - 4];
+        normalized[0] = source[0];
+        if (littleEndian)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(normalized.AsSpan(1, 4), type & ~sridFlag);
+        }
+        else
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(normalized.AsSpan(1, 4), type & ~sridFlag);
+        }
+
+        source[9..].CopyTo(normalized.AsSpan(5));
     }
 
-    private static (int srid, string text) ExtractSridFromText(string text)
+    internal static (int srid, string text) ExtractSridFromText(string text)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -175,7 +192,7 @@ internal sealed class GeometryConverter : SpatialConverter<Geometry>
         return (0, text);
     }
 
-    private static int ExtractSridFromGeoJson(string json)
+    internal static int ExtractSridFromGeoJson(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {

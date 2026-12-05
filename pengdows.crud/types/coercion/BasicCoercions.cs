@@ -8,20 +8,20 @@
 // - Primitive coercions:
 //   * GuidCoercion: Handles Guid, byte[16], string, ReadOnlyMemory<byte>, ArraySegment, char[]
 //   * BooleanCoercion: Handles bool, string (t/f/y/n/1/0), char, all numeric types
-//   * DateTimeCoercion: Always normalizes to UTC, handles DateTime, DateTimeOffset, strings
-//   * DateTimeOffsetCoercion: Handles DateTimeOffset and DateTime conversion
 //   * TimeSpanCoercion: Handles TimeSpan, double (seconds), time strings
 //   * DecimalCoercion: Handles all numeric conversions with CultureInfo.InvariantCulture
-// - Binary: ByteArrayCoercion handles byte[], ReadOnlyMemory<byte>, ArraySegment<byte>
+// - Binary: ByteArrayCoercion handles byte[], ReadOnlyMemory<byte>, ArraySegment<byte>, Stream
 // - Array coercions: IntArrayCoercion, StringArrayCoercion
-// - JSON coercions: JsonValueCoercion, JsonDocumentCoercion, JsonElementCoercion
-// - PostgreSQL-specific: HStoreCoercion, IntRangeCoercion, DateTimeRangeCoercion
+// - JSON coercions: JsonValueCoercion, JsonElementCoercion (JsonDocument: JsonDocumentConverter)
+// - PostgreSQL-specific: HStoreCoercion (ranges are AdvancedCoercions' PostgreSqlRange*Coercion)
+// - DateTime/DateTimeOffset have no coercion: TypeCoercionHelper reads them before the registry.
 // =============================================================================
 
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
+using pengdows.crud.dialects;
 using pengdows.crud.types.valueobjects;
 
 namespace pengdows.crud.types.coercion;
@@ -36,13 +36,15 @@ internal static class BasicCoercions
         // Primitive types
         registry.Register(new GuidCoercion());
         registry.Register(new BooleanCoercion());
-        registry.Register(new DateTimeCoercion());
-        registry.Register(new DateTimeOffsetCoercion());
         registry.Register(new TimeSpanCoercion());
+        registry.Register(new DateOnlyCoercion());
+        registry.Register(new TimeOnlyCoercion());
         registry.Register(new DecimalCoercion());
+        registry.Register(new DecFloatDoubleCoercion());
 
         // Binary types
         registry.Register(new ByteArrayCoercion());
+        registry.Register(new BitArrayCoercion());
 
         // Array types
         registry.Register(new IntArrayCoercion());
@@ -50,13 +52,10 @@ internal static class BasicCoercions
 
         // JSON types
         registry.Register(new JsonValueCoercion());
-        registry.Register(new JsonDocumentCoercion());
         registry.Register(new JsonElementCoercion());
 
         // PostgreSQL types
         registry.Register(new HStoreCoercion());
-        registry.Register(new IntRangeCoercion());
-        registry.Register(new DateTimeRangeCoercion());
     }
 }
 
@@ -98,51 +97,6 @@ internal class GuidCoercion : DbCoercion<Guid>
                 return false;
         }
     }
-
-    public override bool TryWrite(Guid value, DbParameter parameter)
-    {
-        parameter.Value = value;
-        parameter.DbType = DbType.Guid;
-        return true;
-    }
-}
-
-/// <summary>
-/// Coercion for DateTimeOffset - handles DateTimeOffset and DateTime.
-/// </summary>
-internal class DateTimeOffsetCoercion : DbCoercion<DateTimeOffset>
-{
-    public override bool TryRead(in DbValue src, out DateTimeOffset value)
-    {
-        if (src.IsNull)
-        {
-            value = DateTimeOffset.MinValue;
-            return false;
-        }
-
-        switch (src.RawValue)
-        {
-            case DateTimeOffset dto:
-                value = dto;
-                return true;
-            case DateTime dt:
-                // Treat as UTC by default for consistency with how we store them
-                value = dt.Kind == DateTimeKind.Unspecified
-                    ? new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc))
-                    : new DateTimeOffset(dt);
-                return true;
-            default:
-                value = DateTimeOffset.MinValue;
-                return false;
-        }
-    }
-
-    public override bool TryWrite(DateTimeOffset value, DbParameter parameter)
-    {
-        parameter.Value = value;
-        parameter.DbType = DbType.DateTimeOffset;
-        return true;
-    }
 }
 
 /// <summary>
@@ -166,6 +120,13 @@ internal class TimeSpanCoercion : DbCoercion<TimeSpan>
             case double d:
                 value = TimeSpan.FromSeconds(d);
                 return true;
+            // Some drivers (Snowflake.Data) return a TIME column as a DateTime anchored to a date.
+            case DateTime dt:
+                value = dt.TimeOfDay;
+                return true;
+            case TimeOnly t:
+                value = t.ToTimeSpan();
+                return true;
             case string str when TimeSpan.TryParse(str, out var parsed):
                 value = parsed;
                 return true;
@@ -174,12 +135,91 @@ internal class TimeSpanCoercion : DbCoercion<TimeSpan>
                 return false;
         }
     }
+}
 
-    public override bool TryWrite(TimeSpan value, DbParameter parameter)
+/// <summary>
+/// Coercion for DateOnly (TYPE-001). Providers return a DATE column as DateTime (most), DateTimeOffset,
+/// an ISO string (SQLite, FlatFile) or DateOnly (DuckDB.NET, Npgsql on request). A DATE is a calendar
+/// date, so the date is taken from the stored wall-clock value and never shifted through UTC.
+/// </summary>
+internal class DateOnlyCoercion : DbCoercion<DateOnly>
+{
+    public override bool TryRead(in DbValue src, out DateOnly value)
     {
-        parameter.Value = value;
-        parameter.DbType = DbType.Time;
-        return true;
+        if (src.IsNull)
+        {
+            value = default;
+            return false;
+        }
+
+        switch (src.RawValue)
+        {
+            case DateOnly d:
+                value = d;
+                return true;
+            case DateTime dt:
+                value = DateOnly.FromDateTime(dt);
+                return true;
+            case DateTimeOffset dto:
+                value = DateOnly.FromDateTime(dto.DateTime);
+                return true;
+            case string s when DateOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed):
+                value = parsed;
+                return true;
+            // Keep the string's own wall-clock date: parsing to DateTime would convert an explicit
+            // offset ("...Z", SQLite's stored form) to local time and move the date.
+            case string s when pengdows.crud.types.coercion.DateTimeCoercion.TryParseTimestampText(s, out var dto):
+                value = DateOnly.FromDateTime(dto.DateTime);
+                return true;
+            default:
+                value = default;
+                return false;
+        }
+    }
+}
+
+/// <summary>
+/// Coercion for TimeOnly (TYPE-001). Providers return a TIME column as TimeSpan (most), DateTime
+/// (some drivers anchor it to a date), an ISO string (SQLite, FlatFile) or TimeOnly (DuckDB.NET).
+/// </summary>
+internal class TimeOnlyCoercion : DbCoercion<TimeOnly>
+{
+    public override bool TryRead(in DbValue src, out TimeOnly value)
+    {
+        if (src.IsNull)
+        {
+            value = default;
+            return false;
+        }
+
+        switch (src.RawValue)
+        {
+            case TimeOnly t:
+                value = t;
+                return true;
+            case TimeSpan ts when ts >= TimeSpan.Zero && ts.Ticks < TimeSpan.TicksPerDay:
+                value = TimeOnly.FromTimeSpan(ts);
+                return true;
+            case DateTime dt:
+                value = TimeOnly.FromDateTime(dt);
+                return true;
+            case DateTimeOffset dto:
+                value = TimeOnly.FromDateTime(dto.DateTime);
+                return true;
+            case string s when TimeOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed):
+                value = parsed;
+                return true;
+            case string s when TimeSpan.TryParse(s, CultureInfo.InvariantCulture, out var ts)
+                               && ts >= TimeSpan.Zero && ts.Ticks < TimeSpan.TicksPerDay:
+                value = TimeOnly.FromTimeSpan(ts);
+                return true;
+            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto):
+                value = TimeOnly.FromDateTime(dto.DateTime);
+                return true;
+            default:
+                value = default;
+                return false;
+        }
     }
 }
 
@@ -209,8 +249,9 @@ internal class IntArrayCoercion : DbCoercion<int[]>
                         .ToArray();
                     return true;
                 }
-                catch
+                catch (Exception ex) when (ex is FormatException or OverflowException)
                 {
+                    // A non-integer or out-of-range element: the value doesn't convert.
                     value = null;
                     return false;
                 }
@@ -218,18 +259,6 @@ internal class IntArrayCoercion : DbCoercion<int[]>
                 value = null;
                 return false;
         }
-    }
-
-    public override bool TryWrite(int[]? value, DbParameter parameter)
-    {
-        if (value == null)
-        {
-            parameter.Value = DBNull.Value;
-            return true;
-        }
-
-        parameter.Value = value;
-        return true;
     }
 }
 
@@ -255,64 +284,6 @@ internal class StringArrayCoercion : DbCoercion<string[]>
         value = null;
         return false;
     }
-
-    public override bool TryWrite(string[]? value, DbParameter parameter)
-    {
-        if (value == null)
-        {
-            parameter.Value = DBNull.Value;
-            return true;
-        }
-
-        parameter.Value = value;
-        return true;
-    }
-}
-
-/// <summary>
-/// Coercion for JSON values - handles JSON strings and JsonDocument.
-/// </summary>
-internal class JsonValueCoercion : DbCoercion<JsonValue>
-{
-    public override bool TryRead(in DbValue src, out JsonValue value)
-    {
-        if (src.IsNull)
-        {
-            value = default;
-            return false;
-        }
-
-        switch (src.RawValue)
-        {
-            case JsonDocument doc:
-                value = new JsonValue(doc);
-                return true;
-            case JsonElement element:
-                value = new JsonValue(element);
-                return true;
-            case string str:
-                try
-                {
-                    value = JsonValue.Parse(str);
-                    return true;
-                }
-                catch
-                {
-                    value = default;
-                    return false;
-                }
-            default:
-                value = default;
-                return false;
-        }
-    }
-
-    public override bool TryWrite(JsonValue value, DbParameter parameter)
-    {
-        parameter.Value = value.AsString();
-        parameter.DbType = DbType.String;
-        return true;
-    }
 }
 
 /// <summary>
@@ -335,100 +306,25 @@ internal class HStoreCoercion : DbCoercion<HStore>
                 value = HStore.Parse(str);
                 return true;
             }
-            catch
+            catch (FormatException)
             {
+                // Text that isn't key=>value pairs doesn't convert.
                 value = default;
                 return false;
             }
         }
 
-        value = default;
-        return false;
-    }
-
-    public override bool TryWrite(HStore value, DbParameter parameter)
-    {
-        parameter.Value = value.ToString();
-        parameter.DbType = DbType.String;
-        return true;
-    }
-}
-
-/// <summary>
-/// Coercion for integer ranges - handles PostgreSQL int4range, int8range.
-/// </summary>
-internal class IntRangeCoercion : DbCoercion<Range<int>>
-{
-    public override bool TryRead(in DbValue src, out Range<int> value)
-    {
-        if (src.IsNull)
+        // Npgsql 9 hydrates a real hstore column as a structured Dictionary<string,string?>
+        // (confirmed live), not the canonical "key=>value" text. IDictionary<string,string?> also
+        // matches a plain Dictionary<string,string> at runtime (nullable annotations are erased).
+        if (src.RawValue is IDictionary<string, string?> dict)
         {
-            value = default;
-            return false;
-        }
-
-        if (src.RawValue is string str)
-        {
-            try
-            {
-                value = Range<int>.Parse(str);
-                return true;
-            }
-            catch
-            {
-                value = default;
-                return false;
-            }
+            value = new HStore(dict);
+            return true;
         }
 
         value = default;
         return false;
-    }
-
-    public override bool TryWrite(Range<int> value, DbParameter parameter)
-    {
-        parameter.Value = value.ToString();
-        parameter.DbType = DbType.String;
-        return true;
-    }
-}
-
-/// <summary>
-/// Coercion for DateTime ranges - handles PostgreSQL tsrange, tstzrange.
-/// </summary>
-internal class DateTimeRangeCoercion : DbCoercion<Range<DateTime>>
-{
-    public override bool TryRead(in DbValue src, out Range<DateTime> value)
-    {
-        if (src.IsNull)
-        {
-            value = default;
-            return false;
-        }
-
-        if (src.RawValue is string str)
-        {
-            try
-            {
-                value = Range<DateTime>.Parse(str);
-                return true;
-            }
-            catch
-            {
-                value = default;
-                return false;
-            }
-        }
-
-        value = default;
-        return false;
-    }
-
-    public override bool TryWrite(Range<DateTime> value, DbParameter parameter)
-    {
-        parameter.Value = value.ToString();
-        parameter.DbType = DbType.String;
-        return true;
     }
 }
 
@@ -451,36 +347,21 @@ internal class BooleanCoercion : DbCoercion<bool>
                 value = b;
                 return true;
             case string s:
-                if (bool.TryParse(s, out value))
-                {
-                    return true;
-                }
-
-                if (s.Length == 1)
-                {
-                    value = EvaluateCharBoolean(char.ToLowerInvariant(s[0]));
-                    return true;
-                }
-
-                if (double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out var dbl))
-                {
-                    value = Math.Abs(dbl) > double.Epsilon;
-                    return true;
-                }
-
-                value = false;
-                return false;
+                return TryReadBooleanText(s, out value);
             case char c:
-                value = EvaluateCharBoolean(char.ToLowerInvariant(c));
+                return TryReadBooleanText(c.ToString(), out value);
+            case ulong u:
+                // Before the Int64 case: Convert.ToInt64 overflows above long.MaxValue.
+                value = u != 0;
                 return true;
-            case sbyte or byte or short or ushort or int or uint or long or ulong:
+            case sbyte or byte or short or ushort or int or uint or long:
                 value = Convert.ToInt64(src.RawValue, CultureInfo.InvariantCulture) != 0;
                 return true;
-            case float f:
-                value = Math.Abs(f) > float.Epsilon;
+            case float f when !float.IsNaN(f):
+                value = f != 0;
                 return true;
-            case double d:
-                value = Math.Abs(d) > double.Epsilon;
+            case double d when !double.IsNaN(d):
+                value = d != 0;
                 return true;
             case decimal m:
                 value = m != decimal.Zero;
@@ -491,76 +372,81 @@ internal class BooleanCoercion : DbCoercion<bool>
         }
     }
 
-    public override bool TryWrite(bool value, DbParameter parameter)
+    // Text is a boolean if, once surrounding whitespace is removed, it is "true" or "false" (any case),
+    // "y" (any case), or one of "0", "0.0", "f", "n", "no", "NaN" or "-NaN" (any case, the last six false).
+    // Anything else, including blank text, fails the read instead of guessing a value.
+    private static bool TryReadBooleanText(string text, out bool value)
     {
-        parameter.Value = value;
-        parameter.DbType = DbType.Boolean;
-        return true;
-    }
-
-    private static bool EvaluateCharBoolean(char lower)
-    {
-        return lower switch
+        // Fast path for the exact spellings that occur in practice. Each one is a token the full parser below also reads
+        // as the same value, so the result cannot differ; anything else (padding, control characters, other casing)
+        // goes through the full parser.
+        switch (text)
         {
-            't' or 'y' or '1' => true,
-            'f' or 'n' or '0' => false,
-            _ => throw new InvalidCastException($"Cannot convert character '{lower}' to Boolean.")
-        };
-    }
-}
-
-/// <summary>
-/// Coercion for DateTime - handles DateTime, DateTimeOffset, and strings.
-/// Always normalizes to UTC.
-/// </summary>
-internal class DateTimeCoercion : DbCoercion<DateTime>
-{
-    public override bool TryRead(in DbValue src, out DateTime value)
-    {
-        if (src.IsNull)
-        {
-            value = DateTime.MinValue;
-            return false;
+            case "true" or "True" or "TRUE":
+                value = true;
+                return true;
+            case "false" or "False" or "FALSE":
+                value = false;
+                return true;
         }
 
-        switch (src.RawValue)
+        var parsed = ParseBooleanToken(text.AsSpan().Trim());
+        value = parsed ?? false;
+        return parsed.HasValue;
+    }
+
+    // null means the token is not a boolean token. It is kept separate from false so that "false" and an
+    // unrecognised token can never be confused.
+    private static bool? ParseBooleanToken(ReadOnlySpan<char> token)
+    {
+        switch (token.Length)
         {
-            case DateTime dt:
-                value = DateTime.SpecifyKind(ConvertToUtc(dt), DateTimeKind.Utc);
-                return true;
-            case DateTimeOffset dto:
-                value = DateTime.SpecifyKind(dto.UtcDateTime, DateTimeKind.Utc);
-                return true;
-            case string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
-                out var dto):
-                value = DateTime.SpecifyKind(dto.UtcDateTime, DateTimeKind.Utc);
-                return true;
-            case string s
-                when DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dt):
-                value = DateTime.SpecifyKind(ConvertToUtc(dt), DateTimeKind.Utc);
-                return true;
+            case 1:
+                return token[0] switch
+                {
+                    'y' or 'Y' => true,
+                    'f' or 'F' or 'n' or 'N' or '0' => false,
+                    _ => null,
+                };
+            case 2:
+                return AsciiEqualsIgnoreCase(token, "no") ? false : null;
+            case 3:
+                return AsciiEqualsIgnoreCase(token, "0.0") || AsciiEqualsIgnoreCase(token, "nan") ? false : null;
+            case 4:
+                if (AsciiEqualsIgnoreCase(token, "true"))
+                {
+                    return true;
+                }
+
+                return AsciiEqualsIgnoreCase(token, "-nan") ? false : null;
+            case 5:
+                return AsciiEqualsIgnoreCase(token, "false") ? false : null;
             default:
-                value = DateTime.MinValue;
-                return false;
+                return null;
         }
     }
 
-    public override bool TryWrite(DateTime value, DbParameter parameter)
+    // expectedLowerAscii is lower-case ASCII: letters, digits, '.' or '-'. A letter matches its
+    // upper- or lower-case form exactly. Any other character must match exactly, because OR-ing 0x20 would
+    // fold control characters onto token characters (0x0D onto '-', 0x10 onto '0').
+    private static bool AsciiEqualsIgnoreCase(ReadOnlySpan<char> token, string expectedLowerAscii)
     {
-        parameter.Value = value;
-        parameter.DbType = DbType.DateTime;
+        for (var i = 0; i < expectedLowerAscii.Length; i++)
+        {
+            var expected = expectedLowerAscii[i];
+            var actual = token[i];
+            var matches = expected is >= 'a' and <= 'z'
+                ? (actual | 0x20) == expected
+                : actual == expected;
+            if (!matches)
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
-    private static DateTime ConvertToUtc(DateTime dt)
-    {
-        return dt.Kind switch
-        {
-            DateTimeKind.Utc => dt,
-            DateTimeKind.Local => dt.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
-        };
-    }
 }
 
 /// <summary>
@@ -581,30 +467,138 @@ internal class DecimalCoercion : DbCoercion<decimal>
             case decimal d:
                 value = d;
                 return true;
+            // TYPE-005: FirebirdClient's DECFLOAT; exact or throws (see dialects/FirebirdDecFloat.cs).
+            case { } decFloat when FirebirdDecFloat.Is(decFloat):
+                value = FirebirdDecFloat.ToDecimal(decFloat);
+                return true;
+            // Decimal text may carry an exponent ("-1.23456789012346e+15", as SQLite held a decimal
+            // bound as a double before TYPE-002); Convert.ToDecimal rejects it.
+            case string text when decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed):
+                value = parsed;
+                return true;
+            // A double keeps the digits it carries (DecimalFromDouble); Convert.ToDecimal(double) keeps only 15.
+            case double dbl:
+                return DecimalFromDouble(dbl, out value);
+            // A float keeps the digits it carries (DecimalFromFloat); Convert.ToDecimal(float) keeps only 7.
+            case float flt:
+                return DecimalFromFloat(flt, out value);
+            // BigInteger/Int128/UInt128 aren't IConvertible, so Convert would throw on every value;
+            // decline and let the general path convert them (TypeCoercionHelper.TryCoerceWideInteger).
+            case not IConvertible:
+                value = 0m;
+                return false;
             default:
                 try
                 {
                     value = Convert.ToDecimal(src.RawValue, CultureInfo.InvariantCulture);
                     return true;
                 }
-                catch
+                catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
                 {
+                    // Text or a value Convert can't read as a decimal: it doesn't convert.
                     value = 0m;
                     return false;
                 }
         }
     }
 
-    public override bool TryWrite(decimal value, DbParameter parameter)
+    /// <summary>
+    /// The decimal a finite double denotes at its shortest round-trip text, which is the digits the double carries (up to 17).
+    /// <c>Convert.ToDecimal(double)</c> keeps only 15 significant digits, so 1.2345678901234567 came back as
+    /// 1.23456789012346. NaN and the infinities have no decimal value and are refused.
+    /// </summary>
+    internal static decimal DecimalFromDoubleOrThrow(double value) =>
+        DecimalFromDouble(value, out var result)
+            ? result
+            : throw new OverflowException($"{value.ToString("R", CultureInfo.InvariantCulture)} has no decimal value.");
+
+    /// <summary>The Convert-style failure for a float: NaN and the infinities have no decimal value, and neither does one too large.</summary>
+    internal static decimal DecimalFromFloatOrThrow(float value) =>
+        DecimalFromFloat(value, out var result)
+            ? result
+            : throw new OverflowException($"{value.ToString("R", CultureInfo.InvariantCulture)} has no decimal value.");
+
+    // Formats into a stack buffer: this runs once per value on the read path, and a string here was an allocation per row.
+    internal static bool DecimalFromDouble(double value, out decimal result)
     {
-        parameter.Value = value;
-        parameter.DbType = DbType.Decimal;
-        return true;
+        if (!double.IsFinite(value))
+        {
+            result = 0m;
+            return false;
+        }
+
+        return TryDecimalFromShortestText(value, out result);
+    }
+
+    /// <summary>The decimal a finite float denotes at its shortest round-trip text: the digits the float carries (up to 9).</summary>
+    internal static bool DecimalFromFloat(float value, out decimal result)
+    {
+        if (!float.IsFinite(value))
+        {
+            result = 0m;
+            return false;
+        }
+
+        return TryDecimalFromShortestText(value, out result);
+    }
+
+    private static bool TryDecimalFromShortestText<T>(T value, out decimal result)
+        where T : ISpanFormattable
+    {
+        Span<char> text = stackalloc char[32];
+        if (!value.TryFormat(text, out var written, "R", CultureInfo.InvariantCulture))
+        {
+            result = 0m;
+            return false;
+        }
+
+        return decimal.TryParse(text[..written], NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+    }
+
+    /// <summary>True when the decimal reads back unchanged through a float's shortest round-trip text.</summary>
+    internal static bool SurvivesAsFloat(decimal source)
+    {
+        var single = (float)source;
+        Span<char> text = stackalloc char[32];
+        return single.TryFormat(text, out var written, "R", CultureInfo.InvariantCulture)
+               && decimal.TryParse(text[..written], NumberStyles.Float, CultureInfo.InvariantCulture, out var back)
+               && back == source;
     }
 }
 
 /// <summary>
-/// Coercion for byte arrays - handles byte[], ReadOnlyMemory, ArraySegment.
+/// TYPE-005: FirebirdClient reads DECFLOAT as FbDecFloat, which isn't IConvertible (see
+/// dialects/FirebirdDecFloat.cs); other values keep the general conversion path.
+/// </summary>
+internal sealed class DecFloatDoubleCoercion : DbCoercion<double>
+{
+    public override bool TryRead(in DbValue src, out double value)
+    {
+        value = 0d;
+        if (src.IsNull)
+        {
+            return false;
+        }
+
+        if (FirebirdDecFloat.Is(src.RawValue))
+        {
+            value = FirebirdDecFloat.ToDouble(src.RawValue!);
+            return true;
+        }
+
+        if (src.RawValue is double d)
+        {
+            value = d;
+            return true;
+        }
+
+        // Anything else keeps the general conversion path.
+        return false;
+    }
+}
+
+/// <summary>
+/// Coercion for byte arrays - handles byte[], ReadOnlyMemory, ArraySegment, and Stream.
 /// </summary>
 internal class ByteArrayCoercion : DbCoercion<byte[]>
 {
@@ -628,144 +622,107 @@ internal class ByteArrayCoercion : DbCoercion<byte[]>
                 value = segment.ToArray();
                 return true;
             case Stream stream:
-                try
-                {
-                    if (stream.CanSeek)
-                    {
-                        stream.Seek(0, SeekOrigin.Begin);
-                    }
-
-                    using var ms = new MemoryStream();
-                    stream.CopyTo(ms);
-                    value = ms.ToArray();
-                    return true;
-                }
-                catch
-                {
-                    value = null;
-                    return false;
-                }
+                // A read failure is the driver's I/O error, not a conversion failure: it propagates as the IOException it is.
+                value = LargeObjectParameter.ReadAll(stream);
+                return true;
             default:
                 value = null;
                 return false;
         }
     }
-
-    public override bool TryWrite(byte[]? value, DbParameter parameter)
-    {
-        parameter.Value = value ?? (object)DBNull.Value;
-        parameter.DbType = DbType.Binary;
-        return true;
-    }
 }
 
 /// <summary>
-/// Coercion for JsonDocument - handles JsonDocument, JsonElement, and JSON strings.
+/// BitArray from a BitArray (Npgsql BIT(n)/VARBIT) or a bit string (DuckDB BIT reads back as "10110").
+/// Text that isn't bits doesn't convert.
 /// </summary>
-internal class JsonDocumentCoercion : DbCoercion<JsonDocument>
+internal class BitArrayCoercion : DbCoercion<System.Collections.BitArray>
 {
-    public override bool TryRead(in DbValue src, out JsonDocument? value)
+    public override bool TryRead(in DbValue src, out System.Collections.BitArray? value)
     {
-        if (src.IsNull)
+        switch (src.RawValue)
         {
-            value = null;
-            return false;
+            case System.Collections.BitArray bits:
+                value = bits;
+                return true;
+            case string text when @internal.BitStringFormat.TryParse(text, out var parsed):
+                value = parsed;
+                return true;
+            default:
+                value = null;
+                return false;
         }
+    }
+}
 
+// DRY-015: the three JSON targets read the same inputs: their own DOM types, and anything carrying JSON
+// text through pengdows.crud.types.coercion.JsonCoercion.ExtractJsonString, blank as the JSON null (COR-007).
+internal class JsonValueCoercion : DbCoercion<JsonValue>
+{
+    public override bool TryRead(in DbValue src, out JsonValue value)
+    {
+        value = default;
         try
         {
             switch (src.RawValue)
             {
+                case null or DBNull:
+                    return false;
                 case JsonDocument doc:
-                    value = doc;
+                    value = new JsonValue(doc);
                     return true;
                 case JsonElement element:
-                    value = JsonDocument.Parse(element.GetRawText());
+                    value = new JsonValue(element);
                     return true;
-                case string s when !string.IsNullOrWhiteSpace(s):
-                    value = JsonDocument.Parse(s);
-                    return true;
-                case byte[] bytes when bytes.Length > 0:
-                    value = JsonDocument.Parse(bytes);
+                case var raw when pengdows.crud.types.coercion.JsonCoercion.CarriesJsonText(raw):
+                    value = JsonValue.Parse(pengdows.crud.types.coercion.JsonCoercion.JsonTextOrNullLiteral(
+                        pengdows.crud.types.coercion.JsonCoercion.ExtractJsonString(raw, JsonSerializerOptions.Default)));
                     return true;
                 default:
-                    value = null;
                     return false;
             }
         }
-        catch
-        {
-            value = null;
-            return false;
-        }
-    }
-
-    public override bool TryWrite(JsonDocument? value, DbParameter parameter)
-    {
-        if (value == null)
-        {
-            parameter.Value = DBNull.Value;
-            parameter.DbType = DbType.String;
-            return true;
-        }
-
-        parameter.Value = value.RootElement.GetRawText();
-        parameter.DbType = DbType.String;
-        return true;
-    }
-}
-
-/// <summary>
-/// Coercion for JsonElement - handles JsonElement, JsonDocument, and JSON strings.
-/// </summary>
-internal class JsonElementCoercion : DbCoercion<JsonElement>
-{
-    public override bool TryRead(in DbValue src, out JsonElement value)
-    {
-        if (src.IsNull)
+        catch (JsonException)
         {
             value = default;
             return false;
         }
+    }
+}
 
+internal class JsonElementCoercion : DbCoercion<JsonElement>
+{
+    public override bool TryRead(in DbValue src, out JsonElement value)
+    {
+        value = default;
         try
         {
             switch (src.RawValue)
             {
+                case null or DBNull:
+                    return false;
                 case JsonElement element:
                     value = element;
                     return true;
                 case JsonDocument doc:
                     value = doc.RootElement.Clone();
                     return true;
-                case string s when !string.IsNullOrWhiteSpace(s):
-                    using (var doc = JsonDocument.Parse(s))
+                case var raw when pengdows.crud.types.coercion.JsonCoercion.CarriesJsonText(raw):
+                    using (var parsed = JsonDocument.Parse(pengdows.crud.types.coercion.JsonCoercion.JsonTextOrNullLiteral(
+                               pengdows.crud.types.coercion.JsonCoercion.ExtractJsonString(raw, JsonSerializerOptions.Default))))
                     {
-                        value = doc.RootElement.Clone();
-                        return true;
+                        value = parsed.RootElement.Clone();
                     }
-                case byte[] bytes when bytes.Length > 0:
-                    using (var doc = JsonDocument.Parse(bytes))
-                    {
-                        value = doc.RootElement.Clone();
-                        return true;
-                    }
+
+                    return true;
                 default:
-                    value = default;
                     return false;
             }
         }
-        catch
+        catch (JsonException)
         {
             value = default;
             return false;
         }
-    }
-
-    public override bool TryWrite(JsonElement value, DbParameter parameter)
-    {
-        parameter.Value = value.GetRawText();
-        parameter.DbType = DbType.String;
-        return true;
     }
 }

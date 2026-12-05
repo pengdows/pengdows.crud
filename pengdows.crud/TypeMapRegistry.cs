@@ -11,8 +11,7 @@
 //   * Register<T>() - Explicitly pre-register (optional, for early validation)
 //   * Clear() - Clears cache (mainly for testing)
 // - Thread-safe: uses ConcurrentDictionary for caching.
-// - Instance property provides singleton access, but instances can be created
-//   for isolated testing scenarios.
+// - No singleton: each DatabaseContext creates its own instance.
 // - Build process:
 //   1. Reads [Table] attribute for table name and schema
 //   2. Scans public properties for [Column] attributes
@@ -51,8 +50,9 @@ namespace pengdows.crud;
 /// <see cref="DataReaderMapper"/> for efficient operations.
 /// </para>
 /// <para>
-/// <strong>Thread Safety:</strong> This class is fully thread-safe. Concurrent calls to
-/// <see cref="GetTableInfo{T}"/> are safe and will not duplicate metadata building.
+/// <strong>Thread Safety:</strong> This class is thread-safe. Concurrent first calls to
+/// <see cref="GetTableInfo{T}"/> for the same type may each build metadata, but only one
+/// result is cached and returned to all callers.
 /// </para>
 /// <para>
 /// <strong>Instance scope:</strong> Create a new <see cref="TypeMapRegistry"/> per <see cref="IDatabaseContext"/>
@@ -189,6 +189,7 @@ internal sealed class TypeMapRegistry : ITypeMapRegistry
             Name = columnName,
             PropertyInfo = prop,
             DbType = colAttr.Type,
+            NativeType = colAttr.NativeType,
             Ordinal = colAttr.Ordinal,
             IsId = isId,
             IsIdWritable = isId && isIdWritable && nonIns == null,
@@ -258,6 +259,7 @@ internal sealed class TypeMapRegistry : ITypeMapRegistry
             var box = Expression.Convert(propAccess, typeof(object));
             var lambda = Expression.Lambda<Func<object, object?>>(box, objParam);
             ci.FastGetter = lambda.Compile();
+            ci.FastSetter = CompileSetter(entityType, prop);
         }
         catch (Exception ex)
         {
@@ -306,14 +308,7 @@ internal sealed class TypeMapRegistry : ITypeMapRegistry
 
         if (ci.EnumAsString)
         {
-            // Pre-compile a delegate that unboxes object → TEnum and calls EnumStringCache<TEnum>.GetOrAdd()
-            // directly (JIT-level call, no reflection overhead per row).
-            ci.EnumStringConverter = ColumnInfo.BuildEnumStringConverter(ci.EnumType);
-        }
-
-        if (ci.EnumAsString)
-        {
-            // Pre-compile a delegate that unboxes object → TEnum and calls EnumStringCache<TEnum>.GetOrAdd()
+            // Pre-compile a delegate that unboxes object → TEnum and calls EnumLiteralCache<TEnum>.GetOrAdd()
             // directly (JIT-level call, no reflection overhead per row).
             ci.EnumStringConverter = ColumnInfo.BuildEnumStringConverter(ci.EnumType);
         }
@@ -452,6 +447,27 @@ internal sealed class TypeMapRegistry : ITypeMapRegistry
     private static bool HasAuditColumns(TableInfo t)
     {
         return t.CreatedBy != null || t.CreatedOn != null || t.LastUpdatedBy != null || t.LastUpdatedOn != null;
+    }
+
+    private static Action<object, object?>? CompileSetter(Type entityType, PropertyInfo prop)
+    {
+        if (prop.GetSetMethod(nonPublic: true) == null)
+        {
+            return null;
+        }
+
+        var target = Expression.Parameter(typeof(object), "o");
+        var value = Expression.Parameter(typeof(object), "v");
+        Expression converted = Expression.Convert(value, prop.PropertyType);
+        if (prop.PropertyType.IsValueType && Nullable.GetUnderlyingType(prop.PropertyType) == null)
+        {
+            // As PropertyInfo.SetValue: null sets the default.
+            converted = Expression.Condition(Expression.Equal(value, Expression.Constant(null)),
+                Expression.Default(prop.PropertyType), converted);
+        }
+
+        var assign = Expression.Assign(Expression.Property(Expression.Convert(target, entityType), prop), converted);
+        return Expression.Lambda<Action<object, object?>>(assign, target, value).Compile();
     }
 
     private static void ValidateVersionColumn(PropertyInfo property)
@@ -611,7 +627,7 @@ internal sealed class TypeMapRegistry : ITypeMapRegistry
 
         var propertyType = Nullable.GetUnderlyingType(column.PropertyInfo.PropertyType) ??
                            column.PropertyInfo.PropertyType;
-        if (propertyType == typeof(byte[]))
+        if (propertyType == typeof(byte[]) || propertyType == typeof(RowVersion))
         {
             return;
         }
@@ -629,7 +645,7 @@ internal sealed class TypeMapRegistry : ITypeMapRegistry
                 return;
             default:
                 throw new SqlGenerationException(
-                    $"Property {entityType.FullName}.{column.PropertyInfo.Name} marked with [Version] must be an integer or byte array.",
+                    $"Property {entityType.FullName}.{column.PropertyInfo.Name} marked with [Version] must be an integer, byte array, or RowVersion.",
                     SupportedDatabase.Unknown);
         }
     }

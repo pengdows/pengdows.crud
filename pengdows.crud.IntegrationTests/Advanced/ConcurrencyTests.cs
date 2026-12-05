@@ -1,4 +1,5 @@
 using pengdows.crud.enums;
+using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 using pengdows.crud.IntegrationTests.Infrastructure;
 using System.Collections.Concurrent;
@@ -192,12 +193,6 @@ public class ConcurrencyTests : DatabaseTestBase
     {
         await RunTestAgainstAllProvidersAsync(async (provider, context) =>
         {
-            if (provider == SupportedDatabase.DuckDB)
-            {
-                Output.WriteLine("Skipping concurrent read/write test for DuckDB (turnstile contention with serialized writes causes reader timeout).");
-                return;
-            }
-
             // Arrange
             var entities = Enumerable.Range(0, 5)
                 .Select(i => CreateTestEntity(NameEnum.Test, 600 + i))
@@ -289,12 +284,6 @@ public class ConcurrencyTests : DatabaseTestBase
     {
         await RunTestAgainstAllProvidersAsync(async (provider, context) =>
         {
-            if (provider == SupportedDatabase.DuckDB)
-            {
-                Output.WriteLine("Skipping bulk read/write concurrency test for DuckDB (WAL replay instability).");
-                return;
-            }
-
             // Arrange - Pre-populate some data
             var existingEntities = Enumerable.Range(0, 50)
                 .Select(i => CreateTestEntity(NameEnum.Test, 800 + i))
@@ -306,13 +295,12 @@ public class ConcurrencyTests : DatabaseTestBase
             // Act - Concurrent bulk operations
             var readTask = Task.Run(async () =>
             {
-                var readContext = await CreateAdditionalContextAsync(provider);
                 var results = new List<TestTable>();
 
                 for (var i = 0; i < 20; i++)
                 {
                     var ids = existingEntities.Take(25).Select(e => e.Id).ToList();
-                    var batch = await gateway.RetrieveAsync(ids, readContext);
+                    var batch = await gateway.RetrieveAsync(ids, context);
                     results.AddRange(batch);
                     await Task.Delay(2); // Small delay between batches
                 }
@@ -322,14 +310,13 @@ public class ConcurrencyTests : DatabaseTestBase
 
             var writeTask = Task.Run(async () =>
             {
-                var writeContext = await CreateAdditionalContextAsync(provider);
                 var newEntities = Enumerable.Range(0, 25)
                     .Select(i => CreateTestEntity(NameEnum.Test2, 850 + i))
                     .ToList();
 
                 foreach (var entity in newEntities)
                 {
-                    await gateway.CreateAsync(entity, writeContext);
+                    await gateway.CreateAsync(entity, context);
                     await Task.Delay(1); // Small delay between inserts
                 }
 
@@ -350,13 +337,6 @@ public class ConcurrencyTests : DatabaseTestBase
     {
         await RunTestAgainstAllProvidersAsync(async (provider, context) =>
         {
-            // Skip for SQLite which has limited concurrent write support
-            if (provider == SupportedDatabase.Sqlite)
-            {
-                Output.WriteLine("Skipping concurrent write test for SQLite");
-                return;
-            }
-
             // Arrange
             var entity = CreateTestEntity(NameEnum.Test, 900);
             await CreateTableGateway(context).CreateAsync(entity, context);
@@ -416,13 +396,44 @@ public class ConcurrencyTests : DatabaseTestBase
             {
                 var entity = CreateTestEntity(NameEnum.Test, 1000 + i);
 
-                await using var transaction = context.BeginTransaction(context.Dialect.ReadCommittedCompatibleIsolationLevel);
-                var helper = CreateTableGateway(context);
+                // CONFIRMED live: 100 concurrent transactions against a single shared Spanner Omni
+                // emulator instance can occasionally have one cancelled server-side under
+                // contention ("57014: Query cancelled") late in a long integration run — already
+                // classified IsTransient=true (see docs/exception-analysis.md's PostgreSQL-family
+                // Timeout mapping, which Spanner inherits). This test's actual intent is verifying
+                // no connection/resource leak across 100 concurrent creates, not verifying zero
+                // transient contention under load, so retry the individual attempt rather than
+                // failing the whole test on one expected-possible contention event.
+                const int maxAttempts = 3;
+                for (var attempt = 1; attempt <= maxAttempts; attempt++)
+                {
+                    try
+                    {
+                        await using var transaction = context.BeginTransaction(context.Dialect.ReadCommittedCompatibleIsolationLevel);
+                        var helper = CreateTableGateway(context);
 
-                await helper.CreateAsync(entity, transaction);
-                transaction.Commit();
+                        await helper.CreateAsync(entity, transaction);
+                        transaction.Commit();
 
-                return entity.Id;
+                        return entity.Id;
+                    }
+                    catch (AmbiguousResultException) when (attempt < maxAttempts)
+                    {
+                        // CockroachDB reports a commit it can't confirm under contention as ambiguous
+                        // (40003, by design; seen once with 7 databases running at once, HARN-010).
+                        // The row decides: present means the commit landed, absent means retry.
+                        if (await CreateTableGateway(context).RetrieveOneAsync(entity.Id, context) != null)
+                        {
+                            return entity.Id;
+                        }
+                    }
+                    catch (DatabaseException ex) when (ex.IsTransient == true && attempt < maxAttempts)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt));
+                    }
+                }
+
+                throw new InvalidOperationException("Unreachable — loop always returns or rethrows.");
             });
 
             var ids = await Task.WhenAll(tasks);

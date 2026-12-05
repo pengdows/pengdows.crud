@@ -39,6 +39,9 @@ internal sealed class MetricsCollector
     private readonly Ewma _connectionOpenDuration = new(64);
     private readonly Ewma _connectionCloseDuration = new(64);
     private readonly Ewma _transactionDuration = new(32);
+    private readonly Ewma _readerTimeToFirstRow = new(64);
+    private readonly Ewma _readerConsumption = new(64);
+    private readonly Ewma _readerLease = new(64);
     private readonly PercentileRing? _percentileRing;
     private readonly PercentileRing? _transactionPercentileRing;
     private Action? _metricsChanged;
@@ -237,6 +240,35 @@ internal sealed class MetricsCollector
         NotifyUpdated();
     }
 
+    // All three timestamps must come from one clock; the reader supplies the moment the lease ended so that they do.
+    internal void RecordReaderDurations(long leaseStartTimestamp, long firstRowTimestamp, long completedTimestamp)
+    {
+        _parent?.RecordReaderDurations(leaseStartTimestamp, firstRowTimestamp, completedTimestamp);
+        var leaseMs = ToMilliseconds(completedTimestamp - leaseStartTimestamp);
+        if (leaseMs <= 0d)
+        {
+            return;
+        }
+
+        _readerLease.AddSample(leaseMs);
+        if (firstRowTimestamp > leaseStartTimestamp)
+        {
+            var firstRowMs = ToMilliseconds(firstRowTimestamp - leaseStartTimestamp);
+            if (firstRowMs > 0d)
+            {
+                _readerTimeToFirstRow.AddSample(firstRowMs);
+            }
+
+            var consumptionMs = ToMilliseconds(completedTimestamp - firstRowTimestamp);
+            if (consumptionMs > 0d)
+            {
+                _readerConsumption.AddSample(consumptionMs);
+            }
+        }
+
+        NotifyUpdated();
+    }
+
     internal void RecordRowsAffected(long count)
     {
         _parent?.RecordRowsAffected(count);
@@ -310,6 +342,15 @@ internal sealed class MetricsCollector
         CompleteTransactionInternal(startTimestamp);
     }
 
+    // A transaction that ended neither committed nor rolled back (a failed commit or rollback) is
+    // no longer active, but is counted in neither outcome bucket (REV-025).
+    internal void TransactionAbandoned()
+    {
+        _parent?.TransactionAbandoned();
+        Decrement(ref _transactionsActive);
+        NotifyUpdated();
+    }
+
     private void CompleteTransactionInternal(long startTimestamp)
     {
         Decrement(ref _transactionsActive);
@@ -343,6 +384,7 @@ internal sealed class MetricsCollector
             _commandDuration.GetValue(),
             percentiles.P95,
             percentiles.P99,
+            percentiles.Available,
             _failedCommandDuration.GetValue(),
             Volatile.Read(ref _maxParametersObserved),
             Interlocked.Read(ref _rowsReadTotal),
@@ -358,11 +400,15 @@ internal sealed class MetricsCollector
             Interlocked.Read(ref _slowCommandsTotal),
             txnPercentiles.P95,
             txnPercentiles.P99,
+            txnPercentiles.Available,
             Interlocked.Read(ref _errorDeadlocks),
             Interlocked.Read(ref _errorSerializationFailures),
             Interlocked.Read(ref _errorConstraintViolations),
             Interlocked.Read(ref _sessionInitCount),
-            _sessionInitDuration.GetValue());
+            _sessionInitDuration.GetValue(),
+            _readerTimeToFirstRow.GetValue(),
+            _readerConsumption.GetValue(),
+            _readerLease.GetValue());
     }
 
     private static void AddHandler(ref Action? field, Action handler)
@@ -400,7 +446,18 @@ internal sealed class MetricsCollector
     private void NotifyUpdated()
     {
         var handler = Volatile.Read(ref _metricsChanged);
-        handler?.Invoke();
+
+        try
+        {
+            handler?.Invoke();
+        }
+        catch
+        {
+            // Metrics notification is instrumentation, not execution — it must never be able to
+            // turn an already-successful database command into an apparent failure by throwing
+            // back into the caller (see DatabaseContext.OnMetricsCollectorUpdated for the
+            // per-subscriber isolation on the public MetricsUpdated event this ultimately feeds).
+        }
     }
 
     private void RecordCommandDuration(long startTimestamp, bool success)
@@ -478,6 +535,7 @@ internal sealed class MetricsCollector
         double AvgCommandMs,
         double P95CommandMs,
         double P99CommandMs,
+        bool CommandPercentilesAvailable,
         double AvgFailedCommandMs,
         int MaxParametersObserved,
         long RowsReadTotal,
@@ -493,11 +551,15 @@ internal sealed class MetricsCollector
         long SlowCommandsTotal,
         double P95TransactionMs,
         double P99TransactionMs,
+        bool TransactionPercentilesAvailable,
         long ErrorDeadlocks,
         long ErrorSerializationFailures,
         long ErrorConstraintViolations,
         long SessionInitCount,
-        double AvgSessionInitMs)
+        double AvgSessionInitMs,
+        double AvgReaderTimeToFirstRowMs,
+        double AvgReaderConsumptionMs,
+        double AvgReaderLeaseMs)
     {
         public int ConnectionsCurrent { get; } = ConnectionsCurrent;
         public int PeakOpenConnections { get; } = PeakOpenConnections;
@@ -514,6 +576,7 @@ internal sealed class MetricsCollector
         public double AvgCommandMs { get; } = AvgCommandMs;
         public double P95CommandMs { get; } = P95CommandMs;
         public double P99CommandMs { get; } = P99CommandMs;
+        public bool CommandPercentilesAvailable { get; } = CommandPercentilesAvailable;
         public double AvgFailedCommandMs { get; } = AvgFailedCommandMs;
         public int MaxParametersObserved { get; } = MaxParametersObserved;
         public long RowsReadTotal { get; } = RowsReadTotal;
@@ -529,11 +592,15 @@ internal sealed class MetricsCollector
         public long SlowCommandsTotal { get; } = SlowCommandsTotal;
         public double P95TransactionMs { get; } = P95TransactionMs;
         public double P99TransactionMs { get; } = P99TransactionMs;
+        public bool TransactionPercentilesAvailable { get; } = TransactionPercentilesAvailable;
         public long ErrorDeadlocks { get; } = ErrorDeadlocks;
         public long ErrorSerializationFailures { get; } = ErrorSerializationFailures;
         public long ErrorConstraintViolations { get; } = ErrorConstraintViolations;
         public long SessionInitCount { get; } = SessionInitCount;
         public double AvgSessionInitMs { get; } = AvgSessionInitMs;
+        public double AvgReaderTimeToFirstRowMs { get; } = AvgReaderTimeToFirstRowMs;
+        public double AvgReaderConsumptionMs { get; } = AvgReaderConsumptionMs;
+        public double AvgReaderLeaseMs { get; } = AvgReaderLeaseMs;
     }
 
     private sealed class Ewma
@@ -589,10 +656,25 @@ internal sealed class MetricsCollector
 
     private sealed class PercentileRing
     {
+        // DatabaseContext.OnMetricsCollectorUpdated calls MetricsCollector.CreateSnapshot() (and
+        // therefore this type's CreateSnapshot()) synchronously on every metrics-changing event
+        // whenever a MetricsUpdated subscriber is attached (e.g. pengdows.crud.opentelemetry's
+        // PengdowsMetricsObserver). Sorting the full window on every one of those calls meant a
+        // sort per database operation. When samples have changed, the snapshot is recomputed if the
+        // cached one is empty, if RecomputeInterval new samples have arrived (a polling consumer),
+        // or after RecomputeInterval calls (a trickle of samples); with no new samples it is never
+        // recomputed. Counting calls alone left a polling consumer "unavailable" or frozen for up
+        // to 31 polls (REV-049).
+        private const long RecomputeInterval = 32;
+
         private readonly double[] _buffer;
         private readonly int _mask;
+        private readonly object _snapshotLock = new();
         private long _index;
         private long _count;
+        private long _samplesAtLastCompute = -1;
+        private long _callsSinceCompute;
+        private PercentileSnapshot _cachedSnapshot = PercentileSnapshot.Empty;
 
         internal PercentileRing(int size)
         {
@@ -623,6 +705,30 @@ internal sealed class MetricsCollector
 
         internal PercentileSnapshot CreateSnapshot()
         {
+            var samples = Volatile.Read(ref _index);
+            lock (_snapshotLock)
+            {
+                _callsSinceCompute++;
+                var newSamples = samples - _samplesAtLastCompute;
+                var stale = _samplesAtLastCompute < 0 ||
+                            (newSamples > 0 &&
+                             (!_cachedSnapshot.Available ||
+                              newSamples >= RecomputeInterval ||
+                              _callsSinceCompute >= RecomputeInterval));
+                if (!stale)
+                {
+                    return _cachedSnapshot;
+                }
+
+                _cachedSnapshot = ComputeSnapshot();
+                _samplesAtLastCompute = samples;
+                _callsSinceCompute = 0;
+                return _cachedSnapshot;
+            }
+        }
+
+        private PercentileSnapshot ComputeSnapshot()
+        {
             var count = (int)Math.Min(Volatile.Read(ref _count), _buffer.Length);
             if (count == 0)
             {
@@ -640,7 +746,7 @@ internal sealed class MetricsCollector
             Array.Sort(snapshot);
             var p95 = GetPercentile(snapshot, 0.95d);
             var p99 = GetPercentile(snapshot, 0.99d);
-            return new PercentileSnapshot(p95, p99);
+            return new PercentileSnapshot(p95, p99, true);
         }
 
         private static double GetPercentile(IReadOnlyList<double> data, double percentile)
@@ -668,10 +774,11 @@ internal sealed class MetricsCollector
         }
     }
 
-    internal readonly struct PercentileSnapshot(double p95, double p99)
+    internal readonly struct PercentileSnapshot(double p95, double p99, bool available)
     {
-        public static readonly PercentileSnapshot Empty = new(0d, 0d);
+        public static readonly PercentileSnapshot Empty = new(0d, 0d, false);
         public double P95 { get; } = p95;
         public double P99 { get; } = p99;
+        public bool Available { get; } = available;
     }
 }

@@ -23,7 +23,7 @@ It is built on a **database-first** philosophy, treating the database schema as 
 ## Project Structure
 
 - `pengdows.crud/` — Core library with TableGateway, DatabaseContext, and SQL dialects
-- `pengdows.crud.abstractions/` — Interfaces and enums (all public APIs live here)
+- `pengdows.crud.abstractions/` — Primary consumer-facing interfaces and enums; the core package also exposes deliberate public entry points and implementations.
 - `pengdows.crud.fakeDb/` — A complete .NET DbProvider for mocking low-level calls
 - `pengdows.crud.Tests/` — Comprehensive unit test suite
 - `pengdows.crud.IntegrationTests/` — Database-specific integration tests
@@ -38,13 +38,13 @@ It is built on a **database-first** philosophy, treating the database schema as 
 The framework provides intelligent, adaptive connection strategies to ensure optimal performance and resilience.
 
 - **"Open Late, Close Early" Architecture:** In `Standard` mode (for server databases), connections are acquired from the provider's pool only at the moment of execution and released immediately after. This maximizes connection pool efficiency and prevents pool exhaustion under high load.
-- **Pool Governor:** 2.0 introduces a true pool governor for read/write slot control and fairness. It provides better protection against pool saturation, safer high-concurrency operation, and separate read and write slot budgets. It is more advanced than the standalone `pengdows.stormgate` admission controller, adding fairness and full telemetry.
+- **Pool Governor:** 2.0 adds a pool governor that controls read and write slot admission, with separate read and write slot budgets. A caller that cannot get a slot within `PoolAcquireTimeout` (default 5 s) gets a `PoolSaturatedException` (a `TimeoutException`) instead of waiting longer.
 - **`SingleWriter` Mode:** For file-based databases like SQLite, this mode provides a unique, built-in solution for safe concurrent writes. Re-architected in 2.0 to use a turnstile-based coordination that schedules write tasks rather than just serializing connections, significantly reducing writer starvation risk.
 - **`SingleConnection` Mode:** A dedicated mode for handling thread-safe access to a single, persistent connection, designed specifically for ephemeral `:memory:` databases, which is invaluable for testing.
 - **`Best` Mode:** Automatically selects the safest and most performant `DbMode` based on the provider and connection string:
     - `:memory:` SQLite/DuckDB → `SingleConnection`
-    - File-based SQLite/DuckDB → `SingleWriter`
-    - SQL Server LocalDB → `KeepAlive`
+    - File-based SQLite/DuckDB/pengdows.flatfile (and shared-cache in-memory SQLite) and Microsoft Access → `SingleWriter`
+    - SQL Server LocalDB, Firebird and Db2 LUW → `PreventDatabaseUnload` (a sentinel per pool; an explicit `Standard` is always honored; `KeepAlive` is an `[Obsolete]` alias)
     - Everything else → `Standard`
 - **`ModeLockTimeout`:** Configurable timeout (`TimeSpan?`) for internal mode locks and transaction completion locks; `null` means wait indefinitely.
 
@@ -57,6 +57,7 @@ A powerful abstraction layer that makes application code portable across differe
 - **Native `DbDataSource` support:** `DatabaseContext` now accepts a `DbDataSource` directly (e.g., `NpgsqlDataSource`), providing shared prepared-statement caching — a significant throughput win for PostgreSQL.
 - **Stored Procedure Wrapping (`ProcWrappingStyle`):** Automatically wraps stored procedure calls in the correct, vendor-specific syntax (`EXEC`, `CALL`, `BEGIN/END`, etc.).
 - **`IsolationProfile`:** Portable transaction isolation profiles that map to the safest and most optimal `System.Data.IsolationLevel` for the target database (e.g., `SafeNonBlockingReads`, `StrictConsistency`, `FastWithRisks`).
+- **Isolation never silently weakens ("fails up"):** an explicit `IsolationLevel` is used as-is if supported, otherwise the weakest supported level at least as strong (e.g. `ReadCommitted` on CockroachDB/DuckDB → `Serializable`); `InvalidOperationException` if nothing at or above it exists (e.g. `Serializable` on TiDB/Snowflake/SingleStore). A profile throws `TransactionModeNotSupportedException` rather than run below its guarantee — `StrictConsistency` on TiDB/Snowflake/SingleStore/Access/FlatFile; `SafeNonBlockingReads` on SQL Server with neither snapshot isolation nor READ_COMMITTED_SNAPSHOT. A `BeginTransaction` with no level/profile asked for nothing, so it never throws and never logs. A concrete level is always resolved (no unset level is sent to the provider): a read uses the `SafeNonBlockingReads` mapping when the engine honors it, otherwise a read or a write takes ReadCommitted, else Serializable, else the first level the product supports.
 - **`ISqlDialect`** is accessible directly via `context.Dialect` on any `IDatabaseContext` — no internal casts required.
 
 ### 3. Advanced Type System
@@ -76,17 +77,17 @@ A multi-layered, high-performance, and extensible type coercion system.
 
 - **Resource Safety:** The strict use of `IAsyncDisposable` on `TransactionContext` and `SqlContainer` makes accidental connection leaks virtually impossible.
 - **Audit Handling:** An `IAuditValueResolver` interface allows for easy, decoupled, and automatic population of audit columns. **Both `CreatedBy/On` AND `LastUpdatedBy/On` are set on CREATE** — this is intentional design allowing "last modified" queries without checking if the entity was ever updated.
-- **Read-only enforcement:** Dual-layer enforcement for supported databases (PostgreSQL, SQLite, DuckDB) using both connection-string-level and session SQL settings to guarantee data integrity.
+- **Read-only enforcement:** PostgreSQL is dual-layer (connection-string `Options='-c default_transaction_read_only=on'` plus session `SET`); SQLite (`Mode=ReadOnly`) and DuckDB (`access_mode=READ_ONLY`) enforce at file-open via the connection string only; other dialects use read-only session settings and/or connection-string hints where the database offers them (SQL Server's `ApplicationIntent=ReadOnly` is only a routing hint).
 - **Multi-Tenancy:** First-class support for the robust **database-per-tenant** model via `ITenantContextRegistry` — no WHERE tenant_id filtering, physical database separation.
-- **NEVER use `TransactionScope`** — incompatible with the "open late, close early" philosophy. Use `context.BeginTransaction()` which pins the connection for the transaction's lifetime. 2.0 adds support for **Transaction Savepoints** on supported databases.
+- **NEVER use `TransactionScope`** — incompatible with the "open late, close early" philosophy. Use `context.BeginTransaction()` which pins the connection for the transaction's lifetime. 2.0 adds support for **Transaction Savepoints** on supported databases (`SavepointAsync`/`RollbackToSavepointAsync`/`ReleaseSavepointAsync` throw `NotSupportedException` on dialects without them).
 
 ### 6. Comprehensive Metrics
 
-Provides deep operational visibility by tracking 36 detailed metrics for connections, contention (from the `PoolGovernor`), command timings, transactions, and more. Metrics are collected inside the execution pipeline, providing precise observability into every connection open, slot acquisition, and command dispatch.
+Provides deep operational visibility via the current `DatabaseMetrics` snapshot plus separate `Read`/`Write` role breakdowns for connections, contention (from the `PoolGovernor`), command timings, transactions, and more. Metrics are collected inside the execution pipeline, providing precise observability into every connection open, slot acquisition, and command dispatch.
 
 ## Coding Style & Naming
 
-- C# 12 on `net8.0`; `Nullable` and `ImplicitUsings` enabled.
+- Projects multi-target `net8.0;net10.0` (the analyzers project targets `netstandard2.0`); use the SDK-default language version per target (no `LangVersion` override in the repo; `net8.0` defaults to C# 12). `Nullable` and `ImplicitUsings` enabled.
 - File-scoped namespaces; lowercase namespaces (`pengdows.crud.*`).
 - Indentation: 4 spaces; `WarningsAsErrors=true`.
 - Prefer factory/DI creation where possible. Public constructors are allowed for core entry points (`DatabaseContext`, `TableGateway<,>`, tenant helpers) and should remain deliberate/documented.
@@ -102,7 +103,7 @@ ISqlContainer BuildBaseRetrieve("alias");   // SELECT with no WHERE — starting
 ISqlContainer BuildRetrieve(ids, "alias");  // SELECT ... WHERE id IN (...)
 ISqlContainer BuildDelete(id);
 ISqlContainer BuildUpsert(entity);
-ISqlContainer sc = await BuildUpdateAsync(entity);  // Only async Build method
+ISqlContainer sc = await BuildUpdateAsync(entity);  // Build methods that need DB I/O are async
 // 2.0 Batch Build
 IReadOnlyList<ISqlContainer> BuildBatchCreate/Update/Upsert/Delete(entities);
 ```
@@ -134,7 +135,7 @@ int affected = await BatchCreate/Update/Upsert/DeleteAsync(entities);
 
 ## Three-Tier API (PrimaryKeyTableGateway)
 
-`PrimaryKeyTableGateway<TEntity>` is for entities with **no surrogate `[Id]` column** — all ops keyed on `[PrimaryKey]` columns. Throws `SqlGenerationException` at construction if entity has no `[PrimaryKey]`.
+`PrimaryKeyTableGateway<TEntity>` is for entities with **no surrogate `[Id]` column** — all ops keyed on `[PrimaryKey]` columns. Throws `InvalidOperationException` at construction if entity has no `[PrimaryKey]`.
 
 ```csharp
 // Tier 1 — Build
@@ -207,9 +208,11 @@ public int Version { get; set; }
 | Operation | Behavior |
 |-----------|----------|
 | **Create** | If version is null/0, automatically set to 1 |
-| **Update** | Increments version by 1 in SET clause; adds `WHERE version = @currentVersion` |
+| **Update** | Increments version by 1 in SET clause; adds `WHERE version = @currentVersion`; on success writes the new value (`current + 1`) back into the entity |
 
-**Conflict detection:** `UpdateAsync` automatically throws `ConcurrencyConflictException` when a `[Version]` column is present and the UPDATE affects 0 rows (version mismatch or row deleted by another process).
+**Conflict detection:** `UpdateAsync` and `BatchUpdateAsync` (on both `TableGateway` and `PrimaryKeyTableGateway`) automatically throw `ConcurrencyConflictException` when a `[Version]` column is present and the UPDATE affects 0 rows (version mismatch or row deleted by another process). `BatchUpsertAsync` throws when a version-guarded statement (MERGE, `ON CONFLICT ... WHERE`) skips a row; MySQL-family `ON DUPLICATE KEY UPDATE`, Firebird `UPDATE OR INSERT` and Sybase ASE `MERGE` (whose rows affected still counts a guard-skipped row) cannot detect a stale version.
+
+**Write-back:** after a successful `UpdateAsync`/`BatchUpdateAsync` the entity's numeric `[Version]` is set to the incremented value, so the same instance can be updated again (it happens when the UPDATE succeeds, not at commit: after an enclosing rollback, re-read the row before retrying). Opaque `byte[]`/`RowVersion` versions are DB-generated and are not written back; `UpsertAsync` doesn't write back either (rows affected can't tell an insert from an update). **Cost:** a versioned `UpdateAsync`/`BatchUpdateAsync` on `TableGateway` first reads the row by its `[Id]` to compute the changed columns, so it costs one extra SELECT per update, and a row deleted between that read and the UPDATE raises `ConcurrencyConflictException`. An unversioned update sends every updatable column without that read. `PrimaryKeyTableGateway` never pre-reads.
 
 ## CRITICAL: Audit Field Behavior
 
@@ -222,7 +225,9 @@ public int Version { get; set; }
 
 - Entities with `[CreatedBy]` or `[LastUpdatedBy]` REQUIRE `IAuditValueResolver`.
 - Without resolver + user audit fields = `InvalidOperationException` at runtime.
+- Audit timestamps are always UTC. UTC everywhere is a correctness choice: a timestamp's truth is its instant, and UTC keeps it on databases with no time zones (`docs/utc-and-time.md`).
 - The resolver ALWAYS returns UTC timestamps; DateTime, DateTimeOffset, and TimestampOffset all supported.
+- `AuditCreationPolicy` (set-once property on every gateway, new in 2.0.6; declared with a `set` accessor, not `init`, only so existing implementers and proxies of the 2.0.5 interfaces stay source- and binary-compatible (3.0 makes it `init`); treat it as set-once, at construction; `docs/audit-fields.md`): `PreserveExplicitValues` (default) keeps a non-default `CreatedBy`/`CreatedOn` already on the entity; `Authoritative` always overwrites them with resolver values (stops request-model binding from spoofing audit fields).
 
 ## Multi-Tenancy
 
@@ -267,22 +272,27 @@ pengdows.crud uses **context-per-tenant** (not query filtering):
 ```csharp
 public interface IOrderGateway : ITableGateway<Order, long>
 {
-    Task<List<Order>> GetCustomerOrdersAsync(long customerId);
+    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default);
 }
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
     public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver) { }
 
-    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId)
+    // Accept an optional context and resolve ctx = context ?? Context so the method works inside
+    // transactions and per-tenant contexts (enforced by analyzer rule PGC025).
+    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+        CancellationToken cancellationToken = default)
     {
-        var sc = BuildBaseRetrieve("o");
+        var ctx = context ?? Context;
+        await using var sc = BuildBaseRetrieve("o", ctx);
         sc.Query.Append(" WHERE ");
-        sc.Query.Append(sc.WrapObjectName("o.customer_id"));
+        sc.Query.Append(sc.WrapObjectName("o." + ColumnName(nameof(Order.CustomerId))));
         sc.Query.Append(" = ");
         var p = sc.AddParameterWithValue("cid", DbType.Int64, customerId);
         sc.Query.Append(sc.MakeParameterName(p));
-        return await LoadListAsync(sc);
+        return await LoadListAsync(sc, cancellationToken);
     }
 }
 ```
@@ -296,8 +306,8 @@ public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 5. **TenantContextRegistry is SINGLETON** — manages per-tenant contexts
 6. **Transactions are operation-scoped** — create inside methods, never store as fields
 7. **ITrackedReader is a lease** — pins connection until disposed, dispose promptly
-8. **DbMode.Best auto-selects** — SQLite `:memory:` = SingleConnection, file SQLite = SingleWriter
-9. **Always use WrapObjectName()** — for column names and aliases in custom SQL
+8. **DbMode.Best auto-selects** — isolated SQLite/DuckDB `:memory:` = SingleConnection, file SQLite/DuckDB/Access/pengdows.flatfile = SingleWriter, LocalDB/Firebird/Db2 LUW = PreventDatabaseUnload; unsafe explicit modes are coerced where required (e.g., SQLite and pengdows.flatfile `Standard` → `SingleWriter`; DuckDB and Access honor an explicit `Standard` with a risk warning)
+9. **Always use WrapObjectName()** — for column names and aliases in custom SQL. Get a mapped column's name with `ColumnName(nameof(Order.CustomerId))` on a gateway, or `ctx.ColumnName<Customer>(nameof(Customer.Name))` for any entity, instead of hard-coding it
 10. **NEVER use TransactionScope** — incompatible with connection management, use `context.BeginTransaction()`
 11. **Execution methods return ValueTask** — not Task, for reduced allocations
 12. **All async methods have CancellationToken overloads** — pass tokens through for proper cancellation
@@ -307,7 +317,7 @@ public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 - Never commit secrets or real connection strings; use environment variables and user-secrets.
 - Do not hardcode identifier quoting — use `WrapObjectName(...)` and `CompositeIdentifierSeparator`.
 - Always parameterize values (`AddParameterWithValue`, `CreateDbParameter`); avoid string interpolation for SQL.
-- `pengdows.crud.analyzers` now enforces raw predicate/join value injection as `PGC008`; `IS NULL` / `IS NOT NULL` are the normal exceptions.
+- `pengdows.crud.analyzers` enforces raw predicate/join value injection as `PGC008` (`IS NULL` / `IS NOT NULL` are the normal exceptions); it also ships `PGC001` (pengdows.crud components must be registered as singletons), `PGC025` (gateway methods that execute DB work must accept a context and use `ctx = context ?? Context`), `PGC026` (use `WrapObjectName("alias.column")` instead of splitting the call), `PGC028` (error: do not use the 2.x binary-compatibility-only API or assign `DatabaseContext.ReadWriteMode`/`ProcWrappingStyle` after construction), `PGC029` (error, opt-in via the `PengdowsMultiTenancy` MSBuild property: gateway calls must pass an explicit context), and `PGC030` (error: do not call `WrapForStoredProc` directly; execute the container with `CommandType.StoredProcedure`).
 
 ## Project Mandates
 
@@ -330,23 +340,26 @@ The project CI enforces a minimum of **83% line coverage**. However, for all new
 
 All public APIs must be exposed via interfaces in `pengdows.crud.abstractions`. Implementation details should remain internal to `pengdows.crud` whenever possible, and new public constructors should be introduced only for clear SDK-use scenarios.
 
+Expose only what needs exposing: public is permanent (adding costs a minor version, removing a major), so every new public or protected member needs a consumer that cannot do without it and a recorded reason. Raw ADO.NET objects (`DbConnection`, `DbCommand`, `DbDataReader`, `DbTransaction`, `DbDataSource`) never appear in public outputs and no public type inherits one; the sanctioned form is a governed lease wrapper such as `ITrackedReader`. fakeDb may grow freely, but provider-shaped test doubles stay `internal`. See REVIEW_POLICY.md §4D.
+- **Every public or protected member is declared** in the project's `PublicAPI.Shipped.txt` (the 2.0.5 surface) or `PublicAPI.Unshipped.txt` (additions since, each with a reason). An undeclared one fails the build (RS0016); adding a line there is a deliberate, reviewed act.
+
 ## Building and Testing
 
 ```bash
 # Build
 dotnet build pengdows.crud.sln -c Release
 
-# Unit tests
-dotnet test -c Release --results-directory TestResults --logger trx
+# Unit tests only (never the solution-level `dotnet test`, which also runs the integration project)
+dotnet test pengdows.crud.Tests/pengdows.crud.Tests.csproj -c Release --results-directory TestResults --logger trx
 
-# Run specific test
-dotnet test --filter "MethodName=TestMethodName"
+# Run a specific unit test
+dotnet test pengdows.crud.Tests/pengdows.crud.Tests.csproj --filter "FullyQualifiedName~TestMethodName"
 
 # Test with coverage (CI-like)
-dotnet test -c Release --results-directory TestResults -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Exclude="[pengdows.crud.Tests]*;[pengdows.crud.abstractions]*;[pengdows.crud.fakeDb]*;[testbed]*"
+dotnet test pengdows.crud.Tests/pengdows.crud.Tests.csproj -c Release --results-directory TestResults -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Exclude="[pengdows.crud.Tests]*;[pengdows.crud.abstractions]*;[pengdows.crud.fakeDb]*;[testbed]*"
 
 # Integration tests (requires Docker)
-dotnet run -c Release --project testbed
+dotnet run -c Release -f net10.0 --project testbed
 
 # Verify API baseline (run after any interface changes)
 dotnet run --project tools/interface-api-check/InterfaceApiCheck.csproj -c Release -- \
@@ -355,10 +368,10 @@ dotnet run --project tools/interface-api-check/InterfaceApiCheck.csproj -c Relea
   --assembly pengdows.crud.abstractions/bin/Release/net8.0/pengdows.crud.abstractions.dll
 
 # Verify no vendor directories committed
-dotnet run --project tools/verify-novendor
+dotnet run -f net10.0 --project tools/verify-novendor
 
 # Benchmarks
-dotnet run --project benchmarks/CrudBenchmarks -- --filter '*MyBenchmark*'
+dotnet run -f net10.0 --project benchmarks/CrudBenchmarks -- --filter '*MyBenchmark*'
 
 # Helper scripts
 ./build-packages.sh
@@ -367,18 +380,19 @@ dotnet run --project benchmarks/CrudBenchmarks -- --filter '*MyBenchmark*'
 ```
 
 - All unit tests and integration tests must pass with NO skipped tests.
+- **Test vocabulary (exact meanings):** "all tests" = all unit tests AND all integration tests. "Unit tests" = every unit test and NO integration tests (`pengdows.crud.Tests` only; no Docker, no real database, no environment variables). "Integration tests" = every integration test and NO unit tests (`run-integration-tests.sh`, one database per process). A request to run unit tests never builds or runs `pengdows.crud.IntegrationTests`, and an integration failure is never reported as a caveat on a unit run. The solution-level `dotnet test` includes the integration project, so do not use it for a unit run.
 - The entire unit-test suite finishes in under 30 seconds; investigate immediately if it approaches 3 minutes.
 
 ## Commit & Pull Request Guidelines
 
 - Commits: short, imperative; optional prefixes `feat:`, `fix:`, `refactor:`, `chore:`.
 - PRs: clear description, rationale, scope; link issues; list behavioral/provider impacts; include tests.
-- Before review: ensure `dotnet build` and `dotnet test` pass locally.
+- Before review: ensure `dotnet build pengdows.crud.sln -c Release`, the project-scoped unit test command, and the integration test command pass locally.
 
 ## Related Projects
 
 - **`pengdows.poco.mint`:** A code generation tool that inspects a database schema and generates C# POCOs with the correct `[Table]`, `[Column]`, `[Id]`, and `[PrimaryKey]` attributes for use with `pengdows.crud`.
-- **`pengdows.crud.fakeDb`:** A powerful, standalone NuGet package that provides a fake ADO.NET provider. It is essential for writing fast, isolated unit tests for any data access logic based on ADO.NET interfaces, including code that uses `pengdows.crud` or Dapper.
+- **`pengdows.crud.fakeDb`:** A powerful, standalone NuGet package (ships `net8.0` and `net10.0`) that provides a fake ADO.NET provider. It is essential for writing fast, isolated unit tests for any data access logic based on ADO.NET interfaces, including code that uses `pengdows.crud` or Dapper.
 
 ## AI Agent Files
 
@@ -388,5 +402,6 @@ This repository contains guidance files for multiple AI coding assistants:
 - `GEMINI.md` — Google Gemini (this file)
 - `skills/claude/` — Claude Code skills (slash commands)
 - `skills/codex/` — Codex agent references
+- `skills/gemini/` — Gemini agent references
 
 All three guidance files share the same core technical information.

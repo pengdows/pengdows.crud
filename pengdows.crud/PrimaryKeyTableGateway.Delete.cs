@@ -40,7 +40,9 @@ public partial class PrimaryKeyTableGateway<TEntity>
             var fallback = new List<ISqlContainer>(entities.Count);
             foreach (var entity in entities)
             {
-                fallback.Add(BuildCreate(entity, ctx));
+                var container = BuildCreate(entity, ctx);
+                TrackBatchContainer(container, [entity]);
+                fallback.Add(container);
             }
 
             return fallback;
@@ -56,7 +58,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
                 SetAuditFields(entity, false, auditValues);
             }
 
-            PrepareVersionForCreate(entity);
+            InitializeVersion(entity);
         }
 
         var chunks = ChunkList(entities, insertableColumns.Count, ctx.MaxParameterLimit, dialect.MaxRowsPerBatch);
@@ -64,7 +66,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
         foreach (var chunk in chunks)
         {
-            result.Add(BuildPkBatchInsertContainer(chunk, insertableColumns, ctx, dialect));
+            result.Add(BuildBatchInsertContainer(chunk, insertableColumns, ctx, dialect));
         }
 
         return result;
@@ -87,21 +89,15 @@ public partial class PrimaryKeyTableGateway<TEntity>
         }
 
         var ctx = context ?? _context;
+        await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false); // TYPE-020
         if (entities.Count == 1)
         {
             return await CreateAsync(entities[0], ctx, cancellationToken).ConfigureAwait(false) ? 1 : 0;
         }
 
-        var containers = BuildBatchCreate(entities, ctx);
-        var total = 0;
-        foreach (var sc in containers)
-        {
-            await using var owned = sc;
-            cancellationToken.ThrowIfCancellationRequested();
-            total += await owned.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
-        }
-
-        return total;
+        var auditSnapshots = SnapshotBatchAuditFields(entities);
+        return await ExecuteBatchAsync(entities, BuildBatchCreate(entities, ctx), auditSnapshots,
+            BatchCheck.None, ctx, cancellationToken).ConfigureAwait(false);
     }
 
     // =========================================================================
@@ -147,7 +143,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
                 var pk = pkCols[i];
                 var value = pk.MakeParameterValueFromField(entity);
 
-                sc.Query.Append(dialect.WrapSimpleName(pk.Name));
+                sc.Query.Append(WrapColumnReference(dialect, pk.Name));
 
                 if (Utils.IsNullOrDbNull(value))
                 {
@@ -195,15 +191,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
         }
 
         var ctx = context ?? _context;
-        var containers = BuildBatchDelete(entities, ctx);
-        var total = 0;
-        foreach (var sc in containers)
-        {
-            await using var owned = sc;
-            cancellationToken.ThrowIfCancellationRequested();
-            total += await owned.ExecuteNonQueryAsync(CommandType.Text, cancellationToken).ConfigureAwait(false);
-        }
-
-        return total;
+        return await ExecuteBatchAsync(Array.Empty<TEntity>(), BuildBatchDelete(entities, ctx),
+            null, BatchCheck.None, ctx, cancellationToken).ConfigureAwait(false);
     }
 }

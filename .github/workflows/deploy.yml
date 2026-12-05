@@ -22,9 +22,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Read-only by default; only the publish job gets write access and the OIDC token (REV-066), so
+# build-and-test, which runs for pull requests too, can't push, set variables or mint a token.
 permissions:
-  contents: write  # Needed for git push and release creation
-  actions: write   # Needed for gh variable set (coverage ratchet)
+  contents: read
 
 jobs:
   build-and-test:
@@ -41,6 +42,29 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Free disk space
+        # The integration suite pulls 40+ Docker images (60-80 GB in total), plus ~20 GB of
+        # build artifacts. Without aggressive cleanup the testbed net10.0 pass runs out of disk
+        # for memory/volume-intensive databases (Oracle, YugabyteDB, SingleStore).
+        # Remove every pre-installed tool cache we never use in this workflow.
+        run: |
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/swift
+          sudo rm -rf /usr/local/share/boost
+          # Pre-installed language tool caches — not used in this .NET workflow
+          sudo rm -rf /opt/hostedtoolcache/Python
+          sudo rm -rf /opt/hostedtoolcache/node
+          sudo rm -rf /opt/hostedtoolcache/Ruby
+          sudo rm -rf /opt/hostedtoolcache/go
+          sudo rm -rf /opt/hostedtoolcache/PyPy
+          # Pre-installed browser (all test targets are Docker containers)
+          sudo rm -rf /usr/local/share/chromium
+          # Snap packages we do not need
+          sudo rm -rf /var/lib/snapd/snaps 2>/dev/null || true
+          df -h /
 
       - name: Detect coverage settings changes in PRs
         if: github.event_name == 'pull_request'
@@ -78,6 +102,13 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore pengdows.crud.sln
 
+      - name: Pre-build tools (prevent parallel MSBuild race)
+        # BuildInterfaceApiCheckTool in Directory.Build.targets guards with !Exists(InterfaceApiCheck.dll),
+        # but multiple parallel MSBuild workers can both evaluate that condition as true before either
+        # child dotnet-build finishes, then race to write runtimeconfig.json. Build the tool once here
+        # so the DLL exists before the solution build starts and the guard is false for all workers.
+        run: dotnet build tools/interface-api-check/InterfaceApiCheck.csproj -c Release
+
       - name: Build solution
         run: dotnet build --no-restore --configuration Release
 
@@ -96,6 +127,72 @@ jobs:
       - name: Clean previous coverage results
         run: rm -rf ./TestResults
 
+      - name: Pull driver-matrix images
+        run: |
+          # Retry helper: transient Docker Hub auth failures (OAuth token endpoint connection reset)
+          # are common on shared GitHub runners — retry up to 3 times with 15 s back-off.
+          pull() { local n; for n in 1 2 3; do docker pull "$1" && return 0 || sleep 15; done; return 1; }
+
+          # The testbed.DriverVersionMatrix.* projects start these containers in the unit-test step, and the runner does
+          # not have them cached; Docker does not pull on demand for a pinned tag.
+          pull postgres:16.4
+          pull mcr.microsoft.com/mssql/server:2022-CU25-GDR2-ubuntu-22.04
+          pull pingcap/tidb:v8.5.7
+
+          # Testcontainers calls CreateContainer (not docker run), which requires the image to already
+          # be in the local daemon cache — it does not auto-pull. Pre-pull always-on databases whose
+          # images are not cached on the runner so that fixture initialisation does not fail with
+          # DockerImageNotFoundException before any test output is written.
+          pull postgres:16.15
+          pull postgres:15-alpine
+          pull postgres:17-alpine
+          pull postgres:latest
+          pull pgvector/pgvector:pg17
+          pull mysql:8.4.11
+          pull mysql:8.0.33
+          pull mysql:8.0.19
+          pull mcr.microsoft.com/mssql/server:2025-CU9-ubuntu-22.04
+          pull gvenzl/oracle-free:23.26.2-full-faststart
+          pull yugabytedb/yugabyte:2025.2.5.2-b5
+          pull nguoianphu/docker-sybase
+          pull ghcr.io/singlestore-labs/singlestoredb-dev:latest
+          pull icr.io/informix/informix-developer-database:latest
+          pull postgis/postgis:17-3.5
+          pull ibmcom/db2:11.5.8.0
+          pull ibmcom/db2:11.5.0.0a
+          pull cockroachdb/cockroach:v25.1.0
+          pull cockroachdb/cockroach:v24.3.0
+          pull cockroachdb/cockroach:v23.2.14
+          pull firebirdsql/firebird:5.0.2
+          pull firebirdsql/firebird:4.0.5
+          pull firebirdsql/firebird:3.0.9
+          pull mariadb:11.8
+          pull mariadb:11.4.12
+          pull mariadb:10.11.11
+          pull mariadb:10.4
+          pull mariadb:10.2
+          pull mysql:9.7
+          pull mysql:8.0.36
+          pull mysql:5.7
+          pull percona:8.0
+          # Testbed version-matrix images not in the list above: pulled here to avoid on-demand
+          # pulls during the testbed run, which cause IO contention with database initialisation
+          # and push Oracle/YugabyteDB containers past their startup timeouts.
+          pull gvenzl/oracle-xe:21-slim-faststart
+          pull gvenzl/oracle-xe:18.4.0-slim-faststart
+          pull yugabytedb/yugabyte:2.25.2.0-b359
+          pull mcr.microsoft.com/mssql/server:2019-latest
+          pull mcr.microsoft.com/mssql/server:2017-latest
+          pull pingcap/tidb:v7.5.7
+          pull postgres:15.0
+          pull postgres:9.5-alpine
+          pull citusdata/citus:12.1
+          pull timescale/timescaledb:latest-pg16
+          pull quay.io/fujitsu/fujitsu-enterprise-postgres-17-server:latest
+          # Print total Docker image disk usage for diagnosis
+          echo "=== Docker image disk usage after pre-pull ==="
+          docker system df
+
       - name: Run tests and collect coverage (2m hang watchdog)
         run: |
           dotnet test --no-build --configuration Release \
@@ -107,12 +204,17 @@ jobs:
 
       - name: Run integration suite
         run: |
-          dotnet run --no-build --configuration Release --project testbed/testbed.csproj
+          # HARN-004: same entry point as a local run. run-integration-tests.sh provisions the
+          # pinned Firebird Embedded runtime, exports the native-driver environment the
+          # integration fixture needs before `dotnet test` starts, runs
+          # pengdows.crud.IntegrationTests on both TFMs, then the testbed matrix on net8.0 and
+          # net10.0. It fails the job on the first failing suite.
+          ./run-integration-tests.sh
 
       - name: Generate coverage report
         run: |
             reportgenerator \
-              -reports:"TestResults/**/coverage.cobertura.xml" \
+              -reports:"TestResults/**/coverage*.cobertura.xml" \
               -targetdir:"coverage-report" \
               -reporttypes:"Html;Cobertura" \
               -assemblyfilters:"+pengdows.crud;-pengdows.crud.Tests;-pengdows.crud.abstractions;-pengdows.crud.fakeDb;-testbed" \
@@ -121,7 +223,7 @@ jobs:
       - name: Generate stormgate coverage report
         run: |
             reportgenerator \
-              -reports:"TestResults/**/coverage.cobertura.xml" \
+              -reports:"TestResults/**/coverage*.cobertura.xml" \
               -targetdir:"coverage-report-stormgate" \
               -reporttypes:"Html;Cobertura" \
               -assemblyfilters:"+pengdows.stormgate;-pengdows.stormgate.Tests" \
@@ -130,7 +232,7 @@ jobs:
       - name: Generate opentelemetry coverage report
         run: |
             reportgenerator \
-              -reports:"TestResults/**/coverage.cobertura.xml" \
+              -reports:"TestResults/**/coverage*.cobertura.xml" \
               -targetdir:"coverage-report-opentelemetry" \
               -reporttypes:"Html;Cobertura" \
               -assemblyfilters:"+pengdows.crud.opentelemetry" \
@@ -313,7 +415,7 @@ jobs:
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v5
         with:
-          files: TestResults/**/coverage.cobertura.xml
+          files: TestResults/**/coverage*.cobertura.xml
           # fail_ci_if_error intentionally false: CODECOV_TOKEN is unavailable on fork PRs,
           # so we suppress errors rather than blocking community contributions.
           fail_ci_if_error: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -342,6 +444,10 @@ jobs:
     name: Publish NuGet Package
     runs-on: ubuntu-latest
     needs: build-and-test
+    permissions:
+      contents: write  # Needed for git push and release creation
+      actions: write   # Needed for gh variable set (coverage ratchet)
+      id-token: write  # NuGet Trusted Publishing: NuGet/login exchanges the GitHub OIDC token for a short-lived key
     if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.actor != 'github-actions[bot]'
 
     steps:
@@ -392,16 +498,6 @@ jobs:
           dotnet pack pengdows.stormgate/pengdows.stormgate.csproj -c Release \
             --no-build \
             -p:PackageVersion=${{ steps.version.outputs.version }}
-      - name: Debug API Key
-        run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "NUGET_API_KEY is empty!"
-            exit 1
-          else
-            echo "NUGET_API_KEY is set and length is ${#NUGET_API_KEY}"
-          fi
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
       - name: Check if version already published
         id: nuget_check
         run: |
@@ -409,15 +505,15 @@ jobs:
 
           VERSION="${{ steps.version.outputs.version }}"
           status_analyzers=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://api.nuget.org/v3-flatcontainer/pengdows.crud.analyzers/${VERSION}/${VERSION}.nupkg")
+            "https://api.nuget.org/v3-flatcontainer/pengdows.crud.analyzers/${VERSION}/pengdows.crud.analyzers.${VERSION}.nupkg")
           status_crud=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://api.nuget.org/v3-flatcontainer/pengdows.crud/${VERSION}/${VERSION}.nupkg")
+            "https://api.nuget.org/v3-flatcontainer/pengdows.crud/${VERSION}/pengdows.crud.${VERSION}.nupkg")
           status_abstractions=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://api.nuget.org/v3-flatcontainer/pengdows.crud.abstractions/${VERSION}/${VERSION}.nupkg")
+            "https://api.nuget.org/v3-flatcontainer/pengdows.crud.abstractions/${VERSION}/pengdows.crud.abstractions.${VERSION}.nupkg")
           status_fakedb=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://api.nuget.org/v3-flatcontainer/pengdows.crud.fakedb/${VERSION}/${VERSION}.nupkg")
+            "https://api.nuget.org/v3-flatcontainer/pengdows.crud.fakedb/${VERSION}/pengdows.crud.fakedb.${VERSION}.nupkg")
           status_stormgate=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://api.nuget.org/v3-flatcontainer/pengdows.stormgate/${VERSION}/${VERSION}.nupkg")
+            "https://api.nuget.org/v3-flatcontainer/pengdows.stormgate/${VERSION}/pengdows.stormgate.${VERSION}.nupkg")
 
           echo "NuGet status for v$VERSION:"
           echo "  pengdows.crud.analyzers: $status_analyzers"
@@ -453,6 +549,15 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Trusted Publishing: no long-lived API key. Requires a nuget.org Trusted Publishing policy
+      # (owner pengdows, repository pengdows/pengdows.crud, workflow deploy.yml).
+      - name: Log in to NuGet (Trusted Publishing)
+        if: steps.nuget_check.outputs.skip != 'true'
+        id: nuget_login
+        uses: NuGet/login@v1
+        with:
+          user: pengdows
+
       - name: Push package to NuGet
         if: steps.nuget_check.outputs.skip != 'true'
         run: |
@@ -478,7 +583,7 @@ jobs:
             --api-key "$NUGET_API_KEY" \
             --skip-duplicate
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
 
       - name: Configure git identity
         if: steps.nuget_check.outputs.skip != 'true'
@@ -504,13 +609,29 @@ jobs:
             git push origin "$TAG"
           fi
 
+      - name: Extract release notes from CHANGELOG.md
+        if: steps.nuget_check.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          # The section under "## [VERSION]" up to the next "## [" heading.
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          if [[ ! -s "$RUNNER_TEMP/release-notes.md" ]]; then
+            echo "❌ CHANGELOG.md has no section for $VERSION."
+            exit 1
+          fi
+
       - name: Create GitHub Release
         if: steps.nuget_check.outputs.skip != 'true'
         uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b  # v2.5.0
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: v${{ steps.version.outputs.version }}
-          body: Automated release for version v${{ steps.version.outputs.version }}
+          body_path: ${{ runner.temp }}/release-notes.md
           target_commitish: ${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -555,8 +676,11 @@ jobs:
             exit 1
           fi
 
+      # Bookkeeping after the release is out: a failure here is reported as a warning in the log and must not
+      # turn a published release red.
       - name: Ratchet coverage baselines
         if: steps.nuget_check.outputs.skip != 'true'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -566,6 +690,10 @@ jobs:
             local var_name="$1" new_val="$2"
             local current="${3:-0}"
             if [[ -z "$current" ]]; then current="0"; fi
+            if [[ -z "$new_val" ]]; then
+              echo "::warning::$var_name: no coverage value from the build job; baseline left at ${current}%"
+              return 0
+            fi
             local is_higher
             is_higher=$(awk "BEGIN { print ($new_val > $current) ? 1 : 0 }")
             if [[ "$is_higher" -eq 1 ]]; then

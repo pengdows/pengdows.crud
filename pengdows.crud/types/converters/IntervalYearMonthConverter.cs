@@ -10,13 +10,14 @@
 //   * PostgreSQL/CockroachDB: INTERVAL (ISO 8601 format)
 //   * Others: Raw value
 // - ConvertToProvider(): Returns ISO 8601 format (P3Y6M) for Oracle/PostgreSQL.
-// - TryConvertFromProvider(): Handles IntervalYearMonth and string (ISO 8601).
-// - Parse(): Handles ISO 8601 duration format (P{years}Y{months}M).
+// - TryConvertFromProvider(): Handles IntervalYearMonth, a month count (int/long/short) and text.
+// - Text is read by IntervalYearMonth.TryParseText (ISO, SQL/Oracle/Informix and word forms; DRY-012).
 // - Use case: Date arithmetic where month boundaries matter.
 // - Thread-safe and immutable value objects.
 // =============================================================================
 
 using System.Globalization;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.valueobjects;
@@ -30,7 +31,7 @@ namespace pengdows.crud.types.converters;
 /// <remarks>
 /// <para><strong>Provider-specific behavior:</strong></para>
 /// <list type="bullet">
-/// <item><description><strong>Oracle:</strong> Maps to INTERVAL YEAR TO MONTH type. Format: P3Y6M (ISO 8601).</description></item>
+/// <item><description><strong>Oracle:</strong> Maps to INTERVAL YEAR TO MONTH type. Written as Oracle literal +YYYY-MM (e.g. +0003-06).</description></item>
 /// <item><description><strong>PostgreSQL/CockroachDB:</strong> Can be stored as INTERVAL and formatted as ISO 8601.</description></item>
 /// <item><description><strong>Other databases:</strong> No native interval year-month type. Application-level storage required.</description></item>
 /// </list>
@@ -86,10 +87,13 @@ internal sealed class IntervalYearMonthConverter : AdvancedTypeConverter<Interva
 {
     protected override object? ConvertToProvider(IntervalYearMonth value, SupportedDatabase provider)
     {
-        return provider switch
+        return DatabaseTraits.For(provider).IntervalFormat switch
         {
-            SupportedDatabase.Oracle => FormatIso(value),
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb => FormatIso(value),
+            IntervalWireFormat.OracleLiteral => FormatOracle(value),
+            IntervalWireFormat.Iso8601 => FormatIso(value),
+            IntervalWireFormat.PostgreSqlInterval => PostgreSqlIntervalConverter.ToProvider(
+                new PostgreSqlInterval(value.TotalMonths, 0, 0), provider),
+            IntervalWireFormat.InformixLiteral => FormatInformixLiteral(value),
             _ => value
         };
     }
@@ -102,22 +106,71 @@ internal sealed class IntervalYearMonthConverter : AdvancedTypeConverter<Interva
             return true;
         }
 
-        if (value is string text)
+        // PostgreSQL returns its interval as months, days and microseconds. A value with no days or time is a
+        // year-month interval, normalised to years and months (27 months reads as 2 years 3 months).
+        if (value is not string && new PostgreSqlIntervalConverter().TryConvertFromProvider(value, provider, out var pgInterval))
+        {
+            if (pgInterval.Days == 0 && pgInterval.Microseconds == 0)
+            {
+                result = IntervalYearMonth.FromTotalMonths(pgInterval.Months);
+                return true;
+            }
+
+            result = default!;
+            return false;
+        }
+
+        // A month count (Informix, Db2 and some drivers return one; DRY-010).
+        if (value is int or long or short)
         {
             try
             {
-                result = Parse(text);
+                result = IntervalYearMonth.FromTotalMonths(checked((int)Convert.ToInt64(value, CultureInfo.InvariantCulture)));
                 return true;
             }
-            catch
+            catch (OverflowException)
             {
                 result = default!;
                 return false;
             }
         }
 
+        // DRY-012: the value object's strict parser; blank or unrecognized text is no interval.
+        if (value is string text)
+        {
+            // A database returns the interval as it normalised it: "P14M" is 1 year 2 months, read back as such.
+            if (!IntervalYearMonth.TryParseText(text, out var parsed))
+            {
+                result = default!;
+                return false;
+            }
+
+            result = IntervalYearMonth.FromTotalMonths(parsed.TotalMonths);
+            return true;
+        }
+
         result = default!;
         return false;
+    }
+
+    // Informix's INTERVAL YEAR TO MONTH literal: "Y-MM" (a leading minus for a negative interval).
+    private static string FormatInformixLiteral(IntervalYearMonth value)
+    {
+        var sign = value.TotalMonths < 0 ? "-" : string.Empty;
+        var absoluteMonths = Math.Abs(value.TotalMonths);
+        return string.Concat(sign,
+            (absoluteMonths / 12).ToString(CultureInfo.InvariantCulture), "-",
+            (absoluteMonths % 12).ToString("D2", CultureInfo.InvariantCulture));
+    }
+
+    // ODP.NET binds INTERVAL YEAR TO MONTH from Oracle's literal format (+YYYY-MM), not ISO-8601.
+    private static string FormatOracle(IntervalYearMonth value)
+    {
+        var sign = value.TotalMonths < 0 ? "-" : "+";
+        var absoluteMonths = Math.Abs(value.TotalMonths);
+        return string.Concat(sign,
+            (absoluteMonths / 12).ToString("D4", CultureInfo.InvariantCulture), "-",
+            (absoluteMonths % 12).ToString("D2", CultureInfo.InvariantCulture));
     }
 
     private static string FormatIso(IntervalYearMonth value)
@@ -128,51 +181,5 @@ internal sealed class IntervalYearMonthConverter : AdvancedTypeConverter<Interva
             "Y",
             value.Months.ToString(CultureInfo.InvariantCulture),
             "M");
-    }
-
-    private static IntervalYearMonth Parse(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return new IntervalYearMonth(0, 0);
-        }
-
-        var trimmed = text.Trim();
-        if (trimmed.StartsWith("P", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = trimmed.Substring(1);
-        }
-
-        var years = 0;
-        var months = 0;
-        var buffer = string.Empty;
-
-        foreach (var c in trimmed)
-        {
-            if (char.IsDigit(c) || c == '-' || c == '+')
-            {
-                buffer += c;
-                continue;
-            }
-
-            if (buffer.Length == 0)
-            {
-                continue;
-            }
-
-            switch (c)
-            {
-                case 'Y':
-                    years = int.Parse(buffer, CultureInfo.InvariantCulture);
-                    break;
-                case 'M':
-                    months = int.Parse(buffer, CultureInfo.InvariantCulture);
-                    break;
-            }
-
-            buffer = string.Empty;
-        }
-
-        return new IntervalYearMonth(years, months);
     }
 }

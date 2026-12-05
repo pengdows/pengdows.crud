@@ -11,15 +11,18 @@ namespace pengdows.crud.Tests;
 public class PoolGovernorAdditionalTests
 {
     [Fact]
-    public void Acquire_DisabledGovernor_ReturnsDefaultSlot()
+    public void Acquire_DisabledGovernor_ReturnsATrackingSlot()
     {
+        // Disabled means unlimited admission, not untracked: the lease is counted until released.
         var governor = new PoolGovernor(PoolLabel.Reader, "hash", 1, TimeSpan.FromMilliseconds(1), true);
         var slot = governor.Acquire();
-        Assert.Equal(default, slot);
+        Assert.NotEqual(default, slot);
 
         var snapshot = governor.GetSnapshot();
         Assert.True(snapshot.Disabled);
-        Assert.Equal(0, snapshot.InUse);
+        Assert.Equal(1, snapshot.InUse);
+        slot.Dispose();
+        Assert.Equal(0, governor.GetSnapshot().InUse);
     }
 
     [Fact]
@@ -63,23 +66,6 @@ public class PoolGovernorAdditionalTests
         slot.Dispose();
         var snapshot = governor.GetSnapshot();
         Assert.Equal(1, snapshot.TotalSlotTimeouts);
-    }
-
-    [Fact]
-    public void Acquire_WithSharedSemaphore_UsesSharedCapacity()
-    {
-        using var shared = new SemaphoreSlim(1, 1);
-        var governor = new PoolGovernor(PoolLabel.Reader, "shared", 1, TimeSpan.FromMilliseconds(20),
-            sharedSemaphore: shared);
-
-        Assert.False(governor.OwnsSemaphore);
-
-        using var slot = governor.Acquire();
-        var snapshot = governor.GetSnapshot();
-        Assert.Equal(1, snapshot.MaxSlots);
-        Assert.Equal(1, snapshot.InUse);
-
-        Assert.Throws<PoolSaturatedException>(() => governor.Acquire());
     }
 
     [Fact]
@@ -185,8 +171,8 @@ public class PoolGovernorAdditionalTests
     }
 
     // ── drain-signal race regression ──────────────────────────────────────
-    // Release() decrements _inUse and calls TrySetResult on the drain signal
-    // non-atomically.  A concurrent Acquire that increments _inUse between
+    // Release() decrements the holder count and calls TrySetResult on the drain signal
+    // non-atomically.  A concurrent Acquire that increments the holder count between
     // those two steps can leave the signal completed while a slot is live.
     //
     // Setup (capacity 2):

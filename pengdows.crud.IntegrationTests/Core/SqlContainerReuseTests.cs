@@ -59,7 +59,9 @@ public class SqlContainerReuseTests : DatabaseTestBase
 
             // 3. Execute with first set of params
             container.AddParameterWithValue("id", DbType.Int64, e1.Id);
-            container.AddParameterWithValue("name", DbType.Int32, (int)e1.Name);
+            // name is a string column ([EnumColumn] with DbType.String stores the enum name); binding
+            // an Int32 relied on an implicit int-to-varchar conversion that Sybase ASE rejects.
+            container.AddParameterWithValue("name", DbType.String, e1.Name.ToString());
             container.AddParameterWithValue("value", DbType.Int32, e1.Value);
             container.AddParameterWithValue("is_active", DbType.Boolean, e1.IsActive);
             container.AddParameterWithValue("created_at", DbType.DateTime, e1.CreatedOn);
@@ -67,7 +69,7 @@ public class SqlContainerReuseTests : DatabaseTestBase
 
             // 4. Update parameters and execute again (reuse container)
             container.SetParameterValue("id", e2.Id);
-            container.SetParameterValue("name", (int)e2.Name);
+            container.SetParameterValue("name", e2.Name.ToString());
             container.SetParameterValue("value", e2.Value);
             // created_at remains the same
             await container.ExecuteNonQueryAsync();
@@ -117,6 +119,37 @@ public class SqlContainerReuseTests : DatabaseTestBase
             Assert.Equal(42, val);
 
             tx.Commit();
+        });
+    }
+
+    /// <summary>
+    /// A reader read to EOF and disposed releases its connection cleanly, so the next command on
+    /// the context runs (MySql.Data once failed the follow-up after an EOF disposal; ported from
+    /// the testbed's reader-disposal check and run on every database).
+    /// </summary>
+    [SkippableFact]
+    public async Task Reader_ReadToEndAndDisposed_ThenNextCommandRuns()
+    {
+        await RunTestAgainstAllProvidersAsync(async (provider, context) =>
+        {
+            var helper = new TableGateway<TestTable, long>(context, GetAuditResolver());
+            var entity = new TestTable { Id = 3101, Name = NameEnum.Test, Value = 42, Description = "reader-eof" };
+            await helper.CreateAsync(entity, context);
+
+            await using (var select = context.CreateSqlContainer())
+            {
+                select.Query.Append("SELECT ").Append(context.WrapObjectName("id"))
+                    .Append(" FROM ").Append(IntegrationObjectNameHelper.Table(context, "test_table"))
+                    .Append(" WHERE ").Append(context.WrapObjectName("id"))
+                    .Append(" = ").Append(select.MakeParameterName("p0"));
+                select.AddParameterWithValue("p0", DbType.Int64, entity.Id);
+
+                await using var reader = await select.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.False(await reader.ReadAsync());
+            }
+
+            Assert.NotNull(await helper.RetrieveOneAsync(entity.Id, context));
         });
     }
 }

@@ -9,12 +9,14 @@
 //   * GetConnection(ExecutionType) - Acquire connection (persistent or ephemeral)
 //   * ReleaseConnection() - Return/dispose connection based on policy
 //   * HandleDialectDetection() - Strategy-specific dialect initialization
-// - Implementations: StandardConnectionStrategy, KeepAliveConnectionStrategy,
+// - Implementations: StandardConnectionStrategy, PreventDatabaseUnloadConnectionStrategy,
 //   SingleConnectionStrategy.
 // - DatabaseContext delegates all connection decisions to the active strategy.
 // =============================================================================
 
 using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using pengdows.crud.dialects;
 using pengdows.crud.enums;
@@ -43,7 +45,6 @@ namespace pengdows.crud.strategies.connection;
 /// - Initialization and dialect detection should be handled by the strategy, not DatabaseContext
 ///
 /// FUTURE ARCHITECTURAL DIRECTION:
-/// - Strategies should handle their own dialect detection logic
 /// - Connection disposal decisions should be entirely encapsulated in ReleaseConnection
 /// - DatabaseContext should delegate all connection policy decisions to the active strategy
 /// </summary>
@@ -68,15 +69,42 @@ internal interface IConnectionStrategy
     ITrackedConnection GetConnection(ExecutionType executionType, bool isShared);
 
     /// <summary>
+    /// Async counterpart of <see cref="GetConnection"/>. Strategies that block on a
+    /// PoolGovernor slot (Standard and its subclasses) must genuinely await acquisition here
+    /// rather than blocking the calling thread -- see AsyncConnectionAcquisitionTests.
+    /// Strategies with no blocking acquisition (e.g. SingleConnection) may trivially wrap
+    /// their synchronous result.
+    /// </summary>
+    ValueTask<ITrackedConnection> GetConnectionAsync(ExecutionType executionType, bool isShared,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Handles dialect detection and initialization for this strategy.
     /// Strategy decides whether to reuse initialization connection, create throwaway connection, etc.
     /// Returns (dialect, dataSourceInfo) or (null, null) if fallback SQL-92 should be used.
     /// </summary>
     /// <param name="initConnection">Optional connection for dialect detection</param>
-    /// <param name="factory">Optional factory for creating connections. Null when using DbDataSource.</param>
+    /// <param name="factory">Provider factory used to create the dialect; when null, detection is skipped (SQL-92 fallback).</param>
     /// <param name="loggerFactory">Logger factory for diagnostic output</param>
     (ISqlDialect? dialect, IDataSourceInformation? dataSourceInfo) HandleDialectDetection(
         ITrackedConnection? initConnection,
         DbProviderFactory? factory,
         ILoggerFactory loggerFactory);
+
+    /// <summary>
+    /// Asynchronous <see cref="HandleDialectDetection"/> for <c>DatabaseContext.CreateAsync</c>
+    /// (BP-311): opens and detects without blocking the calling thread. Cancellation propagates as
+    /// <see cref="OperationCanceledException"/>; it is never turned into the (null, null) fallback.
+    /// </summary>
+    Task<(ISqlDialect? dialect, IDataSourceInformation? dataSourceInfo)> HandleDialectDetectionAsync(
+        ITrackedConnection? initConnection,
+        DbProviderFactory? factory,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
+    {
+        // Built-in strategies override this with a genuinely asynchronous path; a strategy that
+        // doesn't (e.g. a test double) keeps working by blocking, as before.
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(HandleDialectDetection(initConnection, factory, loggerFactory));
+    }
 }

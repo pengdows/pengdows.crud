@@ -47,9 +47,9 @@ In pengdows.crud: Marked with `[PrimaryKey]` attribute. May span multiple column
 ```csharp
 public class User
 {
-    [Id] public Guid Id { get; set; }              // Surrogate key for FKs
-    [PrimaryKey] public string Username { get; set; } // Business identity
-    [Column("email")] public string Email { get; set; }
+    [Id] [Column("id", DbType.Guid)] public Guid Id { get; set; }              // Surrogate key for FKs
+    [PrimaryKey] [Column("username", DbType.String)] public string Username { get; set; } // Business identity
+    [Column("email", DbType.String)] public string Email { get; set; }
 }
 ```
 
@@ -209,9 +209,12 @@ Uuid7Optimized.NewUuid7Bytes(buffer);
 
 pengdows.crud enforces this philosophy through its attribute system:
 
-- `[Id]` marks a unique surrogate key column — single column only
+- `[Id]` marks a unique surrogate/pseudo key column — only one `[Id]` column per entity class
 - `[PrimaryKey]` may be used on one or more fields for business identity
-- `[Id]` is required for row-id based operations; `CreateAsync` can work with `[PrimaryKey]`-only entities
+- **`[Id]` and `[PrimaryKey]` are MUTUALLY EXCLUSIVE on the same column** — never apply both to the same property
+- `[Id]` and `[PrimaryKey]` CAN coexist on **different** columns of the same entity (surrogate + business key)
+- `[Id]` drives the `TRowID` type parameter of `TableGateway<TEntity, TRowID>`
+- `[Id]` is required for row-id based operations (`UpdateAsync`, `DeleteAsync(TRowID)`, `RetrieveOneAsync(TRowID)`); `CreateAsync` can work with `[PrimaryKey]`-only entities
 - `RetrieveOneAsync(entity)` targets `[PrimaryKey]` columns, not `[Id]`
 
 ### Choosing the Right Gateway
@@ -222,7 +225,7 @@ pengdows.crud enforces this philosophy through its attribute system:
 | Only `[PrimaryKey]` (no `[Id]`) | `PrimaryKeyTableGateway<TEntity>` — all ops keyed on business columns |
 | Both `[Id]` + `[PrimaryKey]` on different columns | `TableGateway<TEntity, TRowID>` |
 
-`PrimaryKeyTableGateway<TEntity>` is ideal for junction tables, legacy schemas, and DBA-owned tables with natural keys. It provides the same three-tier API (Build/Load/Convenience) without requiring a surrogate `[Id]` column.
+`PrimaryKeyTableGateway<TEntity>` is ideal for junction tables, legacy schemas, and DBA-owned tables with natural keys. It provides the same three-tier API (Build/Load/Convenience) without requiring a surrogate `[Id]` column. The constructor throws `InvalidOperationException` if the entity has no `[PrimaryKey]` column.
 
 ### Flexible CRUD Operations
 
@@ -236,9 +239,9 @@ await gateway.UpsertAsync(new User { Username = "john_doe", Email = "john@exampl
 [Table("order_items")]
 public class OrderItem
 {
-    [PrimaryKey(1)] [Column("order_id")] public int OrderId { get; set; }
-    [PrimaryKey(2)] [Column("product_id")] public int ProductId { get; set; }
-    [Column("quantity")] public int Quantity { get; set; }
+    [PrimaryKey(1)] [Column("order_id", DbType.Int32)] public int OrderId { get; set; }
+    [PrimaryKey(2)] [Column("product_id", DbType.Int32)] public int ProductId { get; set; }
+    [Column("quantity", DbType.Int32)] public int Quantity { get; set; }
 }
 
 var pkGateway = new PrimaryKeyTableGateway<OrderItem>(context);

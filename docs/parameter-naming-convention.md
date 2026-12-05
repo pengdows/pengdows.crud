@@ -97,8 +97,10 @@ independently).
 | WHERE id | `k0` | `NextKey()` |
 | WHERE version | `v0` | `NextVer()` (only if `[Version]` column exists) |
 
-> **Important**: NULL column values are skipped in the SET clause. The index of `k0` is always 0
-> in the key counter, regardless of how many SET parameters exist.
+> **Important**: NULL column values are not parameterized. They are written inline as `column = NULL`
+> and do not consume an `s` index, so the `s` numbering stays contiguous over the parameterized
+> columns. The index of `k0` is always 0 in the key counter, regardless of how many SET parameters
+> exist.
 
 ```csharp
 // Seed the container in GlobalSetup with a representative entity
@@ -143,9 +145,9 @@ sc.SetParameterValue("i1", 25);           // second insertable column
 
 Parameters follow the same `i{n}` pattern as INSERT, pre-computed by the dialect from the
 cached template's `UpsertParameterNames`. The exact SQL depends on the database:
-- PostgreSQL/CockroachDB: `INSERT ... ON CONFLICT DO UPDATE SET ...`
-- MySQL/MariaDB: `INSERT ... ON DUPLICATE KEY UPDATE ...`
-- SQL Server/Oracle: `MERGE ...`
+- `MERGE ...` when the dialect's `SupportsMerge` is true (SQL Server, Oracle, PostgreSQL 15+, DuckDB 1.4+, Firebird, Db2, SAP HANA, Snowflake, Sybase ASE, Informix, FlatFile, ...)
+- otherwise `INSERT ... ON CONFLICT DO UPDATE SET ...` (PostgreSQL before 15, CockroachDB, YugabyteDB, Spanner, SQLite)
+- otherwise `INSERT ... ON DUPLICATE KEY UPDATE ...` (MySQL family)
 
 ---
 
@@ -194,14 +196,46 @@ correct database-specific prefix before the name is embedded in SQL:
 
 | Database | Prefix | In SQL |
 |----------|--------|--------|
-| SQL Server | `@` | `@w0` |
-| PostgreSQL | `$` | `$w0` (positional index) |
-| Oracle | `:` | `:w0` |
-| MySQL/MariaDB | positional | `?` |
-| SQLite | `@` | `@w0` |
+| SQL Server, Sybase ASE | `@` | `@w0` |
+| PostgreSQL, CockroachDB, YugabyteDB, Spanner, Aurora PostgreSQL | `@` | `@w0` |
+| MySQL, MariaDB, TiDB, SingleStore, Aurora MySQL | `@` | `@w0` |
+| SQLite, Firebird, InterBase, Db2 | `@` | `@w0` |
+| Oracle, Snowflake | `:` | `:w0` |
+| FlatFile | `:` | `:w0` (positional `?` also works, but not mixed in one statement) |
 | DuckDB | `$` | `$w0` |
+| Informix, SAP HANA, Access | positional (no named parameters) | `?` |
+
+Taken from each dialect's `ParameterMarker` and `SupportsNamedParameters`; where
+`SupportsNamedParameters` is false, `MakeParameterName()` returns a bare `?`.
 
 The base name (without prefix) is always what you pass to `SetParameterValue()`.
+
+## Using one parameter more than once
+
+`MakeParameterName()` returns the dialect's marker, which is a bare `?` on positional providers
+(Informix, Access, SAP HANA). A second `MakeParameterName("p0")` therefore can't say "the same
+value again", and Oracle doesn't allow a repeated `:p0` either (`SupportsRepeatedNamedParameters`
+is false for both). To reference one logical parameter at several points in portable SQL, write
+the `{P}name` token at each use and add the parameter once:
+
+```csharp
+sc.Query.Append("SELECT COUNT(*) FROM ")
+    .Append(sc.WrapObjectName("orders"))
+    .Append(" WHERE ").Append(sc.WrapObjectName("created_by")).Append(" = {P}user")
+    .Append(" OR ").Append(sc.WrapObjectName("updated_by")).Append(" = {P}user");
+sc.AddParameterWithValue("user", DbType.String, userName);
+```
+
+The container renders the tokens for the target dialect when the command is built:
+
+| Provider kind | Rendered SQL | Parameters bound |
+|---|---|---|
+| Named, repeats allowed (SQL Server, PostgreSQL, SQLite, …) | `@user … @user` | one |
+| Oracle | `:user … :user_1` style (deduplicated names) | one per use |
+| Positional (Informix, Access, SAP HANA) | `? … ?` | one per use, same value, in order |
+
+Verified live on every testbed database (`[ParamBinding] Duplicate param`), and pinned by
+`SqlContainerCreateCommandTests.CreateCommand_RepeatedPlaceholder_PositionalProvider_BindsOneParameterPerOccurrence`.
 
 ## Implementation: ClauseCounters
 

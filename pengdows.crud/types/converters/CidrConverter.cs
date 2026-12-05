@@ -10,12 +10,14 @@
 //   * PostgreSQL/CockroachDB: CIDR type ("192.168.0.0/16")
 //   * Others: Store as VARCHAR
 // - ConvertToProvider(): Returns string for PostgreSQL, raw value otherwise.
-// - TryConvertFromProvider(): Handles Cidr, string, and NpgsqlCidr.
-// - Parse(): Internal helper requiring "network/prefix" format.
+// - TryConvertFromProvider(): Handles Cidr, string, NpgsqlCidr, and an Inet with its prefix.
+// - Text is parsed by Cidr.Parse (one parser, DRY-012).
 // - Thread-safe and immutable value objects.
 // =============================================================================
 
 using System.Net;
+using pengdows.crud.@internal;
+using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.types.valueobjects;
@@ -82,15 +84,47 @@ internal sealed class CidrConverter : AdvancedTypeConverter<Cidr>
 {
     protected override object? ConvertToProvider(Cidr value, SupportedDatabase provider)
     {
-        return provider switch
+        // default(Cidr) has no network: it is SQL NULL.
+        if (value.Network is null)
         {
-            SupportedDatabase.PostgreSql or SupportedDatabase.CockroachDb => value.ToString(),
-            _ => value
-        };
+            return null;
+        }
+
+        // Npgsql binds NpgsqlDbType.Cidr from NpgsqlCidr and rejects a string. A database with no cidr type gets the text.
+        return DatabaseTraits.For(provider).BindsNpgsqlCidr ? CreateNpgsqlCidr(value) : value.ToString();
+    }
+
+    // NpgsqlTypes.NpgsqlCidr(IPAddress, byte), found by name and compiled once.
+    private static readonly Lazy<Func<IPAddress, byte, object>?> NpgsqlCidrCtor = new(() =>
+        Type.GetType("NpgsqlTypes.NpgsqlCidr, Npgsql") is { } type
+            ? ProviderMembers.Constructor<IPAddress, byte>(type)
+            : null);
+
+    private static object CreateNpgsqlCidr(Cidr value) =>
+        NpgsqlCidrCtor.Value?.Invoke(value.Network, value.PrefixLength) ?? value.ToString();
+
+    /// <summary>The CIDR an inet names, when it has a prefix.</summary>
+    internal static bool TryFromInet(Inet inet, out Cidr result)
+    {
+        if (inet.PrefixLength is { } prefix)
+        {
+            result = new Cidr(inet.Address, prefix);
+            return true;
+        }
+
+        result = default;
+        return false;
     }
 
     public override bool TryConvertFromProvider(object value, SupportedDatabase provider, out Cidr result)
     {
+        // An address with its prefix (a column the database types as inet, read through Npgsql's typed inet) is the
+        // network it names. A bare address has no prefix, so it is not a CIDR here.
+        if (value is Inet inet && TryFromInet(inet, out result))
+        {
+            return true;
+        }
+
         if (value is Cidr cidr)
         {
             result = cidr;
@@ -99,59 +133,34 @@ internal sealed class CidrConverter : AdvancedTypeConverter<Cidr>
 
         if (value is string text)
         {
-            try
-            {
-                result = Parse(text);
-                return true;
-            }
-            catch
-            {
-                result = default!;
-                return false;
-            }
+            // A malformed CIDR is an error with a reason (the parser's message), not "not a CIDR": let it propagate.
+            result = Cidr.Parse(text);
+            return true;
         }
 
         var type = value.GetType();
-        if (type.FullName?.Contains("NpgsqlCidr", StringComparison.OrdinalIgnoreCase) == true)
+        // By shape (an Address property, as NpgsqlInet/NpgsqlCidr and similar provider types have), not
+        // by type name: the coercion this replaced matched by shape, and Npgsql 8 added NpgsqlCidr (DRY-010).
+        if (ProviderAddress.Of(type) is { } shape)
         {
-            var addressProp = type.GetProperty("Address");
-            var netmaskProp = type.GetProperty("Netmask");
-            var addressValue = addressProp?.GetValue(value) as IPAddress;
-            var maskValue = netmaskProp?.GetValue(value);
-            if (addressValue != null && maskValue != null)
+            try
             {
-                try
+                var addressValue = shape.Address(value);
+                var prefix = shape.Prefix?.Invoke(value);
+                if (addressValue != null && prefix != null)
                 {
-                    var prefix = Convert.ToByte(maskValue, System.Globalization.CultureInfo.InvariantCulture);
-                    result = new Cidr(addressValue, prefix);
+                    result = new Cidr(addressValue, prefix.Value);
                     return true;
                 }
-                catch
-                {
-                    // Fall through to return false
-                }
+            }
+            catch (Exception ex) when (ex is InvalidCastException or System.Reflection.TargetInvocationException)
+            {
+                // InvalidCastException, or TargetInvocationException from a reflected accessor: the provider type's Address/Prefix is
+                // not the shape this converter reads, so it is not convertible and falls through to false.
             }
         }
 
         result = default!;
         return false;
-    }
-
-    private static Cidr Parse(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            throw new FormatException("cidr value cannot be empty.");
-        }
-
-        var parts = text.Split('/', 2);
-        if (parts.Length != 2)
-        {
-            throw new FormatException("cidr requires network/prefix format.");
-        }
-
-        var address = IPAddress.Parse(parts[0]);
-        var prefix = byte.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
-        return new Cidr(address, prefix);
     }
 }

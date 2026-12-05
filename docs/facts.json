@@ -1,0 +1,419 @@
+{
+  "generatedBy": "tools/record-integration-run.py",
+  "integration": {
+    "Access": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 23:39Z",
+        "commit": "775381b2",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 23:35Z",
+        "commit": "775381b2",
+        "dirtyTree": false
+      }
+    },
+    "AuroraMySql": {
+      "net10.0": {
+        "pass": 171,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 20:08Z",
+        "commit": "6b2397af",
+        "dirtyTree": true
+      },
+      "net8.0": {
+        "pass": 171,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 19:54Z",
+        "commit": "6b2397af",
+        "dirtyTree": true
+      }
+    },
+    "AuroraPostgreSql": {
+      "net10.0": {
+        "pass": 193,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 20:04Z",
+        "commit": "6b2397af",
+        "dirtyTree": true
+      },
+      "net8.0": {
+        "pass": 193,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 19:49Z",
+        "commit": "6b2397af",
+        "dirtyTree": true
+      }
+    },
+    "CockroachDb": {
+      "net10.0": {
+        "pass": 188,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:42Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 188,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:13Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "Db2": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:35Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:06Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "DuckDB": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 23:39Z",
+        "commit": "775381b2",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 23:35Z",
+        "commit": "775381b2",
+        "dirtyTree": false
+      }
+    },
+    "Firebird": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:37Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:08Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "FlatFile": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 23:39Z",
+        "commit": "775381b2",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 23:36Z",
+        "commit": "775381b2",
+        "dirtyTree": false
+      }
+    },
+    "Informix": {
+      "net10.0": {
+        "pass": 159,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:48Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 159,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:19Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "InterBase": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 22:17Z",
+        "commit": "2f8b2fec",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 22:14Z",
+        "commit": "2f8b2fec",
+        "dirtyTree": false
+      }
+    },
+    "MariaDb": {
+      "net10.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:46Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:18Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "MySql": {
+      "net10.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:46Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:17Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "Oracle": {
+      "net10.0": {
+        "pass": 160,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:43Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 160,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-12-01 19:41Z",
+        "commit": "6effe3d6",
+        "dirtyTree": true
+      }
+    },
+    "PostgreSql": {
+      "net10.0": {
+        "pass": 192,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:47Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 192,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:18Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "SapHana": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:32Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:03Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "SingleStore": {
+      "net10.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:44Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:15Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "Snowflake": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-12-01 20:28Z",
+        "commit": "6effe3d6",
+        "dirtyTree": true
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-12-01 20:07Z",
+        "commit": "6effe3d6",
+        "dirtyTree": true
+      }
+    },
+    "Spanner": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 19:28Z",
+        "commit": "6b2397af",
+        "dirtyTree": true
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:29Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "SqlServer": {
+      "net10.0": {
+        "pass": 162,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:41Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 162,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:12Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "Sqlite": {
+      "net10.0": {
+        "pass": 159,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 23:37Z",
+        "commit": "775381b2",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 159,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-12-01 19:12Z",
+        "commit": "6effe3d6",
+        "dirtyTree": true
+      }
+    },
+    "SybaseASE": {
+      "net10.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:42Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 158,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:14Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "TiDb": {
+      "net10.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:47Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 170,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:19Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    },
+    "YugabyteDb": {
+      "net10.0": {
+        "pass": 192,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:39Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      },
+      "net8.0": {
+        "pass": 192,
+        "fail": 0,
+        "skip": 0,
+        "runUtc": "2026-11-30 18:11Z",
+        "commit": "6b2397af",
+        "dirtyTree": false
+      }
+    }
+  }
+}

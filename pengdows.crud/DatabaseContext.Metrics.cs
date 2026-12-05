@@ -6,7 +6,9 @@
 // - Metrics property - Returns current DatabaseMetrics snapshot.
 // - MetricsUpdated event - Fires when metrics change (connections, queries).
 // - Tracked metrics:
-//   * Connection counts (current open, max ever open)
+//   * Connection counts are pengdows leases (a connection handed out until it is disposed), taken
+//     from the pool governors: current, peak simultaneous, acquired, released, hold duration.
+//     They do not measure the provider's physical connections.
 //   * Connection wait times and pool saturation
 //   * Transaction counts (started, committed, rolled back)
 //   * Query timing and counts
@@ -14,12 +16,13 @@
 // - IMPORTANT: MetricsUpdated handlers must NOT call back into the context.
 //   They are observer notifications only - log, update UI, send to monitoring,
 //   but don't execute queries or transactions.
-// - Pool statistics available via GetPoolStatistics().
-// - Attribution tracking for caller identification.
+// - Pool statistics available via GetPoolStatisticsSnapshot(PoolLabel).
+// - Attribution tracking of read/write request counts and governor/mode waits.
 // =============================================================================
 
 using Microsoft.Extensions.Logging;
 using pengdows.crud.enums;
+using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 using pengdows.crud.@internal;
 using pengdows.crud.metrics;
@@ -51,7 +54,7 @@ public partial class DatabaseContext
     /// Do <b>NOT</b> call back into this DatabaseContext instance from event handlers. This includes:
     /// </para>
     /// <list type="bullet">
-    ///   <item><description>Executing queries (LoadAsync, ExecuteScalarAsync, etc.)</description></item>
+    ///   <item><description>Executing queries (LoadListAsync, ExecuteScalarRequiredAsync, etc.)</description></item>
     ///   <item><description>Starting transactions (BeginTransaction)</description></item>
     ///   <item><description>Getting connections (GetConnection)</description></item>
     ///   <item><description>Any operation that acquires locks or uses the context</description></item>
@@ -96,8 +99,10 @@ public partial class DatabaseContext
     public long TotalConnectionsCreated => Interlocked.Read(ref _totalConnectionsCreated);
 
     /// <summary>
-    /// Gets the total number of connections that were reused from the connection pool.
+    /// Not tracked: always returns 0. Provider connection-pool reuse happens inside ADO.NET and is
+    /// not visible to pengdows.crud, so this counter is never incremented. Removed in 3.0.
     /// </summary>
+    [Obsolete("Not tracked: always returns 0 because provider connection-pool reuse is not visible to pengdows.crud. This property will be removed in 3.0.")]
     public long TotalConnectionsReused => Interlocked.Read(ref _totalConnectionsReused);
 
     /// <summary>
@@ -111,15 +116,16 @@ public partial class DatabaseContext
     public long TotalConnectionTimeoutFailures => Interlocked.Read(ref _totalConnectionTimeoutFailures);
 
     /// <summary>
-    /// Gets the connection pool efficiency ratio (reused / total created).
-    /// Returns 0 if no connections have been created.
+    /// Gets the connection pool efficiency ratio (reused / total created). Always 0: it divides an untracked counter
+    /// (<see cref="TotalConnectionsReused"/>) by the connections created. Removed in 3.0.
     /// </summary>
+    [Obsolete("Always returns 0 because it is derived from TotalConnectionsReused, which is not tracked (provider connection-pool reuse is not visible to pengdows.crud). This property will be removed in 3.0.")]
     public double ConnectionPoolEfficiency
     {
         get
         {
             var total = TotalConnectionsCreated;
-            return total == 0 ? 0.0 : (double)TotalConnectionsReused / total;
+            return total == 0 ? 0.0 : (double)Interlocked.Read(ref _totalConnectionsReused) / total;
         }
     }
 
@@ -170,10 +176,16 @@ public partial class DatabaseContext
     /// <param name="exception">The exception that caused the failure</param>
     internal void TrackConnectionFailure(Exception exception)
     {
+        if (exception is OperationCanceledException)
+        {
+            return;
+        }
+
         Interlocked.Increment(ref _totalConnectionFailures);
 
         // Track specific timeout failures
-        if (IsTimeoutException(exception))
+        if (exception is not (PoolSaturatedException or ModeContentionException) &&
+            pengdows.crud.exceptions.translators.DbExceptionTranslationSupport.LooksLikeTimeout(exception))
         {
             Interlocked.Increment(ref _totalConnectionTimeoutFailures);
         }
@@ -187,13 +199,6 @@ public partial class DatabaseContext
     internal void TrackConnectionReuse()
     {
         Interlocked.Increment(ref _totalConnectionsReused);
-    }
-
-    private static bool IsTimeoutException(Exception exception)
-    {
-        return exception is TimeoutException ||
-               exception.GetType().Name.Contains("Timeout", StringComparison.OrdinalIgnoreCase) ||
-               exception.Message.Contains("timeout", StringComparison.OrdinalIgnoreCase);
     }
 
     private DatabaseMetrics CreateMetricsSnapshot()
@@ -213,8 +218,16 @@ public partial class DatabaseContext
         var readSnapshot = _readerMetricsCollector?.CreateSnapshot();
         var writeSnapshot = _writerMetricsCollector?.CreateSnapshot();
 
-        var readMetrics = readSnapshot.HasValue ? CreateRoleMetrics(readSnapshot.Value) : DatabaseRoleMetrics.None;
-        var writeMetrics = writeSnapshot.HasValue ? CreateRoleMetrics(writeSnapshot.Value) : DatabaseRoleMetrics.None;
+        var readMetrics = readSnapshot.HasValue
+            ? CreateRoleMetrics(readSnapshot.Value, RoleLeases(PoolLabel.Reader))
+            : DatabaseRoleMetrics.None;
+        var writeMetrics = writeSnapshot.HasValue
+            ? CreateRoleMetrics(writeSnapshot.Value, RoleLeases(PoolLabel.Writer))
+            : DatabaseRoleMetrics.None;
+        var readPool = GetPoolStatisticsSnapshot(PoolLabel.Reader);
+        var writePool = GetPoolStatisticsSnapshot(PoolLabel.Writer);
+        var attribution = _attributionStats.GetSnapshot();
+        var mode = _modeContentionStats.GetSnapshot();
 
         return new DatabaseMetrics(
             readMetrics,
@@ -253,14 +266,55 @@ public partial class DatabaseContext
             snapshot.ErrorConstraintViolations,
             snapshot.SessionInitCount,
             snapshot.AvgSessionInitMs,
-            snapshot.AvgFailedCommandMs);
+            snapshot.AvgFailedCommandMs)
+        {
+            CommandPercentilesAvailable = snapshot.CommandPercentilesAvailable,
+            TransactionPercentilesAvailable = snapshot.TransactionPercentilesAvailable,
+            AvgReaderTimeToFirstRowMs = snapshot.AvgReaderTimeToFirstRowMs,
+            AvgReaderConsumptionMs = snapshot.AvgReaderConsumptionMs,
+            AvgReaderLeaseMs = snapshot.AvgReaderLeaseMs,
+            ReadRequests = attribution.ReadRequests,
+            WriteRequests = attribution.WriteRequests,
+            ReadPoolWaits = readPool.TotalWaits,
+            WritePoolWaits = writePool.TotalWaits,
+            ReadPoolTimeouts = readPool.TotalSlotTimeouts + readPool.TotalTurnstileTimeouts,
+            WritePoolTimeouts = writePool.TotalSlotTimeouts + writePool.TotalTurnstileTimeouts,
+            ModeWaits = mode.TotalWaits,
+            ModeTimeouts = mode.TotalTimeouts
+        };
     }
 
-    private static DatabaseRoleMetrics CreateRoleMetrics(in MetricsCollector.MetricsSnapshot snapshot)
+    // A role's current and peak leases: its governor, plus the persistent lease when it belongs to that role
+    // (held for the context's lifetime, so adding its peak gives the role's simultaneous peak).
+    private (int Current, int Peak) RoleLeases(PoolLabel label)
+    {
+        long current = 0;
+        long peak = 0;
+        var governor = label == PoolLabel.Reader ? _readerGovernor : _writerGovernor;
+        if (governor != null)
+        {
+            var snapshot = governor.GetSnapshot();
+            current += snapshot.InUse;
+            peak += snapshot.PeakInUse;
+        }
+
+        var persistent = label == PoolLabel.Reader ? _persistentReaderLeases : _persistentWriterLeases;
+        if (persistent != null)
+        {
+            var snapshot = persistent.GetSnapshot();
+            current += snapshot.InUse;
+            peak += snapshot.PeakInUse;
+        }
+
+        return (SaturateToInt(current), SaturateToInt(peak));
+    }
+
+    private static DatabaseRoleMetrics CreateRoleMetrics(in MetricsCollector.MetricsSnapshot snapshot,
+        (int Current, int Peak) leases)
     {
         return new DatabaseRoleMetrics(
-            snapshot.ConnectionsCurrent,
-            snapshot.PeakOpenConnections,
+            leases.Current,
+            leases.Peak,
             snapshot.ConnectionsOpened,
             snapshot.ConnectionsClosed,
             snapshot.AvgConnectionHoldMs,
@@ -291,7 +345,14 @@ public partial class DatabaseContext
             snapshot.ErrorDeadlocks,
             snapshot.ErrorSerializationFailures,
             snapshot.ErrorConstraintViolations,
-            snapshot.AvgFailedCommandMs);
+            snapshot.AvgFailedCommandMs)
+        {
+            CommandPercentilesAvailable = snapshot.CommandPercentilesAvailable,
+            TransactionPercentilesAvailable = snapshot.TransactionPercentilesAvailable,
+            AvgReaderTimeToFirstRowMs = snapshot.AvgReaderTimeToFirstRowMs,
+            AvgReaderConsumptionMs = snapshot.AvgReaderConsumptionMs,
+            AvgReaderLeaseMs = snapshot.AvgReaderLeaseMs
+        };
     }
 
     private void OnMetricsCollectorUpdated()
@@ -313,7 +374,21 @@ public partial class DatabaseContext
             Interlocked.Exchange(ref _metricsHasActivity, 1);
         }
 
-        handler.Invoke(this, metrics);
+        foreach (var invocation in handler.GetInvocationList())
+        {
+            try
+            {
+                ((EventHandler<DatabaseMetrics>)invocation).Invoke(this, metrics);
+            }
+            catch (Exception ex)
+            {
+                // A MetricsUpdated subscriber is instrumentation, not execution. It must never be
+                // able to turn an already-successful database command into an apparent failure by
+                // throwing back into the command's execution path — isolate each subscriber so one
+                // misbehaving handler can't also prevent the rest from observing this update.
+                _logger.LogError(ex, "MetricsUpdated subscriber threw an exception; ignoring it so it cannot affect command execution outcome.");
+            }
+        }
     }
 
     private static bool HasCommandActivity(DatabaseMetrics metrics)

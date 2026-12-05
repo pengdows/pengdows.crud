@@ -19,21 +19,23 @@ This is a compact, high-signal guide for maintainers and AI assistants. It captu
 4. **Connection lock is the real guard.**
    - Shared connections (SingleConnection) must serialize through the connection lock.
    - SingleWriter serializes writes via the governor (WriteSlots=1), not a connection lock — connections are ephemeral.
-   - Ephemeral connections (Standard/KeepAlive) use a NoOp lock for zero overhead.
+   - Ephemeral connections (Standard/PreventDatabaseUnload) use a NoOp lock for zero overhead.
+   - Exception: DuckDB serializes connection *opens* in every mode with a context-level `SemaphoreSlim(1, 1)` (`DuckDbDialect.RequiresSerializedConnectionOpen`; `DatabaseContext.Initialization.cs`, `_connectionOpenGate`). That gate covers opening, not use: the connection lock stays NoOp for ephemeral connections.
 
 5. **ITrackedReader is a lease, not just a wrapper.**
    - It pins the connection and holds the connection lock until disposal.
    - Long-lived readers = blocked writers in SingleConnection mode.
    - In SingleWriter mode, long-lived readers may delay writers waiting on the turnstile, but do not hold a connection lock.
 
-6. **MetricsUpdated events must never re-enter DatabaseContext.**
-   - Events are fired without locks by design.
-   - Re-entrancy can deadlock or corrupt expectations.
+6. **MetricsUpdated subscribers must not call back into DatabaseContext.**
+   - Events are fired without holding a lock: each subscriber is invoked from the snapshot of the handler list (`DatabaseContext.Metrics.cs`), and a throwing subscriber is logged and ignored.
+   - This is a documented rule, not an enforced one. Whether a callback back into the context would deadlock was not traced; treat re-entry as unsupported.
 
-7. **DbMode.Best can coerce unsafe choices.**
-   - SQLite/DuckDB `:memory:` must be SingleConnection.
-   - SQLite file defaults to SingleWriter (WAL-friendly).
-   - SQL Server LocalDB coerces to KeepAlive.
+7. **DbMode.Best can coerce unsafe choices.** The policy lives on each dialect (`CoerceConnectionMode`); see `connection/connection-modes.md`.
+   - SQLite/DuckDB isolated `:memory:` must be SingleConnection.
+   - SQLite/DuckDB/Access file databases and FlatFile resolve to SingleWriter from `Best`; an explicit PreventDatabaseUnload is coerced to SingleWriter, and so is an explicit Standard on SQLite and FlatFile (DuckDB and Access honor Standard and log a risk warning).
+   - SQL Server LocalDB, Firebird and Db2 LUW resolve to PreventDatabaseUnload from `Best` (LocalDB also coerces the single-connection modes to it); an explicit Standard is honored on all three.
+   - Every other client-server database resolves to Standard and honors any explicit mode.
 
 8. **fakeDb is control-flow, not database semantics.**
    - It simulates provider behavior, not SQL execution or constraints.
@@ -60,12 +62,13 @@ This is a compact, high-signal guide for maintainers and AI assistants. It captu
 ## Design Boundaries to Preserve
 
 - **DatabaseContext is orchestration, not state.** Mostly immutable configuration + atomic metrics; avoid adding shared mutable state (ProcWrappingStyle is a rare exception).
-- **TransactionContext pins a single connection for its lifetime.** Its user lock serializes operations; the connection lock is still acquired per operation/reader.
+- **TransactionContext pins a single connection for its lifetime.** Its user lock serializes operations on that connection (the connection is requested with `isShared=false`, so no redundant second lock is layered on in ephemeral modes); in SingleConnection mode it also holds the context's single-connection transaction gate until commit/rollback.
+- **A lease the caller drops keeps its permit: there is no finalizer.** A connection, reader or transaction that is never disposed holds its governor permit until it is disposed; later callers wait for a slot and get `PoolSaturatedException`, and nothing in the library reclaims it (no `~Type()` anywhere, pinned by `LibrarySourceAuditTests`). Cleanup is guaranteed for completed and governed paths and for what the caller disposes. Adding a backstop would be a deliberate change that also changes `TrackedConnectionSlotLifetimeTests.AbandonedConnection_KeepsItsPermit_UntilDisposed`.
 - **SqlContainer owns SQL + parameters; it does not track entity state.**
 - **Dialect selection is immutable post-initialization.**
-- **MySQL/MariaDB upserts depend on the `incoming` alias when the server supports it.**
-  - `ISqlDialect.UpsertIncomingAlias` defaults to `null` but dialects can override it (MySQL/MariaDB do for modern versions).
-  - `TableGateway` only injects `AS incoming` when the alias is provided so keep the property around even if you don’t use it.
+- **MySQL upserts depend on the `incoming` alias when the server supports it.**
+  - `ISqlDialect.UpsertIncomingAlias` defaults to `null` but dialects can override it: MySQL returns `"incoming"` on 8.0.20+ (`null` below that); MariaDB and TiDB explicitly return `null` (neither supports `INSERT ... AS alias`); Snowflake and Firebird return `"src"`.
+  - `TableGateway`/`PrimaryKeyTableGateway` only inject `AS <alias>` before `ON DUPLICATE KEY UPDATE` when the alias is provided, so keep the property around even if you don’t use it.
   - Tests should cover both alias-enabled and legacy (fallback to `VALUES(...)`) behaviors.
 
 ## Safe Change Checklist
@@ -78,6 +81,6 @@ This is a compact, high-signal guide for maintainers and AI assistants. It captu
 
 ## Pointers for Deeper Context
 
-- `docs/ARCHITECTURE.md` for the full locking model and lifecycle rationale.
+- `docs/architecture.md` for the full locking model and lifecycle rationale.
 - `docs/CONNECTION-MODES.md` and `docs/connection-management-guide.md` for mode details.
 - `pengdows.crud/wrappers/TrackedReader.cs` for reader-as-lease behavior.

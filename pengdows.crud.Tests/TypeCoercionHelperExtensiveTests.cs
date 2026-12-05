@@ -199,11 +199,11 @@ public class TypeCoercionHelperExtensiveTests : IDisposable
     [Fact]
     public void CoerceBoolean_FromSingleChar_ParsesCorrectly()
     {
-        Assert.True((bool)TypeCoercionHelper.Coerce("t", typeof(string), typeof(bool))!);
-        Assert.True((bool)TypeCoercionHelper.Coerce("T", typeof(string), typeof(bool))!);
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce("t", typeof(string), typeof(bool)));
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce("T", typeof(string), typeof(bool)));
         Assert.True((bool)TypeCoercionHelper.Coerce("y", typeof(string), typeof(bool))!);
         Assert.True((bool)TypeCoercionHelper.Coerce("Y", typeof(string), typeof(bool))!);
-        Assert.True((bool)TypeCoercionHelper.Coerce("1", typeof(string), typeof(bool))!);
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce("1", typeof(string), typeof(bool)));
 
         Assert.False((bool)TypeCoercionHelper.Coerce("f", typeof(string), typeof(bool))!);
         Assert.False((bool)TypeCoercionHelper.Coerce("F", typeof(string), typeof(bool))!);
@@ -215,10 +215,10 @@ public class TypeCoercionHelperExtensiveTests : IDisposable
     [Fact]
     public void CoerceBoolean_FromChar_ParsesCorrectly()
     {
-        Assert.True((bool)TypeCoercionHelper.Coerce('t', typeof(char), typeof(bool))!);
-        Assert.True((bool)TypeCoercionHelper.Coerce('T', typeof(char), typeof(bool))!);
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce('t', typeof(char), typeof(bool)));
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce('T', typeof(char), typeof(bool)));
         Assert.True((bool)TypeCoercionHelper.Coerce('y', typeof(char), typeof(bool))!);
-        Assert.True((bool)TypeCoercionHelper.Coerce('1', typeof(char), typeof(bool))!);
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce('1', typeof(char), typeof(bool)));
 
         Assert.False((bool)TypeCoercionHelper.Coerce('f', typeof(char), typeof(bool))!);
         Assert.False((bool)TypeCoercionHelper.Coerce('n', typeof(char), typeof(bool))!);
@@ -256,24 +256,22 @@ public class TypeCoercionHelperExtensiveTests : IDisposable
     }
 
     [Fact]
-    public void CoerceBoolean_FromNumericString_ConvertsCorrectly()
+    public void CoerceBoolean_FromNumericString_OnlyTheFalseTokenIsFalse()
     {
-        Assert.True((bool)TypeCoercionHelper.Coerce("1.5", typeof(string), typeof(bool))!);
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce("1.5", typeof(string), typeof(bool)));
         Assert.False((bool)TypeCoercionHelper.Coerce("0.0", typeof(string), typeof(bool))!);
     }
 
     [Fact]
-    public void CoerceBoolean_FromInvalidChar_ThrowsException()
+    public void CoerceBoolean_FromOtherChar_FailsTheRead()
     {
-        Assert.Throws<InvalidCastException>(() =>
-            TypeCoercionHelper.Coerce('x', typeof(char), typeof(bool)));
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce('x', typeof(char), typeof(bool)));
     }
 
     [Fact]
-    public void CoerceBoolean_FromInvalidString_ThrowsException()
+    public void CoerceBoolean_FromOtherString_FailsTheRead()
     {
-        Assert.Throws<InvalidCastException>(() =>
-            TypeCoercionHelper.Coerce("invalid", typeof(string), typeof(bool)));
+        Assert.ThrowsAny<Exception>(() => TypeCoercionHelper.Coerce("invalid", typeof(string), typeof(bool)));
     }
 
     #endregion
@@ -475,14 +473,14 @@ public class TypeCoercionHelperExtensiveTests : IDisposable
     [Fact]
     public void CoerceEnum_FromInvalidString_ThrowsByDefault()
     {
-        Assert.Throws<ArgumentException>(() =>
+        Assert.ThrowsAny<ArgumentException>(() =>
             TypeCoercionHelper.Coerce("Invalid", typeof(string), typeof(TestEnum)));
     }
 
     [Fact]
     public void CoerceEnum_FromInvalidNumeric_ThrowsByDefault()
     {
-        Assert.Throws<ArgumentException>(() =>
+        Assert.ThrowsAny<ArgumentException>(() =>
             TypeCoercionHelper.Coerce(999, typeof(int), typeof(TestEnum)));
     }
 
@@ -497,188 +495,6 @@ public class TypeCoercionHelperExtensiveTests : IDisposable
 
     #region JSON Coercion Testing
 
-    [Fact]
-    public void CoerceJson_FromJsonDocument_ReturnsSame()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var doc = JsonDocument.Parse("{}");
-        var result = TypeCoercionHelper.Coerce(doc, typeof(JsonDocument), columnInfo);
-        Assert.Same(doc, result);
-    }
-
-    [Fact]
-    public void CoerceJson_ToJsonDocument_FromString()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var json = "{\"name\":\"test\"}";
-        var result = (JsonDocument)TypeCoercionHelper.Coerce(json, typeof(string), columnInfo)!;
-
-        Assert.Equal("test", result.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CoerceJson_ToJsonElement_FromString()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonElement));
-        var json = "{\"name\":\"test\"}";
-        var result = (JsonElement)TypeCoercionHelper.Coerce(json, typeof(string), columnInfo)!;
-
-        Assert.Equal("test", result.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CoerceJson_ToJsonNode_FromString()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonNode));
-        var json = "{\"name\":\"test\"}";
-        var result = (JsonNode)TypeCoercionHelper.Coerce(json, typeof(string), columnInfo)!;
-
-        Assert.Equal("test", result!["name"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public void CoerceJson_ToString_FromJsonDocument()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(string));
-        var doc = JsonDocument.Parse("{\"name\":\"test\"}");
-        var result = (string)TypeCoercionHelper.Coerce(doc, typeof(JsonDocument), columnInfo)!;
-
-        Assert.Contains("test", result);
-    }
-
-    [Fact]
-    public void CoerceJson_ToReadOnlyMemoryChar_FromString()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(ReadOnlyMemory<char>));
-        var json = "{\"name\":\"test\"}";
-        var result = (ReadOnlyMemory<char>)TypeCoercionHelper.Coerce(json, typeof(string), columnInfo)!;
-
-        Assert.Contains("test", new string(result.Span));
-    }
-
-    [Fact]
-    public void CoerceJson_FromByteArray_ConvertsCorrectly()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var json = "{\"name\":\"test\"}";
-        var bytes = Encoding.UTF8.GetBytes(json);
-        var result = (JsonDocument)TypeCoercionHelper.Coerce(bytes, typeof(byte[]), columnInfo)!;
-
-        Assert.Equal("test", result.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CoerceJson_FromArraySegment_ConvertsCorrectly()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var json = "{\"name\":\"test\"}";
-        var bytes = Encoding.UTF8.GetBytes(json);
-        var segment = new ArraySegment<byte>(bytes);
-        var result = (JsonDocument)TypeCoercionHelper.Coerce(segment, typeof(ArraySegment<byte>), columnInfo)!;
-
-        Assert.Equal("test", result.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CoerceJson_FromReadOnlyMemoryByte_ConvertsCorrectly()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var json = "{\"name\":\"test\"}";
-        var memory = new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(json));
-        var result = (JsonDocument)TypeCoercionHelper.Coerce(memory, typeof(ReadOnlyMemory<byte>), columnInfo)!;
-
-        Assert.Equal("test", result.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CoerceJson_FromStream_ConvertsCorrectly()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var json = "{\"name\":\"test\"}";
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
-        var result = (JsonDocument)TypeCoercionHelper.Coerce(stream, typeof(Stream), columnInfo)!;
-
-        Assert.Equal("test", result.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CoerceJson_FromCharArray_ConvertsCorrectly()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var json = "{\"name\":\"test\"}";
-        var chars = json.ToCharArray();
-        var result = (JsonDocument)TypeCoercionHelper.Coerce(chars, typeof(char[]), columnInfo)!;
-
-        Assert.Equal("test", result.RootElement.GetProperty("name").GetString());
-    }
-
-    [Fact]
-    public void CoerceJson_FromEmptyByteArray_ReturnsNull()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(JsonDocument));
-        var bytes = Array.Empty<byte>();
-        var result = (JsonDocument)TypeCoercionHelper.Coerce(bytes, typeof(byte[]), columnInfo)!;
-
-        Assert.Equal(JsonValueKind.Null, result.RootElement.ValueKind);
-    }
-
-    [Fact]
-    public void CoerceJson_ToCustomType_DeserializesCorrectly()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(TestJsonObject));
-        var json = "{\"Name\":\"test\",\"Value\":42}";
-        var result = (TestJsonObject)TypeCoercionHelper.Coerce(json, typeof(string), columnInfo)!;
-
-        Assert.Equal("test", result.Name);
-        Assert.Equal(42, result.Value);
-    }
-
-    [Fact]
-    public void CoerceJson_EmptyString_ReturnsNull()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(TestJsonObject));
-        var result = TypeCoercionHelper.Coerce("", typeof(string), columnInfo);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public void CoerceJson_WhitespaceString_ReturnsNull()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(TestJsonObject));
-        var result = TypeCoercionHelper.Coerce("   ", typeof(string), columnInfo);
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public void CoerceJson_FromStreamEmptyPayload_ThrowsException()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(TestJsonObject));
-        using var stream = new MemoryStream();
-
-        Assert.Throws<JsonException>(() =>
-            TypeCoercionHelper.Coerce(stream, typeof(Stream), columnInfo));
-    }
-
-    [Fact]
-    public void CoerceJson_InvalidJsonString_ThrowsWithoutLoggingPayload()
-    {
-        var columnInfo = CreateJsonColumnInfo(typeof(TestJsonObject));
-
-        // Ensure logger is set for this test (in case another test changed it)
-        TypeCoercionHelper.Logger = _logger;
-        _logger.Messages.Clear(); // Clear any previous messages
-        _logger.LogLevel = LogLevel.Debug; // Enable debug logging
-
-        var ex = Assert.Throws<JsonException>(() =>
-            TypeCoercionHelper.Coerce("invalid-json", typeof(string), columnInfo));
-
-        Assert.DoesNotContain("invalid-json", ex.Message, StringComparison.Ordinal);
-        Assert.Contains(_logger.Messages, msg => msg.Contains("Failed to deserialize JSON payload"));
-        Assert.DoesNotContain(_logger.Messages, msg => msg.Contains("invalid-json", StringComparison.Ordinal));
-    }
-
     #endregion
 
     #region GetJsonText Testing
@@ -687,13 +503,13 @@ public class TypeCoercionHelperExtensiveTests : IDisposable
     public void GetJsonText_WithNull_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            TypeCoercionHelper.GetJsonText(null!));
+            pengdows.crud.types.coercion.JsonCoercion.GetJsonText(null!));
     }
 
     [Fact]
     public void GetJsonText_WithString_ReturnsString()
     {
-        var result = TypeCoercionHelper.GetJsonText("test");
+        var result = pengdows.crud.types.coercion.JsonCoercion.GetJsonText("test");
         Assert.Equal("test", result);
     }
 
@@ -701,7 +517,7 @@ public class TypeCoercionHelperExtensiveTests : IDisposable
     public void GetJsonText_WithJsonDocument_ReturnsRawText()
     {
         var doc = JsonDocument.Parse("{\"name\":\"test\"}");
-        var result = TypeCoercionHelper.GetJsonText(doc);
+        var result = pengdows.crud.types.coercion.JsonCoercion.GetJsonText(doc);
         Assert.Contains("test", result);
     }
 

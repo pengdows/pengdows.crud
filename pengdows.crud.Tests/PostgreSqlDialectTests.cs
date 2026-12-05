@@ -7,7 +7,6 @@ using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Threading.Tasks;
-using Moq;
 using Microsoft.Extensions.Logging.Abstractions;
 using pengdows.crud.configuration;
 using pengdows.crud.dialects;
@@ -15,6 +14,7 @@ using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.fakeDb;
 using pengdows.crud.wrappers;
+using Moq;
 using Xunit;
 
 #endregion
@@ -251,6 +251,7 @@ public class PostgreSqlDialectTests
     {
         // Arrange
         var connection = _factory.CreateConnection();
+        connection.Open();
         var trackedConnection = new TrackedConnection(connection, "test", NullLogger.Instance);
 
         // Act
@@ -399,8 +400,13 @@ public class PostgreSqlDialectTests
 
         _dialect.ApplyConnectionSettings(connection, ctx, true);
 
-        // Read-only settings should be added to the connection string
-        Assert.Contains("Options='-c default_transaction_read_only=on'", connection.ConnectionString);
+        // Read-only settings should be added to the connection string. The context's own
+        // connection string already carries startup Options, so the read-only setting is merged
+        // into them rather than appended as a second (overriding) Options key.
+        var builder = new System.Data.Common.DbConnectionStringBuilder
+            { ConnectionString = connection.ConnectionString };
+        Assert.True(builder.TryGetValue("Options", out var options), connection.ConnectionString);
+        Assert.Contains("default_transaction_read_only=on", (string)options!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -775,33 +781,6 @@ public class PostgreSqlDialectTests
 
         // Flag must start as false
         Assert.False(dialect.SessionSettingsBakedIntoDataSource);
-    }
-
-    private static (Mock<IDbConnection> Connection, Mock<IDbCommand> Command) CreateSettingsConnection(
-        params (string Name, string Value)[] rows)
-    {
-        var table = new DataTable();
-        table.Columns.Add("name", typeof(string));
-        table.Columns.Add("setting", typeof(string));
-
-        foreach (var (name, value) in rows)
-        {
-            table.Rows.Add(name, value);
-        }
-
-        var reader = table.CreateDataReader();
-
-        var commandMock = new Mock<IDbCommand>(MockBehavior.Strict);
-        commandMock.SetupProperty(c => c.CommandText);
-        commandMock.Setup(c => c.ExecuteReader()).Returns(reader);
-        commandMock.Setup(c => c.Dispose());
-
-        var connectionMock = new Mock<IDbConnection>(MockBehavior.Strict);
-        connectionMock.Setup(c => c.CreateCommand()).Returns(commandMock.Object);
-        connectionMock.SetupProperty(c => c.ConnectionString);
-        connectionMock.Setup(c => c.Dispose());
-
-        return (connectionMock, commandMock);
     }
 
     // Test helper classes

@@ -21,8 +21,9 @@ public abstract partial class BaseTableGateway<TEntity>
     public async ValueTask<long> CountAllAsync(IDatabaseContext? context = null)
     {
         var ctx = context ?? _context;
+        var dialect = GetDialect(ctx);
         using var sc = ctx.CreateSqlContainer();
-        sc.Query.Append("SELECT COUNT(*) FROM ").Append(WrappedTableName);
+        sc.Query.Append("SELECT COUNT(*) FROM ").Append(BuildWrappedTableName(dialect));
         return await sc.ExecuteScalarOrNullAsync<long?>() ?? 0;
     }
 
@@ -36,9 +37,10 @@ public abstract partial class BaseTableGateway<TEntity>
         IDatabaseContext? context = null)
     {
         var ctx = context ?? _context;
+        var dialect = GetDialect(ctx);
         using var sc = ctx.CreateSqlContainer();
-        sc.Query.Append("SELECT COUNT(*) FROM ").Append(WrappedTableName)
-            .Append(" WHERE ").Append(sc.WrapObjectName(column))
+        sc.Query.Append("SELECT COUNT(*) FROM ").Append(BuildWrappedTableName(dialect))
+            .Append(" WHERE ").Append(WrapCallerColumnReference(dialect, column))
             .Append(isLike ? " LIKE " : " = ");
         var p = sc.AddParameterWithValue("v", DbType.String, value);
         sc.Query.Append(sc.MakeParameterName(p));
@@ -51,16 +53,21 @@ public abstract partial class BaseTableGateway<TEntity>
         IDatabaseContext? context = null)
     {
         var ctx = context ?? _context;
+        var dialect = GetDialect(ctx);
         using var sc = ctx.CreateSqlContainer();
-        sc.Query.Append("SELECT COUNT(*) FROM ").Append(WrappedTableName)
-            .Append(" WHERE ").Append(sc.WrapObjectName(column)).Append(" IS NULL");
+        sc.Query.Append("SELECT COUNT(*) FROM ").Append(BuildWrappedTableName(dialect))
+            .Append(" WHERE ").Append(WrapCallerColumnReference(dialect, column)).Append(" IS NULL");
         return await sc.ExecuteScalarOrNullAsync<long?>() ?? 0;
     }
 
     /// <summary>
     /// Returns a COUNT(*) where <paramref name="column"/> equals <paramref name="value"/>,
-    /// optionally combined with an IS NULL or IS NOT NULL check on a second column.
+    /// optionally combined with an IS NULL or IS NOT NULL check on a second column. At most one
+    /// of <paramref name="andWhereNull"/>/<paramref name="andWhereNotNull"/> may be set.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// Both <paramref name="andWhereNull"/> and <paramref name="andWhereNotNull"/> were supplied.
+    /// </exception>
     public async ValueTask<long> CountWhereEqualsAsync(
         string column,
         string value,
@@ -68,17 +75,29 @@ public abstract partial class BaseTableGateway<TEntity>
         string? andWhereNotNull = null,
         IDatabaseContext? context = null)
     {
+        if (andWhereNull != null && andWhereNotNull != null)
+        {
+            throw new ArgumentException(
+                "andWhereNull and andWhereNotNull cannot both be set — at most one null-state check is supported.",
+                nameof(andWhereNotNull));
+        }
+
         var ctx = context ?? _context;
+        var dialect = GetDialect(ctx);
         using var sc = ctx.CreateSqlContainer();
-        sc.Query.Append("SELECT COUNT(*) FROM ").Append(WrappedTableName)
-            .Append(" WHERE ").Append(sc.WrapObjectName(column)).Append(" = ");
+        sc.Query.Append("SELECT COUNT(*) FROM ").Append(BuildWrappedTableName(dialect))
+            .Append(" WHERE ").Append(WrapCallerColumnReference(dialect, column)).Append(" = ");
         var p = sc.AddParameterWithValue("v", DbType.String, value);
         sc.Query.Append(sc.MakeParameterName(p));
 
         if (andWhereNull != null)
-            sc.Query.Append(" AND ").Append(sc.WrapObjectName(andWhereNull)).Append(" IS NULL");
+        {
+            sc.Query.Append(" AND ").Append(WrapCallerColumnReference(dialect, andWhereNull)).Append(" IS NULL");
+        }
         else if (andWhereNotNull != null)
-            sc.Query.Append(" AND ").Append(sc.WrapObjectName(andWhereNotNull)).Append(" IS NOT NULL");
+        {
+            sc.Query.Append(" AND ").Append(WrapCallerColumnReference(dialect, andWhereNotNull)).Append(" IS NOT NULL");
+        }
 
         return await sc.ExecuteScalarOrNullAsync<long?>() ?? 0;
     }

@@ -6,6 +6,7 @@ using System.Data.Common;
 using System.Reflection;
 using System.Threading.Tasks;
 using pengdows.crud.fakeDb;
+using pengdows.crud.@internal;
 using Xunit;
 
 #endregion
@@ -16,57 +17,27 @@ namespace pengdows.crud.Tests;
 /// Tests to validate that DataReaderMapper caches are bounded and evict entries
 /// to prevent unbounded memory growth with varied query shapes.
 /// </summary>
-[Collection("MapperCacheSerial")]
+[Collection("TypeRegistry")]
 public class DataReaderMapperCacheBoundingTests
 {
+    // The mapper's plan cache is one static instance shared by every test in the run, so its count depends on what
+    // other tests have cached. The bound is a property of the cache itself, so it is tested on a private instance.
+    // Eviction runs after an insert, so the count is only guaranteed to stay within capacity when nothing else is
+    // inserting at the same time: a private single-threaded instance is the place to assert it exactly.
     [Fact]
-    public async Task PlanCache_EvictsOldEntries_WhenCapacityExceeded()
+    public void BoundedCache_EvictsLeastRecentlyUsed_WhenCapacityExceeded()
     {
-        // Get the plan cache via reflection to check its behavior
-        var planCacheField =
-            typeof(DataReaderMapper).GetField("_planCache", BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(planCacheField);
+        var cache = new BoundedCache<int, int>(4);
 
-        var planCache = planCacheField!.GetValue(null);
-        Assert.NotNull(planCache);
-
-        // The cache should have a Clear method if it's a BoundedCache
-        var clearMethod = planCache!.GetType().GetMethod("Clear");
-        Assert.NotNull(
-            clearMethod); // This will fail if using ConcurrentDictionary (no Clear method with this signature pattern)
-
-        // Clear the cache to start fresh
-        clearMethod!.Invoke(planCache, null);
-
-        var initialCount = GetPlanCacheCount();
-        Assert.Equal(0, initialCount);
-
-        // Generate many different schema shapes to fill the cache
-        // Each unique column set creates a new plan entry
-        const int numSchemas = 150; // More than any reasonable cache limit
-        for (var i = 0; i < numSchemas; i++)
+        for (var i = 0; i < 10; i++)
         {
-            var columnName = $"Column{i}";
-            var reader = new fakeDbDataReader(new[]
-            {
-                new Dictionary<string, object>
-                {
-                    [columnName] = $"Value{i}"
-                }
-            });
-
-            await DataReaderMapper.LoadAsync<DynamicEntity>(reader, MapperOptions.Default);
+            cache.GetOrAdd(i, key => key);
+            Assert.True(cache.Count <= cache.Capacity);
         }
 
-        var finalCount = GetPlanCacheCount();
-
-        // The cache should be bounded - it should NOT have all 150 entries
-        // A reasonable bound would be something like 64-128 entries
-        Assert.True(finalCount < numSchemas,
-            $"Plan cache should be bounded but has {finalCount} entries after {numSchemas} unique schemas");
-
-        // It should have at least some entries (proving caching works)
-        Assert.True(finalCount > 0, "Plan cache should have some entries");
+        Assert.Equal(4, cache.Count);
+        Assert.False(cache.TryGet(0, out _), "the oldest entry should have been evicted");
+        Assert.True(cache.TryGet(9, out _), "the newest entry should be kept");
     }
 
     [Fact]
@@ -107,6 +78,54 @@ public class DataReaderMapperCacheBoundingTests
         Assert.Same(firstPlan, secondPlan);
     }
 
+    // BP-102 (3.0 350e437, CORE-013): PlanCacheKey keyed the static plan cache by a bare 64-bit
+    // rolling hash (BuildSchemaHash) with no structural verification. For two shapes that differ
+    // only in their last column's name, that hash collides exactly when the names' 32-bit
+    // OrdinalIgnoreCase hashes collide, so the second shape resolved to the first shape's cache
+    // entry. The shapes must get separate plan entries.
+    [Fact]
+    public async Task LoadAsync_TwoDistinctShapesWithCollidingHash_CacheTwoSeparatePlans()
+    {
+        var (extraNameA, extraNameB) = FindDistinctColumnNamesWithCollidingNameHash();
+
+        var rowA = new Dictionary<string, object> { ["Name"] = "Alice", [extraNameA] = 111 };
+        var rowB = new Dictionary<string, object> { ["Name"] = "Bob", [extraNameB] = 222 };
+
+        var resultA = await DataReaderMapper.LoadAsync<CacheTestEntity>(
+            new fakeDbDataReader(new[] { rowA }), MapperOptions.Default);
+        Assert.Equal("Alice", resultA[0].Name);
+        var resultB = await DataReaderMapper.LoadAsync<CacheTestEntity>(
+            new fakeDbDataReader(new[] { rowB }), MapperOptions.Default);
+        Assert.Equal("Bob", resultB[0].Name);
+
+        var keyA = BuildPlanCacheKey<CacheTestEntity>(new fakeDbDataReader(new[] { rowA }), MapperOptions.Default);
+        var keyB = BuildPlanCacheKey<CacheTestEntity>(new fakeDbDataReader(new[] { rowB }), MapperOptions.Default);
+        var planA = GetPlanEntry(keyA);
+        var planB = GetPlanEntry(keyB);
+
+        Assert.NotNull(planA);
+        Assert.NotNull(planB);
+        Assert.NotSame(planA, planB);
+    }
+
+    private static (string NameA, string NameB) FindDistinctColumnNamesWithCollidingNameHash()
+    {
+        var seen = new Dictionary<int, string>();
+        for (var i = 0; i < 2_000_000; i++)
+        {
+            var name = "Extra" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var hash = StringComparer.OrdinalIgnoreCase.GetHashCode(name);
+            if (seen.TryGetValue(hash, out var existing))
+            {
+                return (existing, name);
+            }
+
+            seen[hash] = name;
+        }
+
+        throw new InvalidOperationException("Could not find a hash collision within the search budget.");
+    }
+
     [Fact]
     public void PlanCache_HasClearMethod()
     {
@@ -119,22 +138,6 @@ public class DataReaderMapperCacheBoundingTests
         Assert.NotNull(planCache);
 
         var clearMethod = planCache!.GetType().GetMethod("Clear");
-        Assert.NotNull(clearMethod);
-    }
-
-    [Fact]
-    public void SetterCache_IsBounded()
-    {
-        // Verify the setter cache is also bounded
-        var setterCacheField =
-            typeof(DataReaderMapper).GetField("_setterCache", BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(setterCacheField);
-
-        var setterCache = setterCacheField!.GetValue(null);
-        Assert.NotNull(setterCache);
-
-        // Check if it's a BoundedCache by looking for the Clear method
-        var clearMethod = setterCache!.GetType().GetMethod("Clear");
         Assert.NotNull(clearMethod);
     }
 
@@ -162,12 +165,12 @@ public class DataReaderMapperCacheBoundingTests
 
     private static object BuildPlanCacheKey<T>(DbDataReader templateReader, MapperOptions options)
     {
-        var schemaHashMethod = typeof(DataReaderMapper).GetMethod(
-                                   "BuildSchemaHash",
-                                   BindingFlags.NonPublic | BindingFlags.Static)
-                               ?? throw new InvalidOperationException("BuildSchemaHash not found");
+        var schemaShapeMethod = typeof(DataReaderMapper).GetMethod(
+                                     "BuildSchemaShape",
+                                     BindingFlags.NonPublic | BindingFlags.Static)
+                                 ?? throw new InvalidOperationException("BuildSchemaShape not found");
 
-        var schemaHash = (long)schemaHashMethod.Invoke(null, new object[] { templateReader, options })!;
+        var shape = schemaShapeMethod.Invoke(null, new object?[] { templateReader, options, null })!;
 
         var planKeyType = typeof(DataReaderMapper)
                               .GetNestedType("PlanCacheKey", BindingFlags.NonPublic)
@@ -175,7 +178,7 @@ public class DataReaderMapperCacheBoundingTests
 
         return Activator.CreateInstance(
             planKeyType,
-            new object[] { typeof(T), schemaHash, options.ColumnsOnly, options.EnumMode })!;
+            new object[] { typeof(T), shape, options.ColumnsOnly, options.EnumMode })!;
     }
 
     private static object? GetPlanEntry(object planCacheKey)
