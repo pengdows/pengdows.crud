@@ -94,3 +94,31 @@ pengdows.crud.configuration.IDatabaseContextConfiguration.SessionSettingsMode.se
 pengdows.crud.enums.SessionSettingsMode
 pengdows.crud.enums.SessionSettingsMode.Normal = 0 -> pengdows.crud.enums.SessionSettingsMode
 pengdows.crud.enums.SessionSettingsMode.Paranoid = 1 -> pengdows.crud.enums.SessionSettingsMode
+pengdows.crud.IRetryContext
+pengdows.crud.IRetryContext.IsCompleted.get -> bool
+pengdows.crud.IRetryContext.IsStarted.get -> bool
+pengdows.crud.IRetryContext.Options.get -> pengdows.crud.RetryContextOptions!
+pengdows.crud.IRetryContext.QueuedCommandCount.get -> int
+pengdows.crud.IRetryContext.RetryContextType.get -> pengdows.crud.enums.RetryContextType
+pengdows.crud.IRetryContext.SetRowCountPolicy(pengdows.crud.ISqlContainer! container, pengdows.crud.enums.RowCountPolicy policy) -> void
+pengdows.crud.IRetryContext.StartAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+pengdows.crud.IRetryContext.StopAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+pengdows.crud.RetryContextOptions
+pengdows.crud.RetryContextOptions.RetryContextOptions() -> void
+pengdows.crud.RetryContextOptions.BaseDelay.get -> System.TimeSpan
+pengdows.crud.RetryContextOptions.BaseDelay.init -> void
+pengdows.crud.RetryContextOptions.IsTransientOverride.get -> System.Func<System.Exception!, bool>?
+pengdows.crud.RetryContextOptions.IsTransientOverride.init -> void
+pengdows.crud.RetryContextOptions.MaxAttempts.get -> int
+pengdows.crud.RetryContextOptions.MaxAttempts.init -> void
+pengdows.crud.RetryContextOptions.MaxDelay.get -> System.TimeSpan
+pengdows.crud.RetryContextOptions.MaxDelay.init -> void
+pengdows.crud.RetryContextOptions.MaxElapsedTime.get -> System.TimeSpan?
+pengdows.crud.RetryContextOptions.MaxElapsedTime.init -> void
+pengdows.crud.enums.RetryContextType
+pengdows.crud.enums.RetryContextType.Sequential = 1 -> pengdows.crud.enums.RetryContextType
+pengdows.crud.enums.RetryContextType.Transactional = 0 -> pengdows.crud.enums.RetryContextType
+pengdows.crud.enums.RowCountPolicy
+pengdows.crud.enums.RowCountPolicy.AtLeastOne = 1 -> pengdows.crud.enums.RowCountPolicy
+pengdows.crud.enums.RowCountPolicy.ExactlyOne = 2 -> pengdows.crud.enums.RowCountPolicy
+pengdows.crud.enums.RowCountPolicy.Ignore = 0 -> pengdows.crud.enums.RowCountPolicy

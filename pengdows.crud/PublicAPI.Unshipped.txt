@@ -1,4 +1,23 @@
 #nullable enable
+virtual pengdows.crud.infrastructure.SafeAsyncDisposableBase.ValidateDispose() -> void
+pengdows.crud.RetryContext
+pengdows.crud.RetryContext.RetryContext(pengdows.crud.IDatabaseContext! context, pengdows.crud.enums.RetryContextType retryContextType, pengdows.crud.RetryContextOptions? options = null) -> void
+pengdows.crud.RetryContext.CreateSqlContainer(string? query = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.RetryContext.IsCompleted.get -> bool
+pengdows.crud.RetryContext.IsStarted.get -> bool
+pengdows.crud.RetryContext.Options.get -> pengdows.crud.RetryContextOptions!
+pengdows.crud.RetryContext.QueuedCommandCount.get -> int
+pengdows.crud.RetryContext.RetryContextType.get -> pengdows.crud.enums.RetryContextType
+pengdows.crud.RetryContext.SetRowCountPolicy(pengdows.crud.ISqlContainer! container, pengdows.crud.enums.RowCountPolicy policy) -> void
+pengdows.crud.RetryContext.StartAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+pengdows.crud.RetryContext.StopAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+pengdows.crud.exceptions.RetryOutcomeUnknownException
+pengdows.crud.exceptions.RetryOutcomeUnknownException.RetryOutcomeUnknownException(System.Exception! transientFailure, int attempt) -> void
+pengdows.crud.exceptions.RetryOutcomeUnknownException.Attempt.get -> int
+pengdows.crud.exceptions.RowCountPolicyViolationException
+pengdows.crud.exceptions.RowCountPolicyViolationException.RowCountPolicyViolationException(pengdows.crud.enums.RowCountPolicy policy, int actualRowsAffected) -> void
+pengdows.crud.exceptions.RowCountPolicyViolationException.ActualRowsAffected.get -> int
+pengdows.crud.exceptions.RowCountPolicyViolationException.Policy.get -> pengdows.crud.enums.RowCountPolicy
 pengdows.crud.configuration.DatabaseProviderConfig.AssemblySha256.get -> string!
 pengdows.crud.configuration.DatabaseProviderConfig.AssemblySha256.set -> void
 override pengdows.crud.DatabaseContext.ValidateCanCreateContainer() -> void

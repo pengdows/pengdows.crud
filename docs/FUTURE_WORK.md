@@ -2404,6 +2404,12 @@ Maintainer direction (2026-10-13): Microsoft.Data.Sqlite is the SQLite provider 
 
 ## RetryContext Subsystem (Governor-Aware Resilient Execution)
 
+**Current 3.0 implementation:** RetryContext queues SQL containers and executes them in either
+per-command Sequential transactions or one atomic Transactional transaction. Its current retry,
+cancellation, ownership, and outcome-unknown rules are documented in
+[`planning/retry-context-design.md`](planning/retry-context-design.md). The notes below retain the
+earlier proposal for historical context.
+
 **3.0 only.** `RetryContext` does not exist on 2.0.x (no such type in `pengdows.crud` or `pengdows.crud.abstractions` on
 2.0.6) and is out of scope for 2.0.x (maintainer decision, "Enforcement" above). The design below is the 3.0 design.
 

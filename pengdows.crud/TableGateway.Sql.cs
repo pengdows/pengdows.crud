@@ -428,6 +428,16 @@ public partial class TableGateway<TEntity, TRowID>
     private CachedContainerTemplates BuildCachedContainerTemplatesForDialect(ISqlDialect dialect,
         IDatabaseContext context)
     {
+        // These templates are pure dialect-scoped SQL/parameter-shape artifacts, cached once per dialect for
+        // this TableGateway instance's lifetime and never executed themselves: every real per-call use clones
+        // from them. If the context that triggers this one-time build is a RetryContext, priming against it
+        // directly would queue these throwaway samples into its retry queue as if they were real commands.
+        // Unwrap to the RetryContext's plain wrapped context, which has no such side effect.
+        if (context is RetryContext retryContext)
+        {
+            context = retryContext.WrappedContext;
+        }
+
         // Build pre-configured containers with parameters for common operations
         var templates = new CachedContainerTemplates();
 

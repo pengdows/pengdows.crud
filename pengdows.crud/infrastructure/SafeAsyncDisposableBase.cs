@@ -33,6 +33,7 @@ public abstract class SafeAsyncDisposableBase : ISafeAsyncDisposableBase, IDispo
 
     public void Dispose()
     {
+        ValidateDispose();
         if (!TryBeginDispose())
         {
             return;
@@ -77,6 +78,7 @@ public abstract class SafeAsyncDisposableBase : ISafeAsyncDisposableBase, IDispo
 
     public async ValueTask DisposeAsync()
     {
+        ValidateDispose();
         if (!TryBeginDispose())
         {
             return;
@@ -146,6 +148,11 @@ public abstract class SafeAsyncDisposableBase : ISafeAsyncDisposableBase, IDispo
 
     /// <summary>Optional visibility hook for secondary cleanup exceptions that are suppressed. Default no-op.</summary>
     protected virtual void OnDisposeException(Exception ex, string phase)
+    {
+    }
+
+    /// <summary>Validate that disposal is currently safe before marking the object disposed.</summary>
+    protected virtual void ValidateDispose()
     {
     }
 
