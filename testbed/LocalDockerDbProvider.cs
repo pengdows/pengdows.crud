@@ -19,7 +19,7 @@
 //         _typeMap = null;
 //     }
 //
-//     public IDatabaseContext Get(string key) => key switch
+//     public IExecutionContext Get(string key) => key switch
 //     {
 //         "PostgreSQL" => new DatabaseContext(
 //             "Host=localhost;Port=5432;Username=postgres;Password=mysecretpassword;Database=postgres;",

@@ -82,7 +82,7 @@ public class CockroachDbTestContainer : TestContainer
         $"Host=localhost;Port={_sqlPort};Username=root;Database={_database};SSL Mode=disable;" +
         "Timeout=30;CommandTimeout=60;";
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         // Timeout=30;CommandTimeout=60 matches YugabyteTestContainer's explicit values (its
         // direct architectural sibling here -- both are distributed-consensus databases on the
@@ -94,7 +94,7 @@ public class CockroachDbTestContainer : TestContainer
         // attempt" failure observed under heavy parallel Docker load (12 providers' containers
         // competing for CPU) running this exact test suite.
         var ctx = new DatabaseContext(ConnectionString, NpgsqlFactory.Instance);
-        return Task.FromResult<IDatabaseContext>(ctx);
+        return Task.FromResult<IExecutionContext>(ctx);
     }
 
     protected override async ValueTask DisposeAsyncCore()

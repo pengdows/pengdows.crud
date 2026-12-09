@@ -23,7 +23,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
         return new[] { SupportedDatabase.PostgreSql };
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         // Create test tables with PostgreSQL-specific features
         await CreateProductTableWithJsonbAsync(context);
@@ -290,7 +290,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
 
     // Helper methods for test data setup
 
-    private async Task CreateProductTableWithJsonbAsync(IDatabaseContext context)
+    private async Task CreateProductTableWithJsonbAsync(IExecutionContext context)
     {
         await using var container = context.CreateSqlContainer(@"
             CREATE TABLE IF NOT EXISTS products (
@@ -302,7 +302,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
         await container.ExecuteNonQueryAsync();
     }
 
-    private async Task CreateArticleTableWithFullTextSearchAsync(IDatabaseContext context)
+    private async Task CreateArticleTableWithFullTextSearchAsync(IExecutionContext context)
     {
         await using var container = context.CreateSqlContainer(@"
             CREATE TABLE IF NOT EXISTS articles (
@@ -316,7 +316,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
         await container.ExecuteNonQueryAsync();
     }
 
-    private async Task CreateTaggedItemTableWithArraysAsync(IDatabaseContext context)
+    private async Task CreateTaggedItemTableWithArraysAsync(IExecutionContext context)
     {
         await using var container = context.CreateSqlContainer(@"
             CREATE TABLE IF NOT EXISTS tagged_items (
@@ -329,7 +329,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
         await container.ExecuteNonQueryAsync();
     }
 
-    private async Task InsertProductsWithJsonbAsync(IDatabaseContext context)
+    private async Task InsertProductsWithJsonbAsync(IExecutionContext context)
     {
         var products = new[]
         {
@@ -354,7 +354,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
         }
     }
 
-    private async Task InsertProductsWithComplexJsonbAsync(IDatabaseContext context)
+    private async Task InsertProductsWithComplexJsonbAsync(IExecutionContext context)
     {
         var complexProduct = @"{
             ""brand"": ""Apple"",
@@ -379,7 +379,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
         await container.ExecuteNonQueryAsync();
     }
 
-    private async Task InsertTaggedItemsAsync(IDatabaseContext context)
+    private async Task InsertTaggedItemsAsync(IExecutionContext context)
     {
         var items = new[]
         {
@@ -404,7 +404,7 @@ public class PostgreSQLFeatureTests : DatabaseTestBase
         }
     }
 
-    private async Task InsertArticlesWithFullTextAsync(IDatabaseContext context)
+    private async Task InsertArticlesWithFullTextAsync(IExecutionContext context)
     {
         var articles = new[]
         {

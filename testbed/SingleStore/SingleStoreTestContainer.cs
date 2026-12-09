@@ -101,14 +101,14 @@ public class SingleStoreTestContainer : TestContainer
             $@"Server=localhost;Port={hostPort};Database={_database};User ID={Username};Password={_password};AllowPublicKeyRetrieval=True;SslMode=None;";
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
             throw new InvalidOperationException("Container not started yet.");
         }
 
-        return Task.FromResult<IDatabaseContext>(
+        return Task.FromResult<IExecutionContext>(
             new DatabaseContext(_connectionString, MySqlConnectorFactory.Instance, new TypeMapRegistry()));
     }
 

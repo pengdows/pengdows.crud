@@ -12,7 +12,7 @@ namespace pengdows.crud.IntegrationTests.ErrorHandling;
 /// Live integration coverage for the transient/connection exception categories that
 /// ConstraintViolationTests does not exercise: connection failures today, with
 /// CommandTimeoutException/DeadlockException/SerializationConflictException following in the
-/// same file. Each test builds a SEPARATE, deliberately-broken IDatabaseContext (never touching
+/// same file. Each test builds a SEPARATE, deliberately-broken IExecutionContext (never touching
 /// the shared per-provider context) so a real ADO.NET provider produces a real, unmocked
 /// exception that must survive pengdows.crud's translation layer.
 /// </summary>
@@ -67,7 +67,7 @@ public class TransientErrorTests : DatabaseTestBase
     // Per-provider "point at something that can't answer" context builders
     // =========================================================================
 
-    private static IDatabaseContext BuildUnreachableContext(SupportedDatabase provider, IDatabaseContext context)
+    private static IExecutionContext BuildUnreachableContext(SupportedDatabase provider, IExecutionContext context)
     {
         // Sqlite/DuckDB are embedded, file-based engines with no TCP concept — their closest
         // analog to a connection failure is a file-open failure against an unwritable path.
@@ -166,7 +166,7 @@ public class TransientErrorTests : DatabaseTestBase
         };
     }
 
-    private static IDatabaseContext BuildUnreachableDb2Context(string rawCs)
+    private static IExecutionContext BuildUnreachableDb2Context(string rawCs)
     {
         // No native-library bootstrap needed here: this test only ever runs after the fixture
         // has already constructed a real Db2 context for this test class's provider list (Db2

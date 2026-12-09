@@ -70,7 +70,7 @@ column/parameter ordering — see "Ordinal ordering" below.
 **Column names in custom SQL.** Rather than repeating a `[Column]` name as a string, ask for it by
 property: `ColumnName(nameof(Order.CustomerId))` on a gateway (`ITableGateway`/`IPrimaryKeyTableGateway`)
 returns `"customer_id"` for that gateway's entity, and `ctx.ColumnName<Customer>(nameof(Customer.Name))`
-(an extension on `IDatabaseContext`, so transactions too) does the same for any entity, registering it
+(an extension on `IExecutionContext`, so transactions too) does the same for any entity, registering it
 on first use. The result is unquoted: wrap it for the container's context,
 `sc.WrapObjectName("o." + ColumnName(nameof(Order.CustomerId)))`. An unknown property or one without
 `[Column]` throws `ArgumentException`, and property names are case-sensitive. Inherited mapped

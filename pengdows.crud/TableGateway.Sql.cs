@@ -426,7 +426,7 @@ public partial class TableGateway<TEntity, TRowID>
     }
 
     private CachedContainerTemplates BuildCachedContainerTemplatesForDialect(ISqlDialect dialect,
-        IDatabaseContext context)
+        IExecutionContext context)
     {
         // These templates are pure dialect-scoped SQL/parameter-shape artifacts, cached once per dialect for
         // this TableGateway instance's lifetime and never executed themselves: every real per-call use clones
@@ -485,7 +485,7 @@ public partial class TableGateway<TEntity, TRowID>
         return templates;
     }
 
-    private CachedContainerTemplates GetContainerTemplatesForDialect(ISqlDialect dialect, IDatabaseContext context)
+    private CachedContainerTemplates GetContainerTemplatesForDialect(ISqlDialect dialect, IExecutionContext context)
     {
         // Fast path first: GetValue allocates its factory delegate (and closure) even on a hit.
         if (_containersByDialect.TryGetValue(dialect, out var cached) && cached.IsValueCreated)
@@ -497,7 +497,7 @@ public partial class TableGateway<TEntity, TRowID>
     }
 
     // Separate from GetContainerTemplatesForDialect so its closure isn't allocated on a cache hit.
-    private CachedContainerTemplates AddContainerTemplatesForDialect(ISqlDialect dialect, IDatabaseContext context)
+    private CachedContainerTemplates AddContainerTemplatesForDialect(ISqlDialect dialect, IExecutionContext context)
     {
         try
         {

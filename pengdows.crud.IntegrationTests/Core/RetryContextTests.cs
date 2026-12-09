@@ -24,7 +24,7 @@ public class RetryContextTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var tableCreator = new TestTableCreator(context);
         await tableCreator.CreateTestTableAsync();
@@ -92,7 +92,7 @@ public class RetryContextTests : DatabaseTestBase
         });
     }
 
-    private static async Task<int> CountTestRows(IDatabaseContext context)
+    private static async Task<int> CountTestRows(IExecutionContext context)
     {
         await using var sc = context.CreateSqlContainer();
         sc.Query.Append("SELECT COUNT(*) FROM ").Append(context.WrapObjectName("test_table"));

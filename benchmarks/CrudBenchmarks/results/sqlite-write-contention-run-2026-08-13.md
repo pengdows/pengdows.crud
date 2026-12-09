@@ -240,7 +240,7 @@ Full histograms: `SQLiteWriteContentionBenchmarks-Dapper-tx-latency.md` and
 BenchmarkDotNet's `WriteStorm_Pengdows` mean is noisy by nature (only 5 post-warmup
 iterations, with real warmup/JIT/OS-scheduling swings — see the note on StdDev above and in
 the original write-up). `pengdows.crud`'s own `PoolGovernor` telemetry, captured via
-`IDatabaseContext.Metrics` across every single write-slot acquisition during the run (not
+`IExecutionContext.Metrics` across every single write-slot acquisition during the run (not
 just 5 outer samples), gives a far larger and steadier picture of the same benchmark
 (`SQLiteWriteContentionBenchmarks-pengdows-metrics.md`, writer role, 2026-08-27 run):
 
@@ -261,7 +261,7 @@ in an orderly, zero-timeout queue, averaging 52 ms. That is a steadier and more 
 than "BenchmarkDotNet mean ≈ 75-107 ms, high variance" — the variance lives in the outer
 process/JIT/OS layer that BenchmarkDotNet measures, not in the governor's own behavior, which
 this telemetry shows is consistent. There is no equivalent internal-telemetry number for
-Dapper/EF, since neither ever touches an `IDatabaseContext` — their side of the comparison
+Dapper/EF, since neither ever touches an `IExecutionContext` — their side of the comparison
 rests on the histogram evidence above instead.
 
 ## 2026-08-27 follow-up — the correctness-artifact fix surfaced a bigger problem: three different answers for the same benchmark

@@ -18,10 +18,10 @@ public sealed class DataTypesSchemaProbeTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
-    protected override Task CleanupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task CleanupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]

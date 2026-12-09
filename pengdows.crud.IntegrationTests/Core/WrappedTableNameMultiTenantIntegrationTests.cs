@@ -31,9 +31,9 @@ public class WrappedTableNameMultiTenantIntegrationTests : IAsyncLifetime
 
     private readonly ITestOutputHelper _output;
     private readonly IntegrationTestFixture _fixture;
-    private IDatabaseContext? _postgres;
+    private IExecutionContext? _postgres;
     private IsolatedSqliteDatabase? _sqliteDatabase;
-    private IDatabaseContext? _sqlite;
+    private IExecutionContext? _sqlite;
 
     public WrappedTableNameMultiTenantIntegrationTests(ITestOutputHelper output, IntegrationTestFixture fixture)
     {
@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS {TableName} (
 
     private static async Task RoundTripAsync(
         TableGateway<NamespaceProbeEntity, long> gateway,
-        IDatabaseContext context,
+        IExecutionContext context,
         long id,
         string tenantTag,
         bool expectSchemaQualified)

@@ -17,7 +17,7 @@ public class ProductDetectionTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]

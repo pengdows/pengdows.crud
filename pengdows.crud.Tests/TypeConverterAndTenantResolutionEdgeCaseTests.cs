@@ -63,7 +63,7 @@ public class TypeConverterAndTenantResolutionEdgeCaseTests
     [Fact]
     public void TenantContextRegistry_CatchesDisposeFailures_OnInvalidateAndShutdown()
     {
-        var context = new Mock<IDatabaseContext>();
+        var context = new Mock<IExecutionContext>();
         context.Setup(c => c.Dispose()).Throws(new InvalidOperationException("dispose-fail"));
         context.Setup(c => c.DisposeAsync()).Returns(ValueTask.CompletedTask);
 
@@ -232,14 +232,14 @@ public class TypeConverterAndTenantResolutionEdgeCaseTests
 
     private sealed class FixedContextFactory : IDatabaseContextFactory
     {
-        private readonly IDatabaseContext _context;
+        private readonly IExecutionContext _context;
 
-        public FixedContextFactory(IDatabaseContext context)
+        public FixedContextFactory(IExecutionContext context)
         {
             _context = context;
         }
 
-        public IDatabaseContext Create(
+        public IExecutionContext Create(
             IDatabaseContextConfiguration configuration,
             DbProviderFactory factory,
             Microsoft.Extensions.Logging.ILoggerFactory loggerFactory)

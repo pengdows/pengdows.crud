@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,13 +22,16 @@ namespace pengdows.crud.Tests;
 [Collection("SqliteSerial")]
 public class SingleConnectionReadDuringTransactionTests
 {
-    private static DatabaseContext FakeSingleConnectionContext() =>
+    private static DatabaseContext FakeSingleConnectionContext(fakeDbFactory? factory = null) =>
         new(new DatabaseContextConfiguration
             {
                 ConnectionString = "Data Source=:memory:;EmulatedProduct=Sqlite",
                 DbMode = DbMode.SingleConnection
             },
-            new fakeDbFactory(SupportedDatabase.Sqlite), NullLoggerFactory.Instance);
+            factory ?? new fakeDbFactory(SupportedDatabase.Sqlite), NullLoggerFactory.Instance);
+
+    private static bool ReaderReached(fakeDbFactory factory, string sql) =>
+        factory.CreatedConnections.Any(c => c.ExecutedReaderCommands.Any(cmd => cmd.CommandText == sql));
 
     [Fact]
     public async Task PlainRead_WhileTransactionOpen_IsRejected()
@@ -57,30 +61,38 @@ public class SingleConnectionReadDuringTransactionTests
     [Fact]
     public async Task ReadThroughTheTransaction_Works()
     {
-        await using var context = FakeSingleConnectionContext();
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        await using var context = FakeSingleConnectionContext(factory);
         await using var tx = await context.BeginTransactionAsync();
 
         await using var sc = tx.CreateSqlContainer("SELECT 1");
         await using (var reader = await sc.ExecuteReaderAsync())
         {
+            Assert.NotNull(reader);
         }
 
         await tx.CommitAsync();
+
+        Assert.True(tx.WasCommitted);
+        Assert.True(ReaderReached(factory, "SELECT 1"));
     }
 
     [Fact]
     public async Task PlainRead_AfterTransactionCompletes_Works()
     {
-        await using var context = FakeSingleConnectionContext();
-        await using (var tx = await context.BeginTransactionAsync())
-        {
-            await tx.RollbackAsync();
-        }
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        await using var context = FakeSingleConnectionContext(factory);
+        await using var tx = await context.BeginTransactionAsync();
+        await tx.RollbackAsync();
 
         await using var sc = context.CreateSqlContainer("SELECT 1");
         await using (var reader = await sc.ExecuteReaderAsync())
         {
+            Assert.NotNull(reader);
         }
+
+        Assert.True(tx.WasRolledBack);
+        Assert.True(ReaderReached(factory, "SELECT 1"));
     }
 
     [Fact]
@@ -102,19 +114,23 @@ public class SingleConnectionReadDuringTransactionTests
     [Fact]
     public async Task StandardMode_PlainRead_WhileTransactionOpen_IsUnaffected()
     {
+        var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
         await using var context = new DatabaseContext(
             new DatabaseContextConfiguration
             {
                 ConnectionString = "Host=localhost;EmulatedProduct=PostgreSql",
                 DbMode = DbMode.Standard
             },
-            new fakeDbFactory(SupportedDatabase.PostgreSql), NullLoggerFactory.Instance);
+            factory, NullLoggerFactory.Instance);
         await using var tx = await context.BeginTransactionAsync();
 
         await using var sc = context.CreateSqlContainer("SELECT 1");
         await using (var reader = await sc.ExecuteReaderAsync())
         {
+            Assert.NotNull(reader);
         }
+
+        Assert.True(ReaderReached(factory, "SELECT 1"));
     }
 
     // Real SQLite: the rejection replaces the provider's own "Execute requires the command to have

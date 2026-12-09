@@ -45,7 +45,7 @@ public class BatchAuditResolutionTests
 
     private static readonly DateTime FixedUtcNow = new(2026, 1, 15, 12, 0, 0, DateTimeKind.Utc);
 
-    private static IDatabaseContext CreateContext(SupportedDatabase db)
+    private static IExecutionContext CreateContext(SupportedDatabase db)
     {
         var factory = new fakeDbFactory(db);
         return new DatabaseContext($"Host=localhost;EmulatedProduct={db}", factory);

@@ -45,7 +45,7 @@ public abstract class ContextBase : SafeAsyncDisposableBase
     public ISqlContainer CreateSqlContainer(string? query = null)
     {
         ValidateCanCreateContainer();
-        return SqlContainer.Create((IDatabaseContext)this, query, ResolveSqlContainerLogger());
+        return SqlContainer.Create((IExecutionContext)this, query, ResolveSqlContainerLogger());
     }
 
     /// <inheritdoc/>

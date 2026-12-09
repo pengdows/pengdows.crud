@@ -13,7 +13,7 @@ namespace pengdows.crud;
 /// Handles parameter creation, connection lifetime, quoting logic,
 /// transaction configuration, and dialect-specific behavior.
 /// </summary>
-public interface IDatabaseContext : ISafeAsyncDisposableBase
+public interface IExecutionContext : ISafeAsyncDisposableBase
 {
     /// <summary>
     /// Which DbMode this connection is using (e.g., standard, single-connection).
@@ -45,7 +45,7 @@ public interface IDatabaseContext : ISafeAsyncDisposableBase
     /// When available, provides better performance through shared prepared statement caching.
     /// Null if using traditional DbProviderFactory approach.
     /// </summary>
-    [Obsolete("IDatabaseContext.DataSource bypasses pengdows.crud connection governance and is removed in 3.0; use the context execution APIs instead.", false)]
+    [Obsolete("IExecutionContext.DataSource bypasses pengdows.crud connection governance and is removed in 3.0; use the context execution APIs instead.", false)]
     DbDataSource? DataSource { get; }
 
     /// <summary>

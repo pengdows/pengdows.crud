@@ -44,7 +44,7 @@ namespace pengdows.crud;
 public partial class TableGateway<TEntity, TRowID>
 {
     /// <inheritdoc/>
-    public async ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null,
+    public async ValueTask<int> UpsertAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entity == null)
@@ -95,7 +95,7 @@ public partial class TableGateway<TEntity, TRowID>
     }
 
     /// <inheritdoc/>
-    public ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null)
+    public ISqlContainer BuildUpsert(TEntity entity, IExecutionContext? context = null)
     {
         if (entity == null)
         {
@@ -135,7 +135,7 @@ public partial class TableGateway<TEntity, TRowID>
         throw new NotSupportedException(UpsertNoWritableKeyMessage);
     }
 
-    private ISqlContainer BuildUpsertOnConflict(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildUpsertOnConflict(TEntity entity, IExecutionContext context)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -204,7 +204,7 @@ public partial class TableGateway<TEntity, TRowID>
         }
     }
 
-    private ISqlContainer BuildUpsertOnDuplicate(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildUpsertOnDuplicate(TEntity entity, IExecutionContext context)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -271,7 +271,7 @@ public partial class TableGateway<TEntity, TRowID>
         }
     }
 
-    private ISqlContainer BuildUpsertMerge(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildUpsertMerge(TEntity entity, IExecutionContext context)
     {
         var ctx = context ?? _context;
         if (!GetDialect(ctx).EmitsAnsiMergeSyntax())
@@ -413,7 +413,7 @@ public partial class TableGateway<TEntity, TRowID>
         }
     }
 
-    private ISqlContainer BuildFirebirdMergeUpsert(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildFirebirdMergeUpsert(TEntity entity, IExecutionContext context)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);

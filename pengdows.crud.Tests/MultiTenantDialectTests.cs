@@ -247,7 +247,7 @@ public class MultiTenantDialectTests
     }
 
     [Fact]
-    public void IDatabaseContext_MakeParameterName_IsCorrectAlternative()
+    public void IExecutionContext_MakeParameterName_IsCorrectAlternative()
     {
         // Confirm the correct alternative is accessible on the context.
         using var ctx = MakeSqliteContext();

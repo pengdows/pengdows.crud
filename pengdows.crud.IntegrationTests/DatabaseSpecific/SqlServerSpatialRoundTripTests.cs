@@ -26,7 +26,7 @@ public sealed class SqlServerSpatialRoundTripTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => new[] { SupportedDatabase.SqlServer };
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, Table);
         await using var create = context.CreateSqlContainer(
@@ -103,7 +103,7 @@ public sealed class SqlServerSpatialRoundTripTests : DatabaseTestBase
         });
     }
 
-    private static async Task AssertStoredAsync(IDatabaseContext context, int id, string text, int srid, bool valid,
+    private static async Task AssertStoredAsync(IExecutionContext context, int id, string text, int srid, bool valid,
         double? area, int? geographySrid)
     {
         await using var check = context.CreateSqlContainer(

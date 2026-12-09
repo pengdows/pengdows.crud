@@ -8,7 +8,7 @@ namespace testbed.Yugabyte;
 
 public class YugabyteTestProvider : TestProvider
 {
-    public YugabyteTestProvider(IDatabaseContext context, IServiceProvider serviceProvider) : base(context,
+    public YugabyteTestProvider(IExecutionContext context, IServiceProvider serviceProvider) : base(context,
         serviceProvider)
     {
     }

@@ -423,5 +423,5 @@ public interface ISqlContainer : ISafeAsyncDisposableBase
     /// </summary>
     /// <param name="context">The database context to use for the cloned container. If null, uses the original context.</param>
     /// <returns>A cloned container with the specified context, ready for parameter value updates.</returns>
-    ISqlContainer Clone(IDatabaseContext? context);
+    ISqlContainer Clone(IExecutionContext? context);
 }

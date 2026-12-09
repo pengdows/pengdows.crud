@@ -9,7 +9,7 @@
 //   dialect, tableInfo, caches), audit handling, and DataReader mapping.
 // - This partial contains:
 //   * Static initialization and TRowID type validation
-//   * Constructor that takes IDatabaseContext and optional IAuditValueResolver
+//   * Constructor that takes IExecutionContext and optional IAuditValueResolver
 //   * Per-dialect ConditionalWeakTable caches for binders, SQL templates, and containers
 //   * Create, Retrieve-by-id, and Delete operations
 // - Partial class structure:
@@ -126,7 +126,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
 
     // Unified constructor accepting optional audit resolver and optional logger (by name)
-    public TableGateway(IDatabaseContext databaseContext,
+    public TableGateway(IExecutionContext databaseContext,
         IAuditValueResolver? auditValueResolver = null,
         EnumParseFailureMode enumParseBehavior = EnumParseFailureMode.Throw,
         ILogger? logger = null)
@@ -144,11 +144,11 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null) =>
+    public ValueTask<bool> CreateAsync(TEntity entity, IExecutionContext? context = null) =>
         CreateAsync(entity, context, CancellationToken.None);
 
     /// <inheritdoc/>
-    public ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null,
+    public ValueTask<bool> CreateAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         // Synchronous dispatch, so the common RETURNING/OUTPUT path runs in its own small async method:
@@ -183,7 +183,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     // TYPE-020: the first write on a context learns the table's declared column types first.
-    private async ValueTask<bool> CreateAfterDeclaredTypesAsync(TEntity entity, IDatabaseContext ctx,
+    private async ValueTask<bool> CreateAfterDeclaredTypesAsync(TEntity entity, IExecutionContext ctx,
         CancellationToken cancellationToken)
     {
         await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false);
@@ -191,7 +191,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     // RETURNING/OUTPUT: the INSERT reports the id itself (Postgres, SQL Server, SQLite, ...).
-    private async ValueTask<bool> CreateWithReturningAsync(TEntity entity, IDatabaseContext ctx, ISqlDialect dialect,
+    private async ValueTask<bool> CreateWithReturningAsync(TEntity entity, IExecutionContext ctx, ISqlDialect dialect,
         CancellationToken cancellationToken)
     {
         // Building the INSERT sets audit fields; restore them if the INSERT never succeeds. Once it has,
@@ -228,7 +228,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
             if (generatedId != null && generatedId != DBNull.Value)
             {
-                var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn!.PropertyInfo.PropertyType);
+                var converted = pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(generatedId, _idColumn!.PropertyInfo.PropertyType);
                 SetColumnValue(_idColumn, entity, converted);
                 return true;
             }
@@ -250,7 +250,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     // Every generated-key plan but RETURNING/OUTPUT (CreateWithReturningAsync).
-    private async ValueTask<bool> CreateCoreAsync(TEntity entity, IDatabaseContext? context,
+    private async ValueTask<bool> CreateCoreAsync(TEntity entity, IExecutionContext? context,
         CancellationToken cancellationToken)
     {
         // See the 2-arg CreateAsync overload above for why this exists (including the
@@ -266,7 +266,7 @@ public partial class TableGateway<TEntity, TRowID> :
         // 1. Handle PREFETCH plans (InterBase)
         //
         // Only prefetch (and overwrite the entity's Id) when the column is NOT client-writable —
-        // see the sibling CreateAsync(TEntity, IDatabaseContext?) overload above for the full
+        // see the sibling CreateAsync(TEntity, IExecutionContext?) overload above for the full
         // rationale (CONFIRMED live via InterBase).
         if (plan == GeneratedKeyPlan.PrefetchSequence && _idColumn != null && !_idColumn.IsIdWritable)
         {
@@ -274,7 +274,7 @@ public partial class TableGateway<TEntity, TRowID> :
             using var seqSc = ctx.CreateSqlContainer(seqQuery);
             // Advancing a sequence is a write: a read-only connection rejects it (pengdows.flatfile).
             var nextVal = await seqSc.ExecuteScalarRequiredAsync<object>(ExecutionType.Write, CommandType.Text, cancellationToken).ConfigureAwait(false);
-            var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(nextVal, _idColumn.PropertyInfo.PropertyType);
+            var converted = pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(nextVal, _idColumn.PropertyInfo.PropertyType);
             SetColumnValue(_idColumn, entity, converted);
 
             await using var sc = BuildCreateWithPrefetchedId(entity, ctx, dialect);
@@ -325,7 +325,7 @@ public partial class TableGateway<TEntity, TRowID> :
             lookupSc.AddParameterWithValue("p1", _tableInfo.CorrelationColumn.DbType, token);
 
             var generatedId = await lookupSc.ExecuteScalarRequiredAsync<object>(ExecutionType.Read, CommandType.Text, cancellationToken).ConfigureAwait(false);
-            var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
+            var converted = pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
             SetColumnValue(_idColumn, entity, converted);
             return true;
         }
@@ -361,7 +361,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
             if (generatedId != null && generatedId != DBNull.Value)
             {
-                var converted = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
+                var converted = pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(generatedId, _idColumn.PropertyInfo.PropertyType);
                 SetColumnValue(_idColumn, entity, converted);
                 return true;
             }
@@ -440,7 +440,7 @@ public partial class TableGateway<TEntity, TRowID> :
     /// </param>
     private async ValueTask<bool> ExecuteReaderInsertedIdAsync(
         TEntity entity,
-        IDatabaseContext ctx,
+        IExecutionContext ctx,
         ISqlDialect dialect,
         bool[] writeSucceeded,
         CancellationToken cancellationToken = default)
@@ -466,7 +466,7 @@ public partial class TableGateway<TEntity, TRowID> :
         if (generatedId is not null && generatedId != DBNull.Value)
         {
             SetColumnValue(_idColumn!, entity,
-                pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, _idColumn!.PropertyInfo.PropertyType));
+                pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(generatedId, _idColumn!.PropertyInfo.PropertyType));
         }
         else
         {
@@ -479,7 +479,7 @@ public partial class TableGateway<TEntity, TRowID> :
     // GEN-001 / CORE-016: a session-scoped id query must run on the connection that ran the INSERT.
     // Inside a caller's transaction that is the transaction's connection (no lease); otherwise one
     // connection is pinned for both commands and released once when the lease is disposed.
-    private static async ValueTask<PinnedConnectionLease?> AcquireGeneratedIdLeaseAsync(IDatabaseContext ctx,
+    private static async ValueTask<PinnedConnectionLease?> AcquireGeneratedIdLeaseAsync(IExecutionContext ctx,
         CancellationToken cancellationToken)
     {
         if (ctx is ITransactionContext || ctx is not IInternalConnectionProvider)
@@ -516,7 +516,7 @@ public partial class TableGateway<TEntity, TRowID> :
         }
     }
 
-    private async Task PopulateGeneratedIdAsync(TEntity entity, IDatabaseContext context,
+    private async Task PopulateGeneratedIdAsync(TEntity entity, IExecutionContext context,
         CancellationToken cancellationToken = default, PinnedConnectionLease? lease = null)
     {
         if (_idColumn == null)
@@ -570,7 +570,7 @@ public partial class TableGateway<TEntity, TRowID> :
                 else
                 {
                     // Convert the ID to the appropriate type and set it on the entity
-                    var convertedId = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(generatedId, targetType);
+                    var convertedId = pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(generatedId, targetType);
                     SetColumnValue(_idColumn, entity, convertedId);
                 }
             }
@@ -596,7 +596,7 @@ public partial class TableGateway<TEntity, TRowID> :
     private const string OracleReturningParameterName = OracleDialect.ReturningParameterName;
 
     /// <inheritdoc/>
-    public ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null)
+    public ISqlContainer BuildCreate(TEntity entity, IExecutionContext? context = null)
     {
         var (sc, _) = PrepareInsertContainer(entity, context, stripPlaceholders: true);
         return sc;
@@ -608,7 +608,7 @@ public partial class TableGateway<TEntity, TRowID> :
     /// template is cloned for better performance. When false, placeholders remain for
     /// BuildCreateWithReturning to replace.
     /// </summary>
-    private (ISqlContainer sc, ISqlDialect dialect) PrepareInsertContainer(TEntity entity, IDatabaseContext? context,
+    private (ISqlContainer sc, ISqlDialect dialect) PrepareInsertContainer(TEntity entity, IExecutionContext? context,
         bool stripPlaceholders, bool returningTemplate = false)
     {
         if (entity == null)
@@ -676,7 +676,7 @@ public partial class TableGateway<TEntity, TRowID> :
     /// even though the column is database-generated (<c>[Id(false)]</c>) and normally left out of
     /// the INSERT. Without it the row got NULL (CONFIRMED live on InterBase, 2026-09-28).
     /// </summary>
-    private ISqlContainer BuildCreateWithPrefetchedId(TEntity entity, IDatabaseContext ctx, ISqlDialect dialect)
+    private ISqlContainer BuildCreateWithPrefetchedId(TEntity entity, IExecutionContext ctx, ISqlDialect dialect)
     {
         MutateEntityForInsert(entity);
 
@@ -698,7 +698,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     private (ISqlContainer sc, ISqlDialect dialect) BuildInsertContainerDirect(
-        TEntity entity, IDatabaseContext ctx, ISqlDialect dialect, CachedSqlTemplates sqlTemplate)
+        TEntity entity, IExecutionContext ctx, ISqlDialect dialect, CachedSqlTemplates sqlTemplate)
     {
         var sc = ctx.CreateSqlContainer();
 
@@ -806,7 +806,7 @@ public partial class TableGateway<TEntity, TRowID> :
     /// <param name="withReturning">Whether to include RETURNING/OUTPUT clause for identity</param>
     /// <param name="context">Database context</param>
     /// <returns>SQL container with INSERT statement</returns>
-    public ISqlContainer BuildCreateWithReturning(TEntity entity, bool withReturning, IDatabaseContext? context = null)
+    public ISqlContainer BuildCreateWithReturning(TEntity entity, bool withReturning, IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -884,7 +884,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public ISqlContainer BuildDelete(TRowID id, IDatabaseContext? context = null)
+    public ISqlContainer BuildDelete(TRowID id, IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -911,7 +911,7 @@ public partial class TableGateway<TEntity, TRowID> :
     /// Builds DELETE SQL directly without using cached container templates.
     /// Used during template initialization to avoid circular dependency.
     /// </summary>
-    private ISqlContainer BuildDeleteDirect(TRowID id, IDatabaseContext? context = null)
+    private ISqlContainer BuildDeleteDirect(TRowID id, IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var sc = ctx.CreateSqlContainer();
@@ -940,7 +940,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> DeleteAsync(TRowID id, IDatabaseContext? context = null,
+    public async ValueTask<int> DeleteAsync(TRowID id, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
@@ -949,7 +949,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public async ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+    public async ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (ids == null)
@@ -1044,7 +1044,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
     /// <inheritdoc/>
     public async IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids,
-        IDatabaseContext? context = null,
+        IExecutionContext? context = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         if (ids == null)
@@ -1072,7 +1072,7 @@ public partial class TableGateway<TEntity, TRowID> :
         }
     }
 
-    private ISqlContainer GetRetrieveContainer(IReadOnlyList<TRowID> list, IDatabaseContext ctx)
+    private ISqlContainer GetRetrieveContainer(IReadOnlyList<TRowID> list, IExecutionContext ctx)
     {
         var dialect = GetDialect(ctx);
 
@@ -1130,7 +1130,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public IReadOnlyList<ISqlContainer> BuildBatchDelete(IEnumerable<TRowID> ids, IDatabaseContext? context = null)
+    public IReadOnlyList<ISqlContainer> BuildBatchDelete(IEnumerable<TRowID> ids, IExecutionContext? context = null)
     {
         if (ids == null)
         {
@@ -1170,7 +1170,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
     /// <inheritdoc/>
     /// <inheritdoc/>
-    public async ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+    public async ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
@@ -1189,18 +1189,18 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public ValueTask<int> DeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+    public ValueTask<int> DeleteAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchDeleteAsync(ids, context, cancellationToken);
 
     /// <inheritdoc/>
-    public ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null,
+    public ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchDeleteAsync(entities, context, cancellationToken);
 
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -1232,7 +1232,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null,
+    public async ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)
@@ -1332,7 +1332,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
 
     /// <inheritdoc/>
-    public async ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IDatabaseContext? context = null,
+    public async ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (objectToRetrieve == null)
@@ -1348,7 +1348,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public async ValueTask<TEntity?> RetrieveOneAsync(TRowID id, IDatabaseContext? context = null,
+    public async ValueTask<TEntity?> RetrieveOneAsync(TRowID id, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
@@ -1371,7 +1371,7 @@ public partial class TableGateway<TEntity, TRowID> :
     /// RetrieveOneAsync with write intent: reads from the writer, never a read replica. Used for the row a versioned
     /// update is based on, so the version it compares against is current.
     /// </summary>
-    internal async ValueTask<TEntity?> RetrieveOneForWriteAsync(TRowID id, IDatabaseContext? context = null,
+    internal async ValueTask<TEntity?> RetrieveOneForWriteAsync(TRowID id, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
@@ -1453,7 +1453,7 @@ public partial class TableGateway<TEntity, TRowID> :
 
 
     /// <inheritdoc/>
-    public ValueTask<int> UpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    public ValueTask<int> UpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
@@ -1461,7 +1461,7 @@ public partial class TableGateway<TEntity, TRowID> :
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IDatabaseContext? context = null,
+    public async ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;

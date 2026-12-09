@@ -89,7 +89,7 @@ A few useful, easy-to-miss members outside the three-tier Build/Load/convenience
   cached WHERE parameter names. It does not clear the per-dialect SQL templates, pre-built containers or compiled binders: those are `ConditionalWeakTable`s keyed by dialect instance and are reclaimed with it. This is gateway-lifetime state, intentionally not tied to any one
   operation context (see `docs/entity-mapping.md`) — call this only after a schema or mapping
   change you know invalidates the cached shapes, not as routine housekeeping.
-- **`IDatabaseContext.GetSupportedIsolationLevels()`**, **`GetBaseSessionSettings()`**, and
+- **`IExecutionContext.GetSupportedIsolationLevels()`**, **`GetBaseSessionSettings()`**, and
   **`GetReadOnlySessionSettings()`** expose the dialect's raw isolation/session-setting data for
   diagnostics and provider-specific integration checks — see
   [`capability-discovery.md`](./capability-discovery.md) for the broader capability-inspection

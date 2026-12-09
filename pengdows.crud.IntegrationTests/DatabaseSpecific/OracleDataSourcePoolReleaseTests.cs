@@ -21,7 +21,7 @@ public sealed class OracleDataSourcePoolReleaseTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => [SupportedDatabase.Oracle];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, "pool_release");
         await using var create = context.CreateSqlContainer(
@@ -36,7 +36,7 @@ public sealed class OracleDataSourcePoolReleaseTests : DatabaseTestBase
         [Column("at", DbType.DateTime)] public DateTime At { get; set; }
     }
 
-    private static async Task<long> SessionsAsync(IDatabaseContext monitor)
+    private static async Task<long> SessionsAsync(IExecutionContext monitor)
     {
         await using var sc = monitor.CreateSqlContainer(
             "SELECT COUNT(*) FROM v$session WHERE username = SYS_CONTEXT('USERENV', 'SESSION_USER')");

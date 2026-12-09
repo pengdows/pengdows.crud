@@ -48,7 +48,7 @@ public class AsyncConnectionAcquisitionRealPostgresTests : DatabaseTestBase
             "PostgreSQL is not enabled for this test run.");
 
         // Reuse the fixture's already-running PostgreSQL Testcontainer's real connection string
-        // (via the same internal accessor SqlContainer itself uses -- IDatabaseContext.ConnectionString
+        // (via the same internal accessor SqlContainer itself uses -- IExecutionContext.ConnectionString
         // is deliberately redacted for display, see SecurityRegressionTests), but build our OWN
         // DatabaseContext with a deliberately single-slot pool so a genuine admission wait occurs.
         var fixtureContext = await Fixture.CreateAdditionalContextAsync(SupportedDatabase.PostgreSql);

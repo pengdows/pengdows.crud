@@ -5,9 +5,9 @@ namespace pengdows.crud;
 
 /// <summary>
 /// Represents an active database transaction. Nested transactions are not supported;
-/// calling <see cref="IDatabaseContext.BeginTransaction"/> on an existing transaction will throw.
+/// calling <see cref="IExecutionContext.BeginTransaction"/> on an existing transaction will throw.
 /// </summary>
-public interface ITransactionContext : IDatabaseContext
+public interface ITransactionContext : IExecutionContext
 {
     /// <summary>
     /// Identifier for the current transaction.

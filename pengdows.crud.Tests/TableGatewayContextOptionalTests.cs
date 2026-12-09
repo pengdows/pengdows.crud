@@ -18,7 +18,7 @@ public class TableGatewayContextOptionalTests
         {
             foreach (var parameter in method.GetParameters())
             {
-                if (typeof(IDatabaseContext).IsAssignableFrom(parameter.ParameterType))
+                if (typeof(IExecutionContext).IsAssignableFrom(parameter.ParameterType))
                 {
                     Assert.True(parameter.IsOptional,
                         $"Expected optional context parameter on {method.Name} but found required.");
@@ -41,7 +41,7 @@ public class TableGatewayContextOptionalTests
         {
             foreach (var parameter in method.GetParameters())
             {
-                if (typeof(IDatabaseContext).IsAssignableFrom(parameter.ParameterType))
+                if (typeof(IExecutionContext).IsAssignableFrom(parameter.ParameterType))
                 {
                     Assert.True(parameter.IsOptional,
                         $"Expected optional context parameter on {method.Name} but found required.");

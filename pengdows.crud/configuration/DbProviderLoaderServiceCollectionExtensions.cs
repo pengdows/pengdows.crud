@@ -28,15 +28,14 @@ public static class DbProviderLoaderServiceCollectionExtensions
     /// </param>
     /// <param name="logger">
     /// Optional logger for provider-loading diagnostics. Runs at DI composition time — before
-    /// the service provider is built — so a resolved <c>ILogger&lt;DbProviderLoader&gt;</c> is
-    /// never available here; defaults to <see cref="NullLogger{T}.Instance"/> when omitted.
+    /// the service provider is built — so a resolved logger is
+    /// never available here; defaults to <see cref="NullLogger.Instance"/> when omitted.
     /// </param>
     /// <returns><paramref name="services"/>, for chaining.</returns>
-#pragma warning disable CS0618 // DbProviderLoader is deprecated and internal in 3.0; this method is its only caller.
     public static IServiceCollection AddDbProviderLoading(
         this IServiceCollection services,
         IConfiguration configuration,
-        ILogger<DbProviderLoader>? logger = null)
+        ILogger? logger = null)
     {
         if (services == null)
         {
@@ -48,10 +47,9 @@ public static class DbProviderLoaderServiceCollectionExtensions
             throw new ArgumentNullException(nameof(configuration));
         }
 
-        var loader = new DbProviderLoader(configuration, logger ?? NullLogger<DbProviderLoader>.Instance);
+        var loader = new DbProviderLoader(configuration, logger ?? NullLogger.Instance);
         loader.LoadAndRegisterProviders(services);
 
         return services;
     }
-#pragma warning restore CS0618
 }

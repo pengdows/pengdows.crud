@@ -39,7 +39,7 @@ public class ConcurrencyConflictTests : DatabaseTestBase
             .Concat(DatabaseFamilies.MySql);
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var sql = provider switch
         {

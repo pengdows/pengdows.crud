@@ -130,7 +130,7 @@ public class AuditOpportunityBenchmarks
     }
 
     [Benchmark]
-    public int ConvertWithCache() => (int)pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(42L, typeof(int));
+    public int ConvertWithCache() => (int)pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(42L, typeof(int));
 
     // The two parts of a batch update's per-cell work, measured apart from the SQL they feed.
     private static readonly (DbType Type, Func<AuditRow, object?> Value)[] Cells =

@@ -140,7 +140,7 @@ public class BuildWrappedTableNameTests
     // the gateway's own _dialect) instead of BuildWrappedTableName(ctx.Dialect) — the pattern
     // every other SQL-building method in BaseTableGateway/TableGateway already uses. A gateway
     // constructed against one dialect but called with a context for a different dialect (the
-    // documented purpose of the trailing IDatabaseContext? parameter) silently emitted a COUNT
+    // documented purpose of the trailing IExecutionContext? parameter) silently emitted a COUNT
     // statement whose table name matched the *constructor's* dialect instead of the passed one.
     // Column identifiers were already correctly wrapped via sc.WrapObjectName(column), which
     // resolves against the passed context — only the table name itself was stale. Verified here

@@ -263,7 +263,7 @@ public partial class DatabaseContext
             cancellationToken.ThrowIfCancellationRequested();
 
             _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
-            _logger = _loggerFactory.CreateLogger<IDatabaseContext>();
+            _logger = _loggerFactory.CreateLogger<IExecutionContext>();
             TypeCoercionHelper.SetLoggerIfUnset(_loggerFactory.CreateLogger(nameof(TypeCoercionHelper)));
 
             var normalizedReadWriteMode = configuration.ReadWriteMode;
@@ -338,9 +338,12 @@ public partial class DatabaseContext
             _poolAcquireTimeout = configuration.PoolAcquireTimeout;
             _modeLockTimeout = configuration.ModeLockTimeout;
             _enableSingleWriterFairness = configuration.EnableSingleWriterFairness;
-            // null keeps 2.0.5's best-effort behavior for every context on 2.0.x.
-            _sessionInitializationFailureMode =
-                configuration.SessionInitializationFailureMode ?? SessionInitializationFailureMode.BestEffort;
+            // null means FailClosed for a read-only context (a failed session setting must not leave a
+            // read-only connection in an unknown state) and BestEffort otherwise.
+            _sessionInitializationFailureMode = configuration.SessionInitializationFailureMode
+                ?? (normalizedReadWriteMode == ReadWriteMode.ReadOnly
+                    ? SessionInitializationFailureMode.FailClosed
+                    : SessionInitializationFailureMode.BestEffort);
             // null keeps the 2.0.6 normal (diff) mode; paranoid re-sends every managed setting on every checkout.
             _sessionSettingsMode = configuration.SessionSettingsMode ?? SessionSettingsMode.Normal;
             _maxQueuedWrites = configuration.MaxQueuedWrites;

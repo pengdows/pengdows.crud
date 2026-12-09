@@ -1,7 +1,7 @@
 namespace pengdows.crud.metrics;
 
 /// <summary>
-/// Snapshot of cheap database metrics collected per <see cref="IDatabaseContext"/> instance.
+/// Snapshot of cheap database metrics collected per <see cref="IExecutionContext"/> instance.
 /// </summary>
 /// <param name="Read">Metrics scoped to read operations.</param>
 /// <param name="Write">Metrics scoped to write operations.</param>

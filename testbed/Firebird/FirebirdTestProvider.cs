@@ -9,9 +9,9 @@ namespace testbed.Firebird;
 
 public class FirebirdTestProvider : TestProvider
 {
-    private readonly IDatabaseContext context;
+    private readonly IExecutionContext context;
 
-    public FirebirdTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public FirebirdTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
         this.context = context;

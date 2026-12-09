@@ -47,7 +47,7 @@ public sealed class MySqlFamilyBit64BatchUpsertTests : DatabaseTestBase
         [Column("name", DbType.String)] public string Name { get; set; } = "";
     }
 
-    private static async Task CreateTableAsync(IDatabaseContext context, string name, string columns)
+    private static async Task CreateTableAsync(IExecutionContext context, string name, string columns)
     {
         await DropTableIfExistsAsync(context, name);
         await using var create = context.CreateSqlContainer(

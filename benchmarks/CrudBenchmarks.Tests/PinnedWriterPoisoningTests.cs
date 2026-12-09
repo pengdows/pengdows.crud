@@ -47,7 +47,7 @@ public sealed class PinnedWriterPoisoningTests : IDisposable
         }
     }
 
-    private static async Task InsertOrphanChildAsync(IDatabaseContext context)
+    private static async Task InsertOrphanChildAsync(IExecutionContext context)
     {
         await using var container = context.CreateSqlContainer();
         container.Query.Append("INSERT INTO child (parent_id) VALUES (");

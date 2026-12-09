@@ -45,7 +45,7 @@ public class TenantTests
 
     private sealed class StubContextFactory : IDatabaseContextFactory
     {
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             return new DatabaseContext(configuration, factory, loggerFactory);
@@ -63,7 +63,7 @@ public class TenantTests
             _cfg = cfg;
         }
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             if (Interlocked.Increment(ref _callCount) == 1)
@@ -77,7 +77,7 @@ public class TenantTests
     // Always throws, simulating a permanently unavailable provider.
     private sealed class AlwaysThrowsFactory : IDatabaseContextFactory
     {
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             throw new InvalidOperationException("factory always fails");
@@ -99,7 +99,7 @@ public class TenantTests
             _proceedWithCreation = proceedWithCreation;
         }
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             // Only the first call blocks — a fixed implementation may retry and call this
@@ -137,7 +137,7 @@ public class TenantTests
             _proceedWithCreation = proceedWithCreation;
         }
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             if (Interlocked.Increment(ref _callCount) == _blockOnCall)
@@ -342,7 +342,7 @@ public class TenantTests
             new StubContextFactory(),
             provider.GetRequiredService<ILoggerFactory>());
 
-        var createdContexts = new List<IDatabaseContext>();
+        var createdContexts = new List<IExecutionContext>();
         registry.ContextCreated += ctx => createdContexts.Add(ctx);
 
         using var returned = registry.GetContext("new-tenant");
@@ -500,7 +500,7 @@ public class TenantTests
         private readonly SemaphoreSlim _proceedWithCreation;
         private int _callCount;
 
-        public IDatabaseContext? CreatedContext { get; private set; }
+        public IExecutionContext? CreatedContext { get; private set; }
 
         public RecordingBlockingContextFactory(SemaphoreSlim creationStarted, SemaphoreSlim proceedWithCreation)
         {
@@ -508,7 +508,7 @@ public class TenantTests
             _proceedWithCreation = proceedWithCreation;
         }
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             if (Interlocked.Increment(ref _callCount) == 1)
@@ -526,7 +526,7 @@ public class TenantTests
     // Regression: DisposeManaged()/DisposeManagedAsync() previously skipped any entry whose
     // construction hadn't already completed (IsValueCreated == false) and attached no
     // continuation for it before clearing _contexts. If GetContext's construction was still in
-    // flight when the registry itself was disposed, the resulting IDatabaseContext became
+    // flight when the registry itself was disposed, the resulting IExecutionContext became
     // completely unreachable once construction later succeeded — never disposed, a genuine leak
     // — even though the racing GetContext caller correctly failed closed with
     // ObjectDisposedException. This test captures the context a recording factory actually built

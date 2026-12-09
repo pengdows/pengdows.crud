@@ -20,7 +20,7 @@ public sealed class FirebirdInt128DecFloatRoundTripTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => [SupportedDatabase.Firebird];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var table = context.CreateSqlContainer("""
             CREATE TABLE "fb_int128_decfloat" (

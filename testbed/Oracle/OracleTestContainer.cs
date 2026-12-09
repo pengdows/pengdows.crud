@@ -58,14 +58,14 @@ public class OracleTestContainer : TestContainer
             300); // 300s safety margin; the full-faststart image typically starts in about a minute
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
             throw new InvalidOperationException("Container not started yet.");
         }
 
-        return Task.FromResult<IDatabaseContext>(
+        return Task.FromResult<IExecutionContext>(
             new DatabaseContext(_connectionString, OracleClientFactory.Instance));
     }
 

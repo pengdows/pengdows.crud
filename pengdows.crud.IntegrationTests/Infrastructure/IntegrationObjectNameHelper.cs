@@ -12,7 +12,7 @@ internal static class IntegrationObjectNameHelper
     /// live on the 3.0 branch; its dialect reports SupportsUniqueConstraints = false). Tests that need
     /// the database to reject a duplicate business key skip on this.
     /// </summary>
-    public static bool CanDeclareSecondaryUniqueKey(IDatabaseContext context) =>
+    public static bool CanDeclareSecondaryUniqueKey(IExecutionContext context) =>
         context.Product != SupportedDatabase.SingleStore;
 
     /// <summary>
@@ -21,7 +21,7 @@ internal static class IntegrationObjectNameHelper
     /// unique index instead"; see <see cref="SpannerUniqueIndexSql"/>), and see
     /// <see cref="CanDeclareSecondaryUniqueKey"/>.
     /// </summary>
-    public static string InlineUniqueConstraintClause(IDatabaseContext context, params string[] wrappedColumns) =>
+    public static string InlineUniqueConstraintClause(IExecutionContext context, params string[] wrappedColumns) =>
         context.Product == SupportedDatabase.Spanner || !CanDeclareSecondaryUniqueKey(context)
             ? string.Empty
             : $",\n    UNIQUE ({string.Join(", ", wrappedColumns)})";
@@ -30,7 +30,7 @@ internal static class IntegrationObjectNameHelper
     /// The separate CREATE UNIQUE INDEX Spanner needs in place of an inline UNIQUE clause, or null
     /// for every other database.
     /// </summary>
-    public static string? SpannerUniqueIndexSql(IDatabaseContext context, string qualifiedTable,
+    public static string? SpannerUniqueIndexSql(IExecutionContext context, string qualifiedTable,
         string indexName, params string[] wrappedColumns)
     {
         if (context.Product != SupportedDatabase.Spanner)
@@ -41,7 +41,7 @@ internal static class IntegrationObjectNameHelper
         return $"CREATE UNIQUE INDEX {context.WrapObjectName(indexName)} ON {qualifiedTable} ({string.Join(", ", wrappedColumns)})";
     }
 
-    public static string Table(IDatabaseContext context, string tableName)
+    public static string Table(IExecutionContext context, string tableName)
     {
         var parts = GetNamespaceParts(context);
         parts.Add(tableName);
@@ -142,7 +142,7 @@ internal static class IntegrationObjectNameHelper
     // Pairs with InlineUniqueConstraintClause: null for every provider except Spanner, which
     // needs this run as a separate statement after CREATE TABLE (see DatabaseSchemaHelper's
     // Spanner-specific "with indices" drop fallback for the matching cleanup-side handling).
-    public static string? SpannerUniqueIndexSql(SupportedDatabase provider, IDatabaseContext context,
+    public static string? SpannerUniqueIndexSql(SupportedDatabase provider, IExecutionContext context,
         string qualifiedTable, string indexName, params string[] wrappedColumns)
     {
         if (provider != SupportedDatabase.Spanner)
@@ -153,7 +153,7 @@ internal static class IntegrationObjectNameHelper
         return $"CREATE UNIQUE INDEX {context.WrapObjectName(indexName)} ON {qualifiedTable} ({string.Join(", ", wrappedColumns)})";
     }
 
-    private static List<string> GetNamespaceParts(IDatabaseContext context)
+    private static List<string> GetNamespaceParts(IExecutionContext context)
     {
         if (!context.Dialect.SupportsNamespaces)
         {

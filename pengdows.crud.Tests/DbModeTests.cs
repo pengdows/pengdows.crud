@@ -20,7 +20,7 @@ namespace pengdows.crud.Tests;
 [Collection("SqliteSerial")]
 public class DbModeTests
 {
-    private static async Task BuildUsersTableAsync(IDatabaseContext context)
+    private static async Task BuildUsersTableAsync(IExecutionContext context)
     {
         var qp = context.QuotePrefix;
         var qs = context.QuoteSuffix;

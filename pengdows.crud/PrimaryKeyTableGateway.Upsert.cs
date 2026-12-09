@@ -47,7 +47,7 @@ namespace pengdows.crud;
 public partial class PrimaryKeyTableGateway<TEntity>
 {
     /// <inheritdoc/>
-    public ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null)
+    public ISqlContainer BuildUpsert(TEntity entity, IExecutionContext? context = null)
     {
         if (entity == null)
         {
@@ -90,7 +90,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null,
+    public async ValueTask<int> UpsertAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entity == null)
@@ -140,7 +140,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -198,7 +198,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    public async ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)
@@ -230,7 +230,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     // Private: dialect-specific upsert builders
     // =========================================================================
 
-    private ISqlContainer BuildPkUpsertOnConflict(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildPkUpsertOnConflict(TEntity entity, IExecutionContext context)
     {
         var dialect = GetDialect(context);
         PrepareForInsertOrUpsert(entity);
@@ -248,7 +248,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
         return sc;
     }
 
-    private ISqlContainer BuildPkUpsertOnDuplicate(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildPkUpsertOnDuplicate(TEntity entity, IExecutionContext context)
     {
         var dialect = GetDialect(context);
         PrepareForInsertOrUpsert(entity);
@@ -272,7 +272,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
         return sc;
     }
 
-    private ISqlContainer BuildPkUpsertMerge(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildPkUpsertMerge(TEntity entity, IExecutionContext context)
     {
         if (!GetDialect(context).EmitsAnsiMergeSyntax())
         {
@@ -399,7 +399,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
         }
     }
 
-    private ISqlContainer BuildPkFirebirdMergeUpsert(TEntity entity, IDatabaseContext context)
+    private ISqlContainer BuildPkFirebirdMergeUpsert(TEntity entity, IExecutionContext context)
     {
         var dialect = GetDialect(context);
         PrepareForInsertOrUpsert(entity);

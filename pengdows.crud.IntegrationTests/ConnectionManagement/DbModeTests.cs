@@ -17,13 +17,13 @@ namespace pengdows.crud.IntegrationTests.ConnectionManagement;
 public class DbModeTests : DatabaseTestBase
 {
     private static long _nextId;
-    private readonly ConditionalWeakTable<IDatabaseContext, TableGateway<TestTable, long>> _gatewayCache = new();
+    private readonly ConditionalWeakTable<IExecutionContext, TableGateway<TestTable, long>> _gatewayCache = new();
 
     public DbModeTests(ITestOutputHelper output, IntegrationTestFixture fixture) : base(output, fixture)
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var tableCreator = new TestTableCreator(context);
         await tableCreator.CreateTestTableAsync();
@@ -34,7 +34,7 @@ public class DbModeTests : DatabaseTestBase
     // a snapshot read of a table whose DDL is only moments old (ORA-01466, a retryable
     // SerializationConflictException). The table was just recreated, so wait until a read
     // transaction can read it; elsewhere the first attempt succeeds.
-    private async Task WaitUntilReadTransactionsCanReadTableAsync(IDatabaseContext context)
+    private async Task WaitUntilReadTransactionsCanReadTableAsync(IExecutionContext context)
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (true)
@@ -489,7 +489,7 @@ public class DbModeTests : DatabaseTestBase
         });
     }
 
-    private TableGateway<TestTable, long> CreateTableGateway(IDatabaseContext context)
+    private TableGateway<TestTable, long> CreateTableGateway(IExecutionContext context)
     {
         return _gatewayCache.GetValue(context, ctx =>
         {

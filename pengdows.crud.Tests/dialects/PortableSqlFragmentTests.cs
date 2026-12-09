@@ -10,7 +10,7 @@ namespace pengdows.crud.Tests.dialects;
 
 /// <summary>
 /// SQL fragments a caller writing its own SQL needs per database, so it can ask the dialect instead of
-/// switching on IDatabaseContext.Product (pengdows.hangfire did, and its switches missed the Aurora
+/// switching on IExecutionContext.Product (pengdows.hangfire did, and its switches missed the Aurora
 /// labels): the server's current UTC time, the clause a table-less SELECT needs, and how to claim rows
 /// while skipping rows other sessions have locked. Values are the ones pengdows.hangfire ran live on
 /// each database; skip-locked is reported only where it was verified (SQL Server, PostgreSQL).

@@ -27,7 +27,8 @@ public class DbTypeValidatorBranchTests
     {
         var unknown = (DbType)9999;
 
-        DbTypeValidator.Validate(unknown, typeof(DateTime));
+        // Validate(DbType, Type) has no return value; IsCompatible is its non-throwing form over the same rule.
+        Assert.True(DbTypeValidator.IsCompatible(unknown, DateTime.UtcNow));
     }
 
     [Fact]
@@ -58,26 +59,27 @@ public class DbTypeValidatorBranchTests
     {
         var unknown = (DbType)9999;
 
-        DbTypeValidator.Validate(unknown, "pass-through");
-        DbTypeValidator.Validate(unknown, DBNull.Value);
+        // Validate(DbType, object) has no return value; IsCompatible is its non-throwing form over the same rule.
+        Assert.True(DbTypeValidator.IsCompatible(unknown, "pass-through"));
+        Assert.True(DbTypeValidator.IsCompatible(unknown, DBNull.Value));
     }
 
     [Fact]
     public void Validate_Object_EnumWithNumericDbType_DoesNotThrow()
     {
-        DbTypeValidator.Validate(DbType.Int32, DayOfWeek.Monday);
+        Assert.True(DbTypeValidator.IsCompatible(DbType.Int32, DayOfWeek.Monday));
     }
 
     [Fact]
     public void Validate_Object_DbTypeObject_AcceptsAnyType()
     {
-        DbTypeValidator.Validate(DbType.Object, new object());
+        Assert.True(DbTypeValidator.IsCompatible(DbType.Object, new object()));
     }
 
     [Fact]
     public void Validate_Object_NumericDbType_WithNumericValue_DoesNotThrow()
     {
-        DbTypeValidator.Validate(DbType.Int64, 123);
+        Assert.True(DbTypeValidator.IsCompatible(DbType.Int64, 123));
     }
 
     [Fact]
@@ -90,6 +92,6 @@ public class DbTypeValidatorBranchTests
     [Fact]
     public void Validate_Object_AcceptableMappedType_DoesNotThrow()
     {
-        DbTypeValidator.Validate(DbType.String, "ok");
+        Assert.True(DbTypeValidator.IsCompatible(DbType.String, "ok"));
     }
 }

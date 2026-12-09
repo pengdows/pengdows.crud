@@ -15,11 +15,11 @@ namespace pengdows.crud.Tests.dialects;
 /// </summary>
 public class DuckDbConstraintViolationTests
 {
-    private static IDatabaseContext CreateContext() =>
+    private static IExecutionContext CreateContext() =>
         new DatabaseContext("Data Source=:memory:;EmulatedProduct=DuckDB",
             new fakeDbFactory(SupportedDatabase.DuckDB));
 
-    private static IDatabaseContext CreateFirebirdContext() =>
+    private static IExecutionContext CreateFirebirdContext() =>
         new DatabaseContext("Data Source=:memory:;EmulatedProduct=Firebird",
             new fakeDbFactory(SupportedDatabase.Firebird));
 

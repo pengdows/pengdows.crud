@@ -13,7 +13,7 @@ public class SpyDatabaseContextTests : SqlLiteContextTestBase
         var map = new TypeMapRegistry();
         map.Register<NullableIdEntity>();
 
-        var mockCtx = new Mock<IDatabaseContext>();
+        var mockCtx = new Mock<IExecutionContext>();
         mockCtx.As<ITypeMapAccessor>().SetupGet(a => a.TypeMapRegistry).Returns(map);
         mockCtx.As<IContextIdentity>().SetupGet(i => i.RootId).Returns(Guid.NewGuid());
 

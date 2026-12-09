@@ -255,25 +255,53 @@ public class PengdowsMetricsObserverTests
 
     // ── Untrack is idempotent ──────────────────────────────────────────────
     // RED: Untrack does not exist — compile error.
-    [Fact]
-    public void Untrack_IsIdempotent_DoesNotThrow()
+    private static MeterListener CountExecutedCommands(string meterName, long[] total)
     {
-        using var meter = new Meter("test.idm." + Guid.NewGuid().ToString("N"), "1.0");
+        var listener = new MeterListener();
+        listener.InstrumentPublished = (inst, l) =>
+        {
+            if (inst.Meter.Name == meterName)
+            {
+                l.EnableMeasurementEvents(inst);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((inst, val, tags, _) =>
+        {
+            if (inst.Name == "pengdows.db.client.commands.executed")
+            {
+                Interlocked.Add(ref total[0], val);
+            }
+        });
+        listener.Start();
+        return listener;
+    }
+
+    [Fact]
+    public async Task Untrack_IsIdempotent_StopsEmissionAfterASecondCall()
+    {
+        var meterName = "test.idm." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        using var ctx = new DatabaseContext(MakeConfig("idm"), factory);
+        await using var ctx = new DatabaseContext(MakeConfig("idm"), factory);
         using var observer = new PengdowsMetricsObserver(meter);
         observer.Track(ctx);
 
         observer.Untrack(ctx);
         observer.Untrack(ctx); // second call must not throw
+
+        var emitted = new long[1];
+        using var listener = CountExecutedCommands(meterName, emitted);
+        await ctx.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
+
+        Assert.Equal(0, Interlocked.Read(ref emitted[0]));
     }
 
     // ── Untrack on already-disposed context is safe ───────────────────────
-    // RED: Untrack does not exist — compile error.
     [Fact]
-    public void Untrack_DisposedContext_DoesNotThrow()
+    public async Task Untrack_DisposedContext_LeavesOtherTrackedContextsReporting()
     {
-        using var meter = new Meter("test.ud2." + Guid.NewGuid().ToString("N"), "1.0");
+        var meterName = "test.ud2." + Guid.NewGuid().ToString("N");
+        using var meter = new Meter(meterName, "1.0");
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var ctx = new DatabaseContext(MakeConfig("dispose-before-untrack"), factory);
         using var observer = new PengdowsMetricsObserver(meter);
@@ -281,6 +309,14 @@ public class PengdowsMetricsObserverTests
         ctx.Dispose();
 
         observer.Untrack(ctx); // must not throw even though ctx is already disposed
+
+        await using var live = new DatabaseContext(MakeConfig("live-after-untrack"), new fakeDbFactory(SupportedDatabase.Sqlite));
+        observer.Track(live);
+        var emitted = new long[1];
+        using var listener = CountExecutedCommands(meterName, emitted);
+        await live.CreateSqlContainer("SELECT 1").ExecuteScalarOrNullAsync<int>();
+
+        Assert.True(Interlocked.Read(ref emitted[0]) > 0);
     }
 
     // ── Two contexts tracked independently ────────────────────────────────
@@ -1200,10 +1236,10 @@ public class PengdowsMetricsObserverTests
     // that are not yet on the interface (will be added in green phase).
     private sealed class FakeTenantContextRegistry : ITenantContextRegistry
     {
-        public event Action<IDatabaseContext>? ContextCreated;
-        public event Action<IDatabaseContext>? ContextRemoved;
+        public event Action<IExecutionContext>? ContextCreated;
+        public event Action<IExecutionContext>? ContextRemoved;
 
-        public IDatabaseContext GetContext(string tenant) => throw new NotSupportedException();
+        public IExecutionContext GetContext(string tenant) => throw new NotSupportedException();
         public ITenantContextLease AcquireLease(string tenant) => throw new NotSupportedException();
         public void Invalidate(string tenant) => throw new NotSupportedException();
         public void InvalidateAll() => throw new NotSupportedException();
@@ -1211,7 +1247,7 @@ public class PengdowsMetricsObserverTests
         public Task<ITenantContextLease> AcquireLeaseAsync(string tenant, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public void SimulateContextCreated(IDatabaseContext ctx) => ContextCreated?.Invoke(ctx);
-        public void SimulateContextRemoved(IDatabaseContext ctx) => ContextRemoved?.Invoke(ctx);
+        public void SimulateContextCreated(IExecutionContext ctx) => ContextCreated?.Invoke(ctx);
+        public void SimulateContextRemoved(IExecutionContext ctx) => ContextRemoved?.Invoke(ctx);
     }
 }

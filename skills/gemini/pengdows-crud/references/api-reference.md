@@ -10,36 +10,36 @@ The standard build methods are synchronous except `BuildUpdateAsync`, which may 
 
 ```csharp
 // INSERT statement
-ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null);
+ISqlContainer BuildCreate(TEntity entity, IExecutionContext? context = null);
 
 // SELECT with no WHERE (starting point for custom queries)
-ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null);
-ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IDatabaseContext? context = null);
+ISqlContainer BuildBaseRetrieve(string alias, IExecutionContext? context = null);
+ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IExecutionContext? context = null);
 
 // SELECT with WHERE clause by IDs
-ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? ids, string alias, IDatabaseContext? context = null);
-ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? ids, IDatabaseContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? ids, string alias, IExecutionContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? ids, IExecutionContext? context = null);
 
 // SELECT with WHERE clause by entity primary keys
-ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? entities, string alias, IDatabaseContext? context = null);
-ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? entities, IDatabaseContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? entities, string alias, IExecutionContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? entities, IExecutionContext? context = null);
 
 // UPDATE statement
-ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, bool loadOriginal, IExecutionContext? context = null, CancellationToken ct = default);
 
 // DELETE statement
-ISqlContainer BuildDelete(TRowID id, IDatabaseContext? context = null);
+ISqlContainer BuildDelete(TRowID id, IExecutionContext? context = null);
 
 // Dialect-specific UPSERT
-ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null);
+ISqlContainer BuildUpsert(TEntity entity, IExecutionContext? context = null);
 
 // Batch Build methods
-IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchDelete(IEnumerable<TRowID> ids, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchDelete(IEnumerable<TRowID> ids, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null);
 ```
 
 ### WHERE Clause Helpers (modify existing container)
@@ -66,45 +66,45 @@ IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc, CancellationToken ct
 
 ```csharp
 // Create
-ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // Delegates to BatchCreateAsync
+ValueTask<bool> CreateAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // Delegates to BatchCreateAsync
 
 // Retrieve single
-ValueTask<TEntity?> RetrieveOneAsync(TRowID id, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<TEntity?> RetrieveOneAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);  // By [PrimaryKey]
+ValueTask<TEntity?> RetrieveOneAsync(TRowID id, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<TEntity?> RetrieveOneAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);  // By [PrimaryKey]
 
 // Retrieve multiple
-ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null, CancellationToken ct = default);
 
 // Retrieve streamed (memory-efficient for large sets)
-IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default);
+IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null, CancellationToken ct = default);
 
 // Update
-ValueTask<int> UpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // Delegates to BatchUpdateAsync
+ValueTask<int> UpdateAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // Delegates to BatchUpdateAsync
 
 // Delete
-ValueTask<int> DeleteAsync(TRowID id, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> DeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // By primary key
+ValueTask<int> DeleteAsync(TRowID id, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> DeleteAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // By primary key
 
 // Upsert
-ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // Delegates to BatchUpsertAsync
+ValueTask<int> UpsertAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // Delegates to BatchUpsertAsync
 
 // Explicit Batch Operations
-ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
 
 // Count
-ValueTask<long> CountAllAsync(IDatabaseContext? context = null);
-ValueTask<long> CountWhereAsync(string column, string value, bool isLike = false, IDatabaseContext? context = null);
-ValueTask<long> CountWhereNullAsync(string column, IDatabaseContext? context = null);
-ValueTask<long> CountWhereEqualsAsync(string column, string value, string? andWhereNull = null, string? andWhereNotNull = null, IDatabaseContext? context = null); // at most one of andWhereNull/andWhereNotNull
+ValueTask<long> CountAllAsync(IExecutionContext? context = null);
+ValueTask<long> CountWhereAsync(string column, string value, bool isLike = false, IExecutionContext? context = null);
+ValueTask<long> CountWhereNullAsync(string column, IExecutionContext? context = null);
+ValueTask<long> CountWhereEqualsAsync(string column, string value, string? andWhereNull = null, string? andWhereNotNull = null, IExecutionContext? context = null); // at most one of andWhereNull/andWhereNotNull
 ```
 
 ### Other Members
@@ -127,18 +127,18 @@ For entities with **no surrogate `[Id]` column** — all operations use `[Primar
 ### Tier 1: Build Methods
 
 ```csharp
-ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null);
-ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null);
-ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IDatabaseContext? context = null);
-ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? objects, string alias, IDatabaseContext? context = null);
-ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? objects, IDatabaseContext? context = null);
-ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default);
-ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
-IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null);
+ISqlContainer BuildCreate(TEntity entity, IExecutionContext? context = null);
+ISqlContainer BuildBaseRetrieve(string alias, IExecutionContext? context = null);
+ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions, IExecutionContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? objects, string alias, IExecutionContext? context = null);
+ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? objects, IExecutionContext? context = null);
+ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<ISqlContainer> BuildUpdateAsync(TEntity entity, bool loadOriginal, IExecutionContext? context = null, CancellationToken ct = default);
+ISqlContainer BuildUpsert(TEntity entity, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
+IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null);
 ```
 
 ### Tier 2: Load Methods
@@ -156,29 +156,29 @@ IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc, CancellationToken ct
 
 ```csharp
 // Create
-ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchCreateAsync
+ValueTask<bool> CreateAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // → BatchCreateAsync
 
 // Retrieve (by [PrimaryKey] only — no TRowID overload)
-ValueTask<TEntity?> RetrieveOneAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<TEntity?> RetrieveOneAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
 
 // Update
-ValueTask<int> UpdateAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IDatabaseContext? context = null, CancellationToken ct = default); // loadOriginal ignored
-ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchUpdateAsync
+ValueTask<int> UpdateAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> UpdateAsync(TEntity entity, bool loadOriginal, IExecutionContext? context = null, CancellationToken ct = default); // loadOriginal ignored
+ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // → BatchUpdateAsync
 
 // Delete (entity collection only — no DeleteAsync(id) overload)
-ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchDeleteAsync
+ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // → BatchDeleteAsync
 
 // Upsert
-ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default); // → BatchUpsertAsync
+ValueTask<int> UpsertAsync(TEntity entity, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default); // → BatchUpsertAsync
 
 // Explicit Batch Operations
-ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
-ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
+ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null, CancellationToken ct = default);
 ```
 
 ### WHERE Clause Helpers
@@ -276,7 +276,7 @@ All execution methods also have `ExecutionType` overloads for explicit read/writ
 
 ```csharp
 ISqlContainer Clone();                        // Clone with same context
-ISqlContainer Clone(IDatabaseContext? context); // Clone with different context
+ISqlContainer Clone(IExecutionContext? context); // Clone with different context
 void Clear();                                  // Clear query and parameters
 void Dispose();                                // Release resources
 ```
@@ -287,7 +287,7 @@ void Dispose();                                // Release resources
 string WrapForStoredProc(ExecutionType type, bool includeParameters = true, bool captureReturn = false);
 ```
 
-## IDatabaseContext
+## IExecutionContext
 
 ### Transaction Management
 
@@ -339,7 +339,7 @@ string GenerateParameterName();                // Generate a unique parameter na
 
 ## ITransactionContext
 
-Extends `IDatabaseContext`:
+Extends `IExecutionContext`:
 
 ### Transaction Control
 
@@ -539,14 +539,14 @@ For multi-tenancy:
 ```csharp
 public interface ITenantContextRegistry
 {
-    IDatabaseContext GetContext(string tenant);
-    Task<IDatabaseContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default);
+    IExecutionContext GetContext(string tenant);
+    Task<IExecutionContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default);
     ITenantContextLease AcquireLease(string tenant);   // protects the context from a concurrent Invalidate
     Task<ITenantContextLease> AcquireLeaseAsync(string tenant, CancellationToken cancellationToken = default);
     void Invalidate(string tenant);
     void InvalidateAll();
-    event Action<IDatabaseContext>? ContextCreated;
-    event Action<IDatabaseContext>? ContextRemoved;
+    event Action<IExecutionContext>? ContextCreated;
+    event Action<IExecutionContext>? ContextRemoved;
 }
 ```
 

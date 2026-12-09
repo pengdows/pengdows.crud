@@ -4,7 +4,7 @@ namespace pengdows.crud;
 
 internal static class InternalConnectionAccessAssertions
 {
-    internal static void AssertIsReadConnection(this IDatabaseContext context)
+    internal static void AssertIsReadConnection(this IExecutionContext context)
     {
         if ((context.ReadWriteMode & ReadWriteMode.ReadOnly) == 0)
         {
@@ -12,7 +12,7 @@ internal static class InternalConnectionAccessAssertions
         }
     }
 
-    internal static void AssertIsWriteConnection(this IDatabaseContext context)
+    internal static void AssertIsWriteConnection(this IExecutionContext context)
     {
         if ((context.ReadWriteMode & ReadWriteMode.WriteOnly) == 0)
         {

@@ -59,7 +59,7 @@ public class SqlContainerConnectionSharingTests
         Assert.False(context.LastIsShared.Value);
     }
 
-    private sealed class RecordingContext : IDatabaseContext, ISqlDialectProvider, IInternalConnectionProvider,
+    private sealed class RecordingContext : IExecutionContext, ISqlDialectProvider, IInternalConnectionProvider,
         ITypeMapAccessor
     {
         private readonly DatabaseContext _context;
@@ -85,7 +85,7 @@ public class SqlContainerConnectionSharingTests
 
         ITypeMapRegistry ITypeMapAccessor.TypeMapRegistry =>
             (_context as ITypeMapAccessor)?.TypeMapRegistry ??
-            throw new InvalidOperationException("IDatabaseContext must expose an internal TypeMapRegistry.");
+            throw new InvalidOperationException("IExecutionContext must expose an internal TypeMapRegistry.");
 
         public IDataSourceInformation DataSourceInfo => _context.DataSourceInfo;
         public string GetBaseSessionSettings() => _context.GetBaseSessionSettings();

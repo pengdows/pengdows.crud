@@ -132,14 +132,14 @@ public class InterBaseTestContainer : TestContainer
             "(licensed container image, docker-compose static IP, and a native libgds.so on this host).");
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
             throw new InvalidOperationException("Container not started yet.");
         }
 
-        return Task.FromResult<IDatabaseContext>(
+        return Task.FromResult<IExecutionContext>(
             new DatabaseContext(
                 new pengdows.crud.configuration.DatabaseContextConfiguration
                 {

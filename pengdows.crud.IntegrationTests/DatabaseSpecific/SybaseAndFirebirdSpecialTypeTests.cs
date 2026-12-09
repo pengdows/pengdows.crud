@@ -19,13 +19,13 @@ public sealed class SybaseAndFirebirdSpecialTypeTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(p => p is SupportedDatabase.SybaseASE or SupportedDatabase.Firebird).ToArray();
 
-    private static async Task Exec(IDatabaseContext context, string sql)
+    private static async Task Exec(IExecutionContext context, string sql)
     {
         await using var sc = context.CreateSqlContainer(sql);
         await sc.ExecuteNonQueryAsync();
     }
 
-    private static async Task TryExec(IDatabaseContext context, string sql)
+    private static async Task TryExec(IExecutionContext context, string sql)
     {
         try
         {
@@ -37,7 +37,7 @@ public sealed class SybaseAndFirebirdSpecialTypeTests : DatabaseTestBase
         }
     }
 
-    private static async Task<T?> Scalar<T>(IDatabaseContext context, string sql)
+    private static async Task<T?> Scalar<T>(IExecutionContext context, string sql)
     {
         await using var sc = context.CreateSqlContainer(sql);
         return await sc.ExecuteScalarOrNullAsync<T>();

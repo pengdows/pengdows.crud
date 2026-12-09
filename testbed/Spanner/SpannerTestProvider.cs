@@ -17,7 +17,7 @@ namespace testbed.Spanner;
 /// </summary>
 public class SpannerTestProvider : PostgreSQLTestProvider
 {
-    public SpannerTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public SpannerTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

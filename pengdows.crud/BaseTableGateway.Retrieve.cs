@@ -17,7 +17,7 @@ namespace pengdows.crud;
 public abstract partial class BaseTableGateway<TEntity>
 {
     /// <inheritdoc/>
-    public ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null)
+    public ISqlContainer BuildBaseRetrieve(string alias, IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -38,7 +38,7 @@ public abstract partial class BaseTableGateway<TEntity>
 
     /// <inheritdoc/>
     public ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         if (extraSelectExpressions.Count == 0)
@@ -55,7 +55,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// Builds base SELECT SQL directly without using cached container templates.
     /// Used during template initialization to avoid circular dependency.
     /// </summary>
-    protected ISqlContainer BuildBaseRetrieveDirect(string alias, IDatabaseContext context, ISqlDialect dialect)
+    protected ISqlContainer BuildBaseRetrieveDirect(string alias, IExecutionContext context, ISqlDialect dialect)
     {
         var sc = context.CreateSqlContainer();
 
@@ -114,7 +114,7 @@ public abstract partial class BaseTableGateway<TEntity>
 
     /// <inheritdoc/>
     public ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects,
-        string alias, IDatabaseContext? context = null)
+        string alias, IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -125,7 +125,7 @@ public abstract partial class BaseTableGateway<TEntity>
 
     /// <inheritdoc/>
     public ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         return BuildRetrieve(listOfObjects, string.Empty, context);
     }

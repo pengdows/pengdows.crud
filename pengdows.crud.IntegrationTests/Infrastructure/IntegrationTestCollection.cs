@@ -16,3 +16,14 @@ public class StandaloneContainerCollection
 {
     public const string Name = "StandaloneContainers";
 }
+
+/// <summary>
+/// Tests that observe process-wide SQLite pool state. <c>SqliteConnection.ClearAllPools()</c> is process-wide,
+/// so any other test clearing pools while one of these runs can drop the pooled handle it is counting.
+/// DisableParallelization keeps these out of the parallel collections entirely.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public class ProcessWideSqlitePoolCollection
+{
+    public const string Name = "ProcessWideSqlitePool";
+}

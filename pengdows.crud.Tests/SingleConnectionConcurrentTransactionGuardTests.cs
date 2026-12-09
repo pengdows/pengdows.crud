@@ -100,11 +100,13 @@ public class SingleConnectionConcurrentTransactionGuardTests
         using (var first = context.BeginTransaction())
         {
             first.Commit();
+            Assert.True(first.WasCommitted);
         }
 
         // Must not still be blocked by the completed transaction.
         await using var second = context.BeginTransaction();
         second.Commit();
+        Assert.True(second.WasCommitted);
     }
 
     [Fact]
@@ -115,10 +117,12 @@ public class SingleConnectionConcurrentTransactionGuardTests
         using (var first = context.BeginTransaction())
         {
             first.Rollback();
+            Assert.True(first.WasRolledBack);
         }
 
         await using var second = context.BeginTransaction();
         second.Commit();
+        Assert.True(second.WasCommitted);
     }
 
     [Fact]
@@ -126,13 +130,16 @@ public class SingleConnectionConcurrentTransactionGuardTests
     {
         await using var context = CreateSingleConnectionContext();
 
-        using (context.BeginTransaction())
+        ITransactionContext abandoned;
+        using (abandoned = context.BeginTransaction())
         {
             // Disposed without explicit Commit/Rollback — implicit rollback via Dispose.
         }
 
+        Assert.True(abandoned.IsCompleted);
         await using var second = context.BeginTransaction();
         second.Commit();
+        Assert.True(second.WasCommitted);
     }
 
     [Fact]

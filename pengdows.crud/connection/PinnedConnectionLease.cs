@@ -33,12 +33,12 @@ internal sealed class PinnedConnectionLease : IAsyncDisposable
 
     internal ITrackedConnection Connection { get; }
 
-    internal static async ValueTask<PinnedConnectionLease> AcquireAsync(IDatabaseContext context,
+    internal static async ValueTask<PinnedConnectionLease> AcquireAsync(IExecutionContext context,
         ExecutionType executionType, CancellationToken cancellationToken)
     {
         if (context is not IInternalConnectionProvider provider)
         {
-            throw new InvalidOperationException("IDatabaseContext must provide internal connection access.");
+            throw new InvalidOperationException("IExecutionContext must provide internal connection access.");
         }
 
         var isShared = context.ConnectionMode == DbMode.SingleConnection;

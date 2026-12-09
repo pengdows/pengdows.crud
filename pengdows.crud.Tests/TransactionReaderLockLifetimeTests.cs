@@ -20,7 +20,7 @@ namespace pengdows.crud.Tests;
 /// </summary>
 public class TransactionReaderLockLifetimeTests
 {
-    private static IDatabaseContext CreateContext()
+    private static IExecutionContext CreateContext()
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var config = new DatabaseContextConfiguration

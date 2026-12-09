@@ -22,7 +22,7 @@ public class CompositeKeyTests : DatabaseTestBase
     private static long _nextOrderItemId;
     private static long _nextUserRoleId;
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<OrderItem>();
         context.RegisterEntity<UserRole>();
@@ -376,7 +376,7 @@ public class CompositeKeyTests : DatabaseTestBase
         };
     }
 
-    private static async Task RecreateTableAsync(IDatabaseContext context, string tableName, string createSql,
+    private static async Task RecreateTableAsync(IExecutionContext context, string tableName, string createSql,
         string? extraSql = null)
     {
         await DropTableIfExistsAsync(context, tableName);
@@ -394,7 +394,7 @@ public class CompositeKeyTests : DatabaseTestBase
     // class originally documented, now shared with MergeConflictTests and any other class doing
     // its own DROP/CREATE table recreation cycle.
 
-    private static string BuildOrderItemsTableSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string BuildOrderItemsTableSql(SupportedDatabase provider, IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, "order_items");
         var idColumn = context.WrapObjectName("id");
@@ -417,7 +417,7 @@ CREATE TABLE {table} (
 )";
     }
 
-    private static string BuildUserRolesTableSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string BuildUserRolesTableSql(SupportedDatabase provider, IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, "user_roles");
         var idColumn = context.WrapObjectName("id");
@@ -443,7 +443,7 @@ CREATE TABLE {table} (
 )";
     }
 
-    private static async Task<int> DeleteOrderItemAsync(IDatabaseContext context, int orderId, int productId)
+    private static async Task<int> DeleteOrderItemAsync(IExecutionContext context, int orderId, int productId)
     {
         await using var container = context.CreateSqlContainer();
         var table = IntegrationObjectNameHelper.Table(context, "order_items");
@@ -458,7 +458,7 @@ CREATE TABLE {table} (
         return await container.ExecuteNonQueryAsync();
     }
 
-    private static async Task<int> DeleteUserRoleAsync(IDatabaseContext context, int tenantId, int userId, int roleId)
+    private static async Task<int> DeleteUserRoleAsync(IExecutionContext context, int tenantId, int userId, int roleId)
     {
         await using var container = context.CreateSqlContainer();
         var table = IntegrationObjectNameHelper.Table(context, "user_roles");

@@ -22,14 +22,14 @@ public sealed class CompatibilityLeakAnalyzerTests
 
             namespace pengdows.crud;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
                 DbDataSource? DataSource { get; }
             }
 
             public sealed class Consumer
             {
-                public DbDataSource? Get(IDatabaseContext context) => context.DataSource;
+                public DbDataSource? Get(IExecutionContext context) => context.DataSource;
             }
             """;
 
@@ -47,12 +47,12 @@ public sealed class CompatibilityLeakAnalyzerTests
 
             namespace pengdows.crud;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
                 DbDataSource? DataSource { get; }
             }
 
-            public sealed class DatabaseContext : IDatabaseContext
+            public sealed class DatabaseContext : IExecutionContext
             {
                 public DbDataSource? DataSource => null;
             }

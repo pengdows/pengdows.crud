@@ -57,7 +57,7 @@ public sealed class CompatibilityLeakAnalyzer : DiagnosticAnalyzer
     private static readonly ImmutableHashSet<string> BlockedProperties =
     [
         "pengdows.crud.DatabaseContext.DataSource",
-        "pengdows.crud.IDatabaseContext.DataSource",
+        "pengdows.crud.IExecutionContext.DataSource",
         "pengdows.crud.TransactionContext.DataSource",
         "pengdows.crud.IDataSourceInformation.StandardCompliance",
         "pengdows.crud.dialects.IDatabaseProductInfo.StandardCompliance",

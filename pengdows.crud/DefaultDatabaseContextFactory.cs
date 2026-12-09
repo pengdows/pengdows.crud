@@ -11,7 +11,7 @@ namespace pengdows.crud;
 
 internal sealed class DefaultDatabaseContextFactory : IDatabaseContextFactory
 {
-    public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+    public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
         ILoggerFactory loggerFactory)
     {
         if (configuration is null)
@@ -27,7 +27,7 @@ internal sealed class DefaultDatabaseContextFactory : IDatabaseContextFactory
         return new DatabaseContext(configuration, factory, loggerFactory);
     }
 
-    public async Task<IDatabaseContext> CreateAsync(IDatabaseContextConfiguration configuration,
+    public async Task<IExecutionContext> CreateAsync(IDatabaseContextConfiguration configuration,
         DbProviderFactory factory, ILoggerFactory loggerFactory, CancellationToken cancellationToken = default)
     {
         if (configuration is null)

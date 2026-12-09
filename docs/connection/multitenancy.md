@@ -3,8 +3,8 @@
 pengdows.crud's multi-tenancy model is **context-per-tenant**, not row-level filtering. There is
 no `WHERE tenant_id = X` injected into your queries, and there is no separate "tenant ID"
 concept threaded through the library's APIs. Each tenant is given its own, independently governed
-`IDatabaseContext` — its own connection pool, admission control, dialect, and metrics — and that
-`IDatabaseContext` instance *is* the tenant's identity from the library's point of view. Database-
+`IExecutionContext` — its own connection pool, admission control, dialect, and metrics — and that
+`IExecutionContext` instance *is* the tenant's identity from the library's point of view. Database-
 per-tenant (a physically separate database per tenant) is the deployment/provisioning shape this
 is designed around, but the library only enforces context isolation — it does not provision
 databases or authenticate tenant identity for you. Trusting the `tenant` string passed to
@@ -22,7 +22,7 @@ This doc covers the standard, configuration-driven path: `AddMultiTenancy`, `Mul
 than one tenant, adopt context-per-tenant from the start** — even if you launch with exactly one
 tenant. Retrofitting it later is a low-effort change (wrap your existing single connection string
 in a one-entry `MultiTenant:Tenants` list and resolve through `ITenantContextRegistry` instead of
-a single `IDatabaseContext`), but the earlier you adopt the pattern, the less application code ever
+a single `IExecutionContext`), but the earlier you adopt the pattern, the less application code ever
 has to be rewritten to stop assuming a single, ambient database connection.
 
 ## Why this matters for SaaS
@@ -180,7 +180,7 @@ var tenantContext = await registry.GetContextAsync(tenantId, cancellationToken);
 
 Concurrent callers racing to construct the *same* not-yet-cached tenant (any mix of `GetContext`,
 `GetContextAsync`, `AcquireLease` and `AcquireLeaseAsync`) single-flight: each tenant's cache entry
-holds one `Lazy<Task<IDatabaseContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`, so
+holds one `Lazy<Task<IExecutionContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`, so
 the factory runs exactly once and every caller converges on the same context — never duplicate
 construction, never an orphaned duplicate. This matters in a multi-tenant webservice because a
 burst of concurrent first requests for a brand-new tenant is a real, common pattern.
@@ -201,7 +201,7 @@ If first-touch latency still matters, warm the tenants you expect to serve (call
 
 ## Protecting against concurrent rotation (`AcquireLease`)
 
-`GetContext` returns a bare `IDatabaseContext` reference with no protection
+`GetContext` returns a bare `IExecutionContext` reference with no protection
 against a concurrent `Invalidate`/`InvalidateAll` disposing that exact context immediately after —
 fine for the common case (resolve, then immediately use it in the same synchronous/async flow), but
 not if you hold the reference across an `await` boundary or otherwise can't guarantee your usage
@@ -258,11 +258,11 @@ public class OrderService
 
 `tenantId` here must already be a **trusted** value — resolved from authentication/authorization
 upstream, not taken directly from unvalidated user input. `GetContext` does not authenticate
-anything; it looks up (or lazily creates) the `IDatabaseContext` registered under that string.
+anything; it looks up (or lazily creates) the `IExecutionContext` registered under that string.
 
 ## Disposal: application shutdown, or live rotation via `Invalidate` + leases
 
-Application shutdown remains the simplest way a tenant's `IDatabaseContext` gets disposed —
+Application shutdown remains the simplest way a tenant's `IExecutionContext` gets disposed —
 disposing `ITenantContextRegistry` itself (directly, or via normal DI container teardown) disposes
 every context it has created. But **live tenant ejection/rotation while the application keeps
 running is now a genuinely supported pattern**, not just an accepted-risk primitive, provided any
@@ -319,7 +319,7 @@ await gateway.UpsertAsync(entityForTenantB, tenantBContext); // MySQL 8.0.33 -> 
 
 The same pattern extends to entirely different engines: tenant A on PostgreSQL, tenant B on MySQL,
 tenant C on SQL Server, all served by the same gateway instance — each call simply passes that
-tenant's own `IDatabaseContext`, and the gateway asks that context's dialect for the correct SQL
+tenant's own `IExecutionContext`, and the gateway asks that context's dialect for the correct SQL
 shape every time. Multi-engine and multi-version operation is something the architecture happens
 to support as a consequence of context-per-tenant isolation — it is not what makes tenants isolated
 from each other in the first place (that's the independent `PoolGovernor`/admission/metrics
@@ -392,7 +392,7 @@ registry.ContextCreated += ctx => logger.LogInformation("Tenant context created:
 registry.ContextRemoved += ctx => logger.LogInformation("Tenant context removed: {Name}", ctx.Name);
 ```
 
-Both events pass the `IDatabaseContext` itself — there is no separate tenant-ID parameter. Since
+Both events pass the `IExecutionContext` itself — there is no separate tenant-ID parameter. Since
 the context *is* the tenant's identity, a subscriber that needs to know "which tenant" already
 knows, because it's the same code path that called `GetContext(tenantId)` in the first place.
 `ContextRemoved` fires for `Invalidate`, `InvalidateAll`, a leased context's last `AcquireLease`
@@ -415,7 +415,7 @@ already-populated per-tenant `ApplicationName` is left untouched. With the examp
 `acme` (which doesn't set its own `ApplicationName`) connects with application name `MyApp:acme`.
 This is purely a connection-string/session-level `ApplicationName` attribute (visible to the
 database server, e.g. in `pg_stat_activity` or SQL Server's `sys.dm_exec_sessions`) — it is not
-re-exposed as a queryable property on the constructed `IDatabaseContext` itself.
+re-exposed as a queryable property on the constructed `IExecutionContext` itself.
 
 ## Tenant cardinality (`maxTenantCount`)
 

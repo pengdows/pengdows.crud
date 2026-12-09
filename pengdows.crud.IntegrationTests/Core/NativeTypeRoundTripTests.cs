@@ -29,7 +29,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     /// <summary>One column of one native type: the type's declaration, the text literal written, and the expected value.</summary>
@@ -415,7 +415,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
     /// The Oracle user types the collection, object and REF cases use. CREATE OR REPLACE keeps the names stable across runs.
     /// The object table is dropped first (a table of the type blocks its replacement) and reloaded with one row for REF to point at.
     /// </summary>
-    private static async Task CreateOracleUserTypesAsync(IDatabaseContext context)
+    private static async Task CreateOracleUserTypesAsync(IExecutionContext context)
     {
         try
         {
@@ -860,7 +860,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
         });
     }
 
-    private static async Task<string?> KnownLimitAsync(IDatabaseContext context, SupportedDatabase provider, string table, KnownLimit limit)
+    private static async Task<string?> KnownLimitAsync(IExecutionContext context, SupportedDatabase provider, string table, KnownLimit limit)
     {
         try
         {
@@ -916,7 +916,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
     }
 
     /// <summary>Drops the scratch table; a table that does not exist is not an error (Firebird has no DROP ... IF EXISTS).</summary>
-    private static async Task DropIfPresentAsync(IDatabaseContext context, string table)
+    private static async Task DropIfPresentAsync(IExecutionContext context, string table)
     {
         try
         {
@@ -936,7 +936,7 @@ public class NativeTypeRoundTripTests : DatabaseTestBase
     private static bool CastsLiterals(SupportedDatabase provider) =>
         provider is SupportedDatabase.PostgreSql or SupportedDatabase.SqlServer or SupportedDatabase.SybaseASE;
 
-    private static async Task<string?> RoundTripAsync(IDatabaseContext context, SupportedDatabase provider, string table, NativeCase c)
+    private static async Task<string?> RoundTripAsync(IExecutionContext context, SupportedDatabase provider, string table, NativeCase c)
     {
         try
         {

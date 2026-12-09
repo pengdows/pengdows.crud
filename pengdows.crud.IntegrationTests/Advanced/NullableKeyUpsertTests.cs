@@ -22,7 +22,7 @@ public class NullableKeyUpsertTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<NullableKeyRow>();
         return Task.CompletedTask;
@@ -84,7 +84,7 @@ public class NullableKeyUpsertTests : DatabaseTestBase
         });
     }
 
-    private static async Task<int> CountAsync(IDatabaseContext context, long a)
+    private static async Task<int> CountAsync(IExecutionContext context, long a)
     {
         var table = IntegrationObjectNameHelper.Table(context, TableName);
         await using var sc = context.CreateSqlContainer(
@@ -93,7 +93,7 @@ public class NullableKeyUpsertTests : DatabaseTestBase
         return Convert.ToInt32(await sc.ExecuteScalarRequiredAsync<long>());
     }
 
-    private static async Task RecreateTableAsync(SupportedDatabase provider, IDatabaseContext context)
+    private static async Task RecreateTableAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, TableName);
         var table = IntegrationObjectNameHelper.Table(context, TableName);

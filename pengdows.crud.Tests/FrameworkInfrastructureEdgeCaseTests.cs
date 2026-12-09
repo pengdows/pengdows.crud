@@ -214,7 +214,7 @@ public class FrameworkInfrastructureEdgeCaseTests
 
     private sealed class PassthroughContextFactory : IDatabaseContextFactory
     {
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             Microsoft.Extensions.Logging.ILoggerFactory loggerFactory)
         {
             return new DatabaseContext(configuration, factory, loggerFactory);

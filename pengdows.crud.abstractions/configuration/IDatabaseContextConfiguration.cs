@@ -57,7 +57,7 @@ public interface IDatabaseContextConfiguration
     bool EnableMetrics { get; set; }
 
     /// <summary>
-    /// Metrics collection options for the associated <see cref="IDatabaseContext"/>.
+    /// Metrics collection options for the associated <see cref="IExecutionContext"/>.
     /// </summary>
     IMetricsOptions MetricsOptions { get; set; }
 
@@ -183,11 +183,9 @@ public interface IDatabaseContextConfiguration
 
     /// <summary>
     /// Controls how a connection is handled when applying session settings fails on first open.
-    /// <c>null</c> (the default) means <see cref="SessionInitializationFailureMode.BestEffort"/> on
-    /// 2.0.x — logs and proceeds with the connection in an unknown session state (2.0.5 behavior), for
-    /// read-write and read-only contexts alike. (3.0 resolves <c>null</c> to
-    /// <see cref="SessionInitializationFailureMode.FailClosed"/> for a read-only context; the type
-    /// matches 3.0 so an explicit value carries over unchanged.)
+    /// <c>null</c> (the default) means <see cref="SessionInitializationFailureMode.FailClosed"/> for a
+    /// read-only context and <see cref="SessionInitializationFailureMode.BestEffort"/> otherwise; the type
+    /// is unchanged, so an explicit value carries over.)
     /// </summary>
     /// <remarks>
     /// Does not affect the separate, transaction-level read-only enforcement mechanism used by

@@ -227,7 +227,7 @@ public sealed class PatchRegressionTests
     {
         await using var context = CreateContext();
         ForceSessionSettings(context, "SET rw", "SET ro");
-        SetField(context, "_logger", new ThrowOnceLogger<IDatabaseContext>());
+        SetField(context, "_logger", new ThrowOnceLogger<IExecutionContext>());
 
         var connection = new fakeDbConnection();
         connection.SetCommandFailure("SET rw", new InvalidOperationException("boom"));
@@ -244,7 +244,7 @@ public sealed class PatchRegressionTests
     {
         await using var context = CreateContext();
         ForceSessionSettings(context, "SET rw", "SET ro");
-        SetField(context, "_logger", new ThrowOnceLogger<IDatabaseContext>());
+        SetField(context, "_logger", new ThrowOnceLogger<IExecutionContext>());
 
         var connection = new fakeDbConnection();
         connection.SetCommandFailure("SET ro", new InvalidOperationException("boom"));
@@ -328,7 +328,7 @@ public sealed class PatchRegressionTests
             null,
             new[]
             {
-                typeof(IDatabaseContext),
+                typeof(IExecutionContext),
                 typeof(ITrackedConnection),
                 typeof(IDbTransaction),
                 typeof(IsolationLevel),

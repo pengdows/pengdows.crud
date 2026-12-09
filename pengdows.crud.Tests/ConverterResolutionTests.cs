@@ -16,14 +16,14 @@ namespace pengdows.crud.Tests
         [Fact]
         public void ConvertWithCacheConvertsAndReturnsTheSameValueForTheSameType()
         {
-            Assert.Equal(42L, ConverterResolution.ConvertWithCache(42, typeof(long)));
-            Assert.Equal("x", ConverterResolution.ConvertWithCache("x", typeof(string)));
+            Assert.Equal(42L, CompiledConverters.ConvertWithCache(42, typeof(long)));
+            Assert.Equal("x", CompiledConverters.ConvertWithCache("x", typeof(string)));
         }
 
         [Fact]
         public void ConvertWithCacheRejectsANullValue()
         {
-            Assert.Throws<ArgumentNullException>(() => ConverterResolution.ConvertWithCache(null!, typeof(int)));
+            Assert.Throws<ArgumentNullException>(() => CompiledConverters.ConvertWithCache(null!, typeof(int)));
         }
 
         [Fact]

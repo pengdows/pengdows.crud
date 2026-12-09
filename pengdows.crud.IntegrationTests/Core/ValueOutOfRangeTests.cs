@@ -42,7 +42,7 @@ public class ValueOutOfRangeTests : DatabaseTestBase
         _ => "DECIMAL(38,0)"
     };
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var w = (string name) => context.WrapObjectName(name);
         var idType = provider == SupportedDatabase.Spanner ? "BIGINT" : "INTEGER";

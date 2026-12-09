@@ -16,6 +16,11 @@ namespace pengdows.crud.Tests;
 /// </summary>
 public class DbTypeValidatorSetSizeTests
 {
+    // The predicate Validate(DbType, Type?) applies to a non-null CLR type.
+    private static bool Accepts(DbType dbType, Type clrType) =>
+        (bool)typeof(DbTypeValidator).GetMethod("Accepts", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { dbType, clrType })!;
+
     [Fact]
     public void EveryAcceptableTypeSet_HoldsNoMoreThanFourTypes()
     {
@@ -31,20 +36,39 @@ public class DbTypeValidatorSetSizeTests
     [Theory]
     [InlineData(DbType.String)]
     [InlineData(DbType.AnsiString)]
-    public void ATextReaderSubclass_IsAcceptedAsText(DbType dbType) =>
-        DbTypeValidator.Validate(dbType, typeof(StringReader));
+    public void ATextReaderSubclass_IsAcceptedAsText(DbType dbType)
+{
+    DbTypeValidator.Validate(dbType, typeof(StringReader));
+    Assert.True(Accepts(dbType, typeof(StringReader)));
+}
 
     [Fact]
-    public void TextReaderItself_IsAcceptedAsText() => DbTypeValidator.Validate(DbType.String, typeof(TextReader));
+    public void TextReaderItself_IsAcceptedAsText()
+{
+    DbTypeValidator.Validate(DbType.String, typeof(TextReader));
+    Assert.True(Accepts(DbType.String, typeof(TextReader)));
+}
 
     [Fact]
-    public void AStreamSubclass_IsAcceptedAsBinary() => DbTypeValidator.Validate(DbType.Binary, typeof(MemoryStream));
+    public void AStreamSubclass_IsAcceptedAsBinary()
+{
+    DbTypeValidator.Validate(DbType.Binary, typeof(MemoryStream));
+    Assert.True(Accepts(DbType.Binary, typeof(MemoryStream)));
+}
 
     [Fact]
-    public void StreamItself_IsAcceptedAsBinary() => DbTypeValidator.Validate(DbType.Binary, typeof(Stream));
+    public void StreamItself_IsAcceptedAsBinary()
+{
+    DbTypeValidator.Validate(DbType.Binary, typeof(Stream));
+    Assert.True(Accepts(DbType.Binary, typeof(Stream)));
+}
 
     [Fact]
-    public void AGuid_IsAcceptedAsBinary() => DbTypeValidator.Validate(DbType.Binary, typeof(Guid));
+    public void AGuid_IsAcceptedAsBinary()
+{
+    DbTypeValidator.Validate(DbType.Binary, typeof(Guid));
+    Assert.True(Accepts(DbType.Binary, typeof(Guid)));
+}
 
     [Fact]
     public void ATextReader_IsNotAcceptedAsAnInteger() =>
@@ -61,13 +85,19 @@ public class DbTypeValidatorSetSizeTests
     // The object overload follows the same rules as the Type overload and IsCompatible, so a value is accepted or rejected
     // the same whichever way it reaches the validator.
     [Fact]
-    public void AGuidValue_IsAcceptedAsBinary() => DbTypeValidator.Validate(DbType.Binary, (object)Guid.NewGuid());
+    public void AGuidValue_IsAcceptedAsBinary()
+{
+    var value = Guid.NewGuid();
+    DbTypeValidator.Validate(DbType.Binary, (object)value);
+    Assert.True(DbTypeValidator.IsCompatible(DbType.Binary, value));
+}
 
     [Fact]
     public void AStreamValue_IsAcceptedAsBinary()
     {
         using var stream = new MemoryStream();
         DbTypeValidator.Validate(DbType.Binary, (object)stream);
+        Assert.True(DbTypeValidator.IsCompatible(DbType.Binary, stream));
     }
 
     [Theory]
@@ -77,6 +107,7 @@ public class DbTypeValidatorSetSizeTests
     {
         using var reader = new StringReader("x");
         DbTypeValidator.Validate(dbType, (object)reader);
+        Assert.True(DbTypeValidator.IsCompatible(dbType, reader));
     }
 
     [Theory]
@@ -97,6 +128,8 @@ public class DbTypeValidatorSetSizeTests
     {
         DbTypeValidator.Validate(dbType, typeof(DayOfWeek));
         DbTypeValidator.Validate(dbType, (object)DayOfWeek.Monday);
+        Assert.True(Accepts(dbType, typeof(DayOfWeek)));
+        Assert.True(DbTypeValidator.IsCompatible(dbType, DayOfWeek.Monday));
     }
 
     [Fact]

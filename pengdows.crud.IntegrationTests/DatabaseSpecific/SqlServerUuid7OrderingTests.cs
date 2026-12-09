@@ -24,7 +24,7 @@ public sealed class SqlServerUuid7OrderingTests : DatabaseTestBase
         return [SupportedDatabase.SqlServer];
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var container = context.CreateSqlContainer(@"
 CREATE TABLE [dbo].[uuid7_ordering_test] (
@@ -60,7 +60,7 @@ CREATE TABLE [dbo].[uuid7_ordering_test] (
         });
     }
 
-    private static async Task InsertAsync(IDatabaseContext context, Guid id, string label)
+    private static async Task InsertAsync(IExecutionContext context, Guid id, string label)
     {
         await using var container = context.CreateSqlContainer(
             "INSERT INTO [dbo].[uuid7_ordering_test] ([id], [label]) VALUES (@id, @label)");

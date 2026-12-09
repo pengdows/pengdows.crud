@@ -140,7 +140,7 @@ public class PublicSurfaceGuardTests
             new[]
             {
                 "pengdows.crud.DatabaseContext.DataSource",
-                "pengdows.crud.IDatabaseContext.DataSource",
+                "pengdows.crud.IExecutionContext.DataSource",
                 "pengdows.crud.TransactionContext.DataSource"
             },
             found.ToArray());

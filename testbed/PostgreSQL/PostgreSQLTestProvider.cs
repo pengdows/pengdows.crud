@@ -11,9 +11,9 @@ namespace testbed.PostgreSQL;
 public class PostgreSQLTestProvider
     : TestProvider
 {
-    private readonly IDatabaseContext context;
+    private readonly IExecutionContext context;
 
-    public PostgreSQLTestProvider(IDatabaseContext context, IServiceProvider serviceProvider) : base(context,
+    public PostgreSQLTestProvider(IExecutionContext context, IServiceProvider serviceProvider) : base(context,
         serviceProvider)
     {
         this.context = context;

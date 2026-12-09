@@ -10,19 +10,19 @@ when something fails, path by path with the test for each, is in [release-guaran
 
 | Object | Owns | Does not own |
 |---|---|---|
-| `IDatabaseContext` (`DatabaseContext`) | Its writer/reader `PoolGovernor` instances; its writer/reader `DbDataSource` (if internally created — a caller-supplied one is never disposed, see below); its persistent connection (the `SingleConnection` pinned connection or the `PreventDatabaseUnload` sentinel); its `MetricsCollector` | The provider's own connection pool (ADO.NET-managed — see `docs/architecture.md`'s "Provider Connection Pooling" section); anything a `TransactionContext`, reader, or gateway is separately holding |
+| `IExecutionContext` (`DatabaseContext`) | Its writer/reader `PoolGovernor` instances; its writer/reader `DbDataSource` (if internally created — a caller-supplied one is never disposed, see below); its persistent connection (the `SingleConnection` pinned connection or the `PreventDatabaseUnload` sentinel); its `MetricsCollector` | The provider's own connection pool (ADO.NET-managed — see `docs/architecture.md`'s "Provider Connection Pooling" section); anything a `TransactionContext`, reader, or gateway is separately holding |
 | `ITransactionContext` (`TransactionContext`) | One pinned physical connection for its entire lifetime; the connection's user lock for the transaction's duration | The context that created it (a `TransactionContext` is operation-scoped — see CLAUDE.md's "Transactions" section — never store it as a field) |
 | `ITrackedReader` | The `DbDataReader`, the `DbCommand` that produced it, the connection lease (and its governor permit, when the connection is ephemeral), and every lock layer acquired to open it | Nothing beyond its own lease — a reader never owns the context or transaction it was opened from |
 | `ITableGateway<TEntity,TRowID>` / `IPrimaryKeyTableGateway<TEntity>` | Its compiled reader-plan cache and `TypeMapRegistry`-derived entity metadata (gateway-lifetime, not tied to any one context — see `docs/cache-and-context-contract.md`) | No connection, transaction, or context — every call takes the operation context as a parameter (or defaults to the constructor context); gateways are stateless with respect to database resources |
 | `PreventDatabaseUnload` sentinel | Nothing beyond its own connection and the governor permit it holds for the context's lifetime | Never runs application work — see `docs/connection-pooling.md` and CLAUDE.md's `PreventDatabaseUnload` section |
-| `ITenantContextRegistry` (`TenantContextRegistry`) | Every `IDatabaseContext` it has created, for as long as it's cached | Nothing beyond that — see `docs/connection/multitenancy.md` for the full tenant lifecycle contract |
+| `ITenantContextRegistry` (`TenantContextRegistry`) | Every `IExecutionContext` it has created, for as long as it's cached | Nothing beyond that — see `docs/connection/multitenancy.md` for the full tenant lifecycle contract |
 
-**There is no supported public raw connection accessor.** `IDatabaseContext`
-(`pengdows.crud.abstractions/IDatabaseContext.cs`) exposes no member
+**There is no supported public raw connection accessor.** `IExecutionContext`
+(`pengdows.crud.abstractions/IExecutionContext.cs`) exposes no member
 that returns an open `DbConnection`; connection acquisition (`GetConnection`/`GetConnectionAsync`)
 is `internal`, so the ordinary way to run a command is through
 `CreateSqlContainer`/`BeginTransaction`, both of which route through admission control
-(`PoolGovernor`) and the tracked-connection/reader-lease machinery. `IDatabaseContext` does,
+(`PoolGovernor`) and the tracked-connection/reader-lease machinery. `IExecutionContext` does,
 however, retain an obsolete `DbDataSource? DataSource { get; }` — the writer-side data source the context was
 built with (a caller-supplied one such as `NpgsqlDataSource`, or one the context created itself;
 `null` when there is none), and `ITransactionContext` forwards its parent context's value. A

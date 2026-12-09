@@ -34,16 +34,22 @@ public sealed class CatchBlockPinningTests
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
+        public int Calls { get; private set; }
+
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) => throw new InvalidOperationException("the logging sink is broken");
+            Func<TState, Exception?, string> formatter)
+        {
+            Calls++;
+            throw new InvalidOperationException("the logging sink is broken");
+        }
     }
 
-    private static T WithThrowingLogger<T>(Func<T> action)
+    private static T WithThrowingLogger<T>(Func<T> action, ThrowingLogger? sink = null)
     {
         var original = TypeCoercionHelper.Logger;
         try
         {
-            TypeCoercionHelper.Logger = new ThrowingLogger();
+            TypeCoercionHelper.Logger = sink ?? new ThrowingLogger();
             return action();
         }
         finally
@@ -55,11 +61,16 @@ public sealed class CatchBlockPinningTests
     [Fact]
     public void EnumFailureWarning_BrokenLoggingSink_DoesNotBreakTheRead()
     {
-        WithThrowingLogger(() =>
+        var sink = new ThrowingLogger();
+
+        var result = WithThrowingLogger(() =>
         {
             pengdows.crud.types.coercion.EnumCoercion.LogEnumFailure(typeof(Color));
-            return 0;
-        });
+            return 42;
+        }, sink);
+
+        Assert.Equal(42, result);
+        Assert.Equal(1, sink.Calls);
     }
 
     private sealed class CapturingTraceListener : TraceListener
@@ -141,10 +152,11 @@ public sealed class CatchBlockPinningTests
         connection.SetFailOnOpen();
         factory.Connections.Add(connection);
 
-        var ex = Record.Exception(() => new DatabaseContext("Host=x;Database=y;EmulatedProduct=PostgreSql", factory));
+        var ex = Assert.Throws<pengdows.crud.exceptions.ConnectionFailedException>(() =>
+            new DatabaseContext("Host=x;Database=y;EmulatedProduct=PostgreSql", factory));
 
-        Assert.NotNull(ex);
-        Assert.DoesNotContain("dispose of the init connection failed", ex!.ToString(), StringComparison.Ordinal);
+        Assert.Equal("InitConnect", ex.Phase);
+        Assert.DoesNotContain("dispose of the init connection failed", ex.ToString(), StringComparison.Ordinal);
     }
 
     private sealed class ClearRefusingCommand : fakeDbCommand

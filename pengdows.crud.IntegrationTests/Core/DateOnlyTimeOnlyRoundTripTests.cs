@@ -32,7 +32,7 @@ public class DateOnlyTimeOnlyRoundTripTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await ExecuteAsync(context, CreateDaysSql(provider, context));
         if (ProvidersWithTimeOfDayType.Contains(provider))
@@ -233,7 +233,7 @@ public class DateOnlyTimeOnlyRoundTripTests : DatabaseTestBase
         _ => false
     };
 
-    private static async Task ExecuteAsync(IDatabaseContext context, string sql)
+    private static async Task ExecuteAsync(IExecutionContext context, string sql)
     {
         await using var sc = context.CreateSqlContainer(sql);
         await sc.ExecuteNonQueryAsync();
@@ -268,7 +268,7 @@ public class DateOnlyTimeOnlyRoundTripTests : DatabaseTestBase
     private static string Suffix(SupportedDatabase provider) =>
         provider == SupportedDatabase.FlatFile ? " WITH (NULLTOKEN = '<<NULL>>')" : string.Empty;
 
-    private static string CreateDaysSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string CreateDaysSql(SupportedDatabase provider, IExecutionContext context)
     {
         var w = (string name) => context.WrapObjectName(name);
         return $"CREATE TABLE {IntegrationObjectNameHelper.Table(context, DaysTable)} (" +
@@ -277,7 +277,7 @@ public class DateOnlyTimeOnlyRoundTripTests : DatabaseTestBase
                $"{w("maybe_day")} {DateType(provider)}{Nullable(provider)})" + Suffix(provider);
     }
 
-    private static string CreateTimesSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string CreateTimesSql(SupportedDatabase provider, IExecutionContext context)
     {
         var w = (string name) => context.WrapObjectName(name);
         return $"CREATE TABLE {IntegrationObjectNameHelper.Table(context, TimesTable)} (" +

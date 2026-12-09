@@ -27,7 +27,7 @@ public class FlatFileTestContainer : TestContainer
         return Task.CompletedTask;
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString == null)
         {
@@ -43,7 +43,7 @@ public class FlatFileTestContainer : TestContainer
             FlatFileProviderFactory.Instance,
             null,
             new TypeMapRegistry());
-        return Task.FromResult<IDatabaseContext>(context);
+        return Task.FromResult<IExecutionContext>(context);
     }
 
     protected override ValueTask DisposeAsyncCore()

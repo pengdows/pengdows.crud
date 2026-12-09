@@ -39,9 +39,9 @@ namespace pengdows.crud.IntegrationTests.Infrastructure;
 /// </summary>
 public class TypeHydrationTableCreator
 {
-    private readonly IDatabaseContext _context;
+    private readonly IExecutionContext _context;
 
-    public TypeHydrationTableCreator(IDatabaseContext context)
+    public TypeHydrationTableCreator(IExecutionContext context)
     {
         _context = context;
     }

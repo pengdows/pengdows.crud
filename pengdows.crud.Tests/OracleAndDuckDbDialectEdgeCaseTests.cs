@@ -17,7 +17,7 @@ namespace pengdows.crud.Tests;
 [Collection("SqliteSerial")]
 public class OracleAndDuckDbDialectEdgeCaseTests
 {
-    private static IDatabaseContext CreateOracleContext()
+    private static IExecutionContext CreateOracleContext()
     {
         var factory = new fakeDbFactory(SupportedDatabase.Oracle);
         factory.EnableDataPersistence = true;
@@ -26,7 +26,7 @@ public class OracleAndDuckDbDialectEdgeCaseTests
             factory);
     }
 
-    private static IDatabaseContext CreateDuckDbContext()
+    private static IExecutionContext CreateDuckDbContext()
     {
         var factory = new fakeDbFactory(SupportedDatabase.DuckDB);
         factory.EnableDataPersistence = true;

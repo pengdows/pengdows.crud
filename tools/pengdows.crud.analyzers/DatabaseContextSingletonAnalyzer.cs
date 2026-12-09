@@ -101,7 +101,7 @@ public sealed class DatabaseContextSingletonAnalyzer : DiagnosticAnalyzer
         }
 
         var name = ExtractBaseName(typeName!);
-        return name is "DatabaseContext" or "IDatabaseContext"
+        return name is "DatabaseContext" or "IExecutionContext"
                || name.EndsWith("TableGateway", StringComparison.Ordinal);
     }
 

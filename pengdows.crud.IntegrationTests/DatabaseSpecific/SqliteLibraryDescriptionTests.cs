@@ -31,7 +31,7 @@ public class SqliteLibraryDescriptionTests
         ReadWriteMode = ReadWriteMode.ReadWrite
     }, SqliteFactory.Instance);
 
-    private static async Task<T?> Scalar<T>(IDatabaseContext ctx, string sql)
+    private static async Task<T?> Scalar<T>(IExecutionContext ctx, string sql)
     {
         await using var sc = ctx.CreateSqlContainer(sql);
         return await sc.ExecuteScalarOrNullAsync<T>();

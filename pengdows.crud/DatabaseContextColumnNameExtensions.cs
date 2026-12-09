@@ -1,6 +1,6 @@
 // =============================================================================
 // FILE: DatabaseContextColumnNameExtensions.cs
-// PURPOSE: ColumnName<TEntity>() on IDatabaseContext: any entity's mapped column name for custom
+// PURPOSE: ColumnName<TEntity>() on IExecutionContext: any entity's mapped column name for custom
 //          SQL, e.g. a joined entity's columns inside another entity's gateway.
 // =============================================================================
 
@@ -25,7 +25,7 @@ public static class DatabaseContextColumnNameExtensions
     /// <returns>The unquoted column name.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="propertyName"/> is null.</exception>
     /// <exception cref="ArgumentException">The property doesn't exist or has no <c>[Column]</c> mapping.</exception>
-    public static string ColumnName<TEntity>(this IDatabaseContext context, string propertyName)
+    public static string ColumnName<TEntity>(this IExecutionContext context, string propertyName)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(propertyName);

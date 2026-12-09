@@ -8,7 +8,7 @@ namespace pengdows.crud.Tests;
 /// Closes the "don't bleed between tenant contexts" leg of
 /// docs/planning/3.0-architectural-review-backlog.md's session-settings P2 item. Unlike
 /// TableGateway (an intentional singleton shared across tenants — see
-/// TableGatewayMultiTenantDialectCacheTests.cs), IDatabaseContext is per-tenant by design (one
+/// TableGatewayMultiTenantDialectCacheTests.cs), IExecutionContext is per-tenant by design (one
 /// DatabaseContext per connection string per CLAUDE.md's core invariants), and session-settings
 /// generation (GetBaseSessionSettings/GetReadOnlySessionSettings) is a plain per-instance
 /// delegation to that context's own dialect instance with no shared cache in between — so there

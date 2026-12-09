@@ -32,7 +32,7 @@ public sealed class PostgreSqlAdvancedTypeRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         new[] { SupportedDatabase.PostgreSql };
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var extension = context.CreateSqlContainer("CREATE EXTENSION IF NOT EXISTS hstore");
         await extension.ExecuteNonQueryAsync();
@@ -52,7 +52,7 @@ public sealed class PostgreSqlAdvancedTypeRoundTripTests : DatabaseTestBase
         // credentialed connection. Building an independent connection from a copied-out connection
         // string doesn't work either — Npgsql's own NpgsqlConnection.ConnectionString getter omits
         // the password on readback (standard ADO.NET provider behavior, confirmed live: "No
-        // password has been provided"), on top of IDatabaseContext.ConnectionString being
+        // password has been provided"), on top of IExecutionContext.ConnectionString being
         // deliberately redacted. So this borrows a connection through pengdows.crud's own
         // (internal, InternalsVisibleTo-friend) connection-acquisition path and calls
         // ReloadTypesAsync directly on the real, already-authenticated Npgsql connection object —

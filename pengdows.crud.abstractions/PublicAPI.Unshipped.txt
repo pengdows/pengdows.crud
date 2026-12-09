@@ -1,6 +1,6 @@
 #nullable enable
 pengdows.crud.IDataSourceInformation.ParsedVersion.get -> System.Version?
-pengdows.crud.IDatabaseContextFactory.CreateAsync(pengdows.crud.configuration.IDatabaseContextConfiguration! configuration, System.Data.Common.DbProviderFactory! factory, Microsoft.Extensions.Logging.ILoggerFactory! loggerFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<pengdows.crud.IDatabaseContext!>!
+pengdows.crud.IDatabaseContextFactory.CreateAsync(pengdows.crud.configuration.IDatabaseContextConfiguration! configuration, System.Data.Common.DbProviderFactory! factory, Microsoft.Extensions.Logging.ILoggerFactory! loggerFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<pengdows.crud.IExecutionContext!>!
 pengdows.crud.IPrimaryKeyTableGateway<TEntity>.AuditCreationPolicy.get -> pengdows.crud.enums.AuditCreationPolicy
 pengdows.crud.IPrimaryKeyTableGateway<TEntity>.AuditCreationPolicy.set -> void
 pengdows.crud.IPrimaryKeyTableGateway<TEntity>.ColumnName(string! propertyName) -> string!
@@ -85,10 +85,10 @@ pengdows.crud.metrics.DatabaseRoleMetrics.TransactionPercentilesAvailable.init -
 pengdows.crud.metrics.PoolStatisticsSnapshot.TotalWaits.get -> long
 pengdows.crud.metrics.PoolStatisticsSnapshot.TotalWaits.init -> void
 pengdows.crud.tenant.ITenantContextLease
-pengdows.crud.tenant.ITenantContextLease.Context.get -> pengdows.crud.IDatabaseContext!
+pengdows.crud.tenant.ITenantContextLease.Context.get -> pengdows.crud.IExecutionContext!
 pengdows.crud.tenant.ITenantContextRegistry.AcquireLease(string! tenant) -> pengdows.crud.tenant.ITenantContextLease!
 pengdows.crud.tenant.ITenantContextRegistry.AcquireLeaseAsync(string! tenant, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<pengdows.crud.tenant.ITenantContextLease!>!
-pengdows.crud.tenant.ITenantContextRegistry.GetContextAsync(string! tenant, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<pengdows.crud.IDatabaseContext!>!
+pengdows.crud.tenant.ITenantContextRegistry.GetContextAsync(string! tenant, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<pengdows.crud.IExecutionContext!>!
 pengdows.crud.configuration.IDatabaseContextConfiguration.SessionSettingsMode.get -> pengdows.crud.enums.SessionSettingsMode?
 pengdows.crud.configuration.IDatabaseContextConfiguration.SessionSettingsMode.set -> void
 pengdows.crud.enums.SessionSettingsMode
@@ -122,3 +122,249 @@ pengdows.crud.enums.RowCountPolicy
 pengdows.crud.enums.RowCountPolicy.AtLeastOne = 1 -> pengdows.crud.enums.RowCountPolicy
 pengdows.crud.enums.RowCountPolicy.ExactlyOne = 2 -> pengdows.crud.enums.RowCountPolicy
 pengdows.crud.enums.RowCountPolicy.Ignore = 0 -> pengdows.crud.enums.RowCountPolicy
+*REMOVED*pengdows.crud.dialects.ISqlDialect.GetConnectionSessionSettings(pengdows.crud.IDatabaseContext! context, bool readOnly) -> string!
+pengdows.crud.dialects.ISqlDialect.GetConnectionSessionSettings(pengdows.crud.IExecutionContext! context, bool readOnly) -> string!
+*REMOVED*pengdows.crud.IDatabaseContext
+pengdows.crud.IExecutionContext
+*REMOVED*pengdows.crud.IDatabaseContext.BeginTransaction(pengdows.crud.enums.IsolationProfile isolationProfile, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write) -> pengdows.crud.ITransactionContext!
+pengdows.crud.IExecutionContext.BeginTransaction(pengdows.crud.enums.IsolationProfile isolationProfile, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write) -> pengdows.crud.ITransactionContext!
+*REMOVED*pengdows.crud.IDatabaseContext.BeginTransaction(System.Data.IsolationLevel? isolationLevel = null, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write) -> pengdows.crud.ITransactionContext!
+pengdows.crud.IExecutionContext.BeginTransaction(System.Data.IsolationLevel? isolationLevel = null, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write) -> pengdows.crud.ITransactionContext!
+*REMOVED*pengdows.crud.IDatabaseContext.BeginTransactionAsync(pengdows.crud.enums.IsolationProfile isolationProfile, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ITransactionContext!>
+pengdows.crud.IExecutionContext.BeginTransactionAsync(pengdows.crud.enums.IsolationProfile isolationProfile, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ITransactionContext!>
+*REMOVED*pengdows.crud.IDatabaseContext.BeginTransactionAsync(System.Data.IsolationLevel? isolationLevel = null, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ITransactionContext!>
+pengdows.crud.IExecutionContext.BeginTransactionAsync(System.Data.IsolationLevel? isolationLevel = null, pengdows.crud.enums.ExecutionType executionType = pengdows.crud.enums.ExecutionType.Write, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ITransactionContext!>
+*REMOVED*pengdows.crud.IDatabaseContext.CompositeIdentifierSeparator.get -> string!
+pengdows.crud.IExecutionContext.CompositeIdentifierSeparator.get -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.ConnectionMode.get -> pengdows.crud.enums.DbMode
+pengdows.crud.IExecutionContext.ConnectionMode.get -> pengdows.crud.enums.DbMode
+*REMOVED*pengdows.crud.IDatabaseContext.ConnectionString.get -> string!
+pengdows.crud.IExecutionContext.ConnectionString.get -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.CreateDbParameter<T>(string? name, System.Data.DbType type, T value) -> System.Data.Common.DbParameter!
+pengdows.crud.IExecutionContext.CreateDbParameter<T>(string? name, System.Data.DbType type, T value) -> System.Data.Common.DbParameter!
+*REMOVED*pengdows.crud.IDatabaseContext.CreateDbParameter<T>(string? name, System.Data.DbType type, T value, System.Data.ParameterDirection direction) -> System.Data.Common.DbParameter!
+pengdows.crud.IExecutionContext.CreateDbParameter<T>(string? name, System.Data.DbType type, T value, System.Data.ParameterDirection direction) -> System.Data.Common.DbParameter!
+*REMOVED*pengdows.crud.IDatabaseContext.CreateDbParameter<T>(System.Data.DbType type, T value) -> System.Data.Common.DbParameter!
+pengdows.crud.IExecutionContext.CreateDbParameter<T>(System.Data.DbType type, T value) -> System.Data.Common.DbParameter!
+*REMOVED*pengdows.crud.IDatabaseContext.CreateSqlContainer(string? query = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.IExecutionContext.CreateSqlContainer(string? query = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.IDatabaseContext.DatabaseProductName.get -> string!
+pengdows.crud.IExecutionContext.DatabaseProductName.get -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.DataSource.get -> System.Data.Common.DbDataSource?
+pengdows.crud.IExecutionContext.DataSource.get -> System.Data.Common.DbDataSource?
+*REMOVED*pengdows.crud.IDatabaseContext.DataSourceInfo.get -> pengdows.crud.IDataSourceInformation!
+pengdows.crud.IExecutionContext.DataSourceInfo.get -> pengdows.crud.IDataSourceInformation!
+*REMOVED*pengdows.crud.IDatabaseContext.Dialect.get -> pengdows.crud.dialects.ISqlDialect!
+pengdows.crud.IExecutionContext.Dialect.get -> pengdows.crud.dialects.ISqlDialect!
+*REMOVED*pengdows.crud.IDatabaseContext.GenerateParameterName() -> string!
+pengdows.crud.IExecutionContext.GenerateParameterName() -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.GenerateRandomName(int length = 5, int parameterNameMaxLength = 30) -> string!
+pengdows.crud.IExecutionContext.GenerateRandomName(int length = 5, int parameterNameMaxLength = 30) -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.GetBaseSessionSettings() -> string!
+pengdows.crud.IExecutionContext.GetBaseSessionSettings() -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.GetPoolStatisticsSnapshot(pengdows.crud.enums.PoolLabel label) -> pengdows.crud.metrics.PoolStatisticsSnapshot
+pengdows.crud.IExecutionContext.GetPoolStatisticsSnapshot(pengdows.crud.enums.PoolLabel label) -> pengdows.crud.metrics.PoolStatisticsSnapshot
+*REMOVED*pengdows.crud.IDatabaseContext.GetReadOnlySessionSettings() -> string!
+pengdows.crud.IExecutionContext.GetReadOnlySessionSettings() -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.GetSupportedIsolationLevels() -> System.Collections.Generic.IReadOnlySet<System.Data.IsolationLevel>!
+pengdows.crud.IExecutionContext.GetSupportedIsolationLevels() -> System.Collections.Generic.IReadOnlySet<System.Data.IsolationLevel>!
+*REMOVED*pengdows.crud.IDatabaseContext.IsReadOnlyConnection.get -> bool
+pengdows.crud.IExecutionContext.IsReadOnlyConnection.get -> bool
+*REMOVED*pengdows.crud.IDatabaseContext.MakeParameterName(string! parameterName) -> string!
+pengdows.crud.IExecutionContext.MakeParameterName(string! parameterName) -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.MakeParameterName(System.Data.Common.DbParameter! dbParameter) -> string!
+pengdows.crud.IExecutionContext.MakeParameterName(System.Data.Common.DbParameter! dbParameter) -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.MaxOutputParameters.get -> int
+pengdows.crud.IExecutionContext.MaxOutputParameters.get -> int
+*REMOVED*pengdows.crud.IDatabaseContext.MaxParameterLimit.get -> int
+pengdows.crud.IExecutionContext.MaxParameterLimit.get -> int
+*REMOVED*pengdows.crud.IDatabaseContext.Metrics.get -> pengdows.crud.metrics.DatabaseMetrics!
+pengdows.crud.IExecutionContext.Metrics.get -> pengdows.crud.metrics.DatabaseMetrics!
+*REMOVED*pengdows.crud.IDatabaseContext.MetricsUpdated -> System.EventHandler<pengdows.crud.metrics.DatabaseMetrics!>!
+pengdows.crud.IExecutionContext.MetricsUpdated -> System.EventHandler<pengdows.crud.metrics.DatabaseMetrics!>!
+*REMOVED*pengdows.crud.IDatabaseContext.ModeLockTimeout.get -> System.TimeSpan?
+pengdows.crud.IExecutionContext.ModeLockTimeout.get -> System.TimeSpan?
+*REMOVED*pengdows.crud.IDatabaseContext.Name.get -> string!
+pengdows.crud.IExecutionContext.Name.get -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.NumberOfOpenConnections.get -> long
+pengdows.crud.IExecutionContext.NumberOfOpenConnections.get -> long
+*REMOVED*pengdows.crud.IDatabaseContext.PeakOpenConnections.get -> long
+pengdows.crud.IExecutionContext.PeakOpenConnections.get -> long
+*REMOVED*pengdows.crud.IDatabaseContext.PrepareMode.get -> pengdows.crud.enums.CommandPrepareMode
+pengdows.crud.IExecutionContext.PrepareMode.get -> pengdows.crud.enums.CommandPrepareMode
+*REMOVED*pengdows.crud.IDatabaseContext.ProcWrappingStyle.get -> pengdows.crud.enums.ProcWrappingStyle
+pengdows.crud.IExecutionContext.ProcWrappingStyle.get -> pengdows.crud.enums.ProcWrappingStyle
+*REMOVED*pengdows.crud.IDatabaseContext.Product.get -> pengdows.crud.enums.SupportedDatabase
+pengdows.crud.IExecutionContext.Product.get -> pengdows.crud.enums.SupportedDatabase
+*REMOVED*pengdows.crud.IDatabaseContext.QuotePrefix.get -> string!
+pengdows.crud.IExecutionContext.QuotePrefix.get -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.QuoteSuffix.get -> string!
+pengdows.crud.IExecutionContext.QuoteSuffix.get -> string!
+*REMOVED*pengdows.crud.IDatabaseContext.RCSIEnabled.get -> bool
+pengdows.crud.IExecutionContext.RCSIEnabled.get -> bool
+*REMOVED*pengdows.crud.IDatabaseContext.ReaderPlanCacheSize.get -> int?
+pengdows.crud.IExecutionContext.ReaderPlanCacheSize.get -> int?
+*REMOVED*pengdows.crud.IDatabaseContext.ReadWriteMode.get -> pengdows.crud.enums.ReadWriteMode
+pengdows.crud.IExecutionContext.ReadWriteMode.get -> pengdows.crud.enums.ReadWriteMode
+*REMOVED*pengdows.crud.IDatabaseContext.RootId.get -> System.Guid
+pengdows.crud.IExecutionContext.RootId.get -> System.Guid
+*REMOVED*pengdows.crud.IDatabaseContext.SnapshotIsolationEnabled.get -> bool
+pengdows.crud.IExecutionContext.SnapshotIsolationEnabled.get -> bool
+*REMOVED*pengdows.crud.IDatabaseContext.SupportsInsertReturning.get -> bool
+pengdows.crud.IExecutionContext.SupportsInsertReturning.get -> bool
+*REMOVED*pengdows.crud.IDatabaseContext.SupportsNamedParameters.get -> bool
+pengdows.crud.IExecutionContext.SupportsNamedParameters.get -> bool
+*REMOVED*pengdows.crud.IDatabaseContext.SupportsRepeatedNamedParameters.get -> bool
+pengdows.crud.IExecutionContext.SupportsRepeatedNamedParameters.get -> bool
+*REMOVED*pengdows.crud.IDatabaseContext.WrapObjectName(string! name) -> string!
+pengdows.crud.IExecutionContext.WrapObjectName(string! name) -> string!
+*REMOVED*pengdows.crud.IDatabaseContextFactory.Create(pengdows.crud.configuration.IDatabaseContextConfiguration! configuration, System.Data.Common.DbProviderFactory! factory, Microsoft.Extensions.Logging.ILoggerFactory! loggerFactory) -> pengdows.crud.IDatabaseContext!
+pengdows.crud.IDatabaseContextFactory.Create(pengdows.crud.configuration.IDatabaseContextConfiguration! configuration, System.Data.Common.DbProviderFactory! factory, Microsoft.Extensions.Logging.ILoggerFactory! loggerFactory) -> pengdows.crud.IExecutionContext!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchCreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchCreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchDeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchDeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchUpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchUpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchUpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BatchUpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBaseRetrieve(string! alias, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBaseRetrieve(string! alias, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBaseRetrieve(string! alias, System.Collections.Generic.IReadOnlyCollection<string!>! extraSelectExpressions, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBaseRetrieve(string! alias, System.Collections.Generic.IReadOnlyCollection<string!>! extraSelectExpressions, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchCreate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchCreate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchDelete(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchDelete(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchUpdate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchUpdate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchUpsert(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildBatchUpsert(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildCreate(TEntity! objectToCreate, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildCreate(TEntity! objectToCreate, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, string! alias, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, string! alias, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildUpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildUpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildUpdateAsync(TEntity! objectToUpdate, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildUpdateAsync(TEntity! objectToUpdate, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildUpsert(TEntity! entity, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.BuildUpsert(TEntity! entity, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountAllAsync(pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountAllAsync(pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountWhereAsync(string! column, string! value, bool isLike = false, pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountWhereAsync(string! column, string! value, bool isLike = false, pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountWhereEqualsAsync(string! column, string! value, string? andWhereNull = null, string? andWhereNotNull = null, pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountWhereEqualsAsync(string! column, string! value, string? andWhereNull = null, string? andWhereNotNull = null, pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountWhereNullAsync(string! column, pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CountWhereNullAsync(string! column, pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CreateAsync(TEntity! entity, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.CreateAsync(TEntity! entity, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.DeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.DeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.RetrieveOneAsync(TEntity! objectToRetrieve, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TEntity?>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.RetrieveOneAsync(TEntity! objectToRetrieve, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TEntity?>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpdateAsync(TEntity! objectToUpdate, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpdateAsync(TEntity! objectToUpdate, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpsertAsync(TEntity! entity, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.IPrimaryKeyTableGateway<TEntity>.UpsertAsync(TEntity! entity, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ISqlContainer.Clone(pengdows.crud.IDatabaseContext? context) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ISqlContainer.Clone(pengdows.crud.IExecutionContext? context) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BatchCreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.BatchCreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BatchDeleteAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.BatchDeleteAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BatchDeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.BatchDeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BatchUpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.BatchUpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BatchUpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.BatchUpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBaseRetrieve(string! alias, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBaseRetrieve(string! alias, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBaseRetrieve(string! alias, System.Collections.Generic.IReadOnlyCollection<string!>! extraSelectExpressions, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBaseRetrieve(string! alias, System.Collections.Generic.IReadOnlyCollection<string!>! extraSelectExpressions, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchCreate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchCreate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchDelete(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchDelete(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchDelete(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchDelete(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchUpdate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchUpdate(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchUpsert(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildBatchUpsert(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null) -> System.Collections.Generic.IReadOnlyList<pengdows.crud.ISqlContainer!>!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildCreate(TEntity! objectToCreate, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildCreate(TEntity! objectToCreate, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildDelete(TRowID id, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildDelete(TRowID id, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, string! alias, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TEntity!>? listOfObjects, string! alias, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TRowID>? listOfIds, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TRowID>? listOfIds, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TRowID>? listOfIds, string! alias, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildRetrieve(System.Collections.Generic.IReadOnlyCollection<TRowID>? listOfIds, string! alias, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildUpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildUpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildUpdateAsync(TEntity! objectToUpdate, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildUpdateAsync(TEntity! objectToUpdate, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<pengdows.crud.ISqlContainer!>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.BuildUpsert(TEntity! entity, pengdows.crud.IDatabaseContext? context = null) -> pengdows.crud.ISqlContainer!
+pengdows.crud.ITableGateway<TEntity, TRowID>.BuildUpsert(TEntity! entity, pengdows.crud.IExecutionContext? context = null) -> pengdows.crud.ISqlContainer!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.CountAllAsync(pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.ITableGateway<TEntity, TRowID>.CountAllAsync(pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.CountWhereAsync(string! column, string! value, bool isLike = false, pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.ITableGateway<TEntity, TRowID>.CountWhereAsync(string! column, string! value, bool isLike = false, pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.CountWhereEqualsAsync(string! column, string! value, string? andWhereNull = null, string? andWhereNotNull = null, pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.ITableGateway<TEntity, TRowID>.CountWhereEqualsAsync(string! column, string! value, string? andWhereNull = null, string? andWhereNotNull = null, pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.CountWhereNullAsync(string! column, pengdows.crud.IDatabaseContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+pengdows.crud.ITableGateway<TEntity, TRowID>.CountWhereNullAsync(string! column, pengdows.crud.IExecutionContext? context = null) -> System.Threading.Tasks.ValueTask<long>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.CreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.CreateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.CreateAsync(TEntity! entity, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+pengdows.crud.ITableGateway<TEntity, TRowID>.CreateAsync(TEntity! entity, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.DeleteAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.DeleteAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.DeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.DeleteAsync(System.Collections.Generic.IReadOnlyCollection<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.DeleteAsync(TRowID id, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.DeleteAsync(TRowID id, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.List<TEntity!>!>
+pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.List<TEntity!>!>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveOneAsync(TEntity! objectToRetrieve, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TEntity?>
+pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveOneAsync(TEntity! objectToRetrieve, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TEntity?>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveOneAsync(TRowID id, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TEntity?>
+pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveOneAsync(TRowID id, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<TEntity?>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveStreamAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<TEntity!>!
+pengdows.crud.ITableGateway<TEntity, TRowID>.RetrieveStreamAsync(System.Collections.Generic.IEnumerable<TRowID>! ids, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<TEntity!>!
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.UpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.UpdateAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.UpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.UpdateAsync(TEntity! objectToUpdate, bool loadOriginal, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.UpdateAsync(TEntity! objectToUpdate, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.UpdateAsync(TEntity! objectToUpdate, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.UpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.UpsertAsync(System.Collections.Generic.IReadOnlyList<TEntity!>! entities, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.ITableGateway<TEntity, TRowID>.UpsertAsync(TEntity! entity, pengdows.crud.IDatabaseContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+pengdows.crud.ITableGateway<TEntity, TRowID>.UpsertAsync(TEntity! entity, pengdows.crud.IExecutionContext? context = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+*REMOVED*pengdows.crud.tenant.ITenantContextRegistry.ContextCreated -> System.Action<pengdows.crud.IDatabaseContext!>?
+pengdows.crud.tenant.ITenantContextRegistry.ContextCreated -> System.Action<pengdows.crud.IExecutionContext!>?
+*REMOVED*pengdows.crud.tenant.ITenantContextRegistry.ContextRemoved -> System.Action<pengdows.crud.IDatabaseContext!>?
+pengdows.crud.tenant.ITenantContextRegistry.ContextRemoved -> System.Action<pengdows.crud.IExecutionContext!>?
+*REMOVED*pengdows.crud.tenant.ITenantContextRegistry.GetContext(string! tenant) -> pengdows.crud.IDatabaseContext!
+pengdows.crud.tenant.ITenantContextRegistry.GetContext(string! tenant) -> pengdows.crud.IExecutionContext!
+*REMOVED*pengdows.crud.IEphemeralSecureString
+*REMOVED*pengdows.crud.IEphemeralSecureString.Reveal() -> string!
+*REMOVED*pengdows.crud.IEphemeralSecureString.WithRevealed(System.Action<string!>! use) -> void
+*REMOVED*pengdows.crud.IEphemeralSecureString.WithRevealedAsync(System.Func<string!, System.Threading.Tasks.ValueTask>! use) -> System.Threading.Tasks.ValueTask

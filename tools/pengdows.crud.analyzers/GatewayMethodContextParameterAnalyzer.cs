@@ -18,7 +18,7 @@ public sealed class GatewayMethodContextParameterAnalyzer : DiagnosticAnalyzer
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description:
-        "Public and protected gateway methods that execute database work must accept an IDatabaseContext " +
+        "Public and protected gateway methods that execute database work must accept an IExecutionContext " +
         "or ITransactionContext parameter, resolve a local execution context via contextArg ?? Context, and route all execution through that resolved context.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Rule);

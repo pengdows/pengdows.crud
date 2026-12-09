@@ -38,7 +38,7 @@ public class DatabaseContextInitializationBranchTests
     {
         var context = (DatabaseContext)RuntimeHelpers.GetUninitializedObject(typeof(DatabaseContext));
         SetField(context, "_connectionString", connectionString);
-        SetField(context, "_logger", NullLogger<IDatabaseContext>.Instance);
+        SetField(context, "_logger", NullLogger<IExecutionContext>.Instance);
         SetField(context, "_factory", new fakeDbFactory(SupportedDatabase.Unknown));
         return context;
     }

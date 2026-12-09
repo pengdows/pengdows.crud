@@ -12,7 +12,7 @@ namespace pengdows.crud.dialects;
 internal static class InternalSqlDialectExtensions
 {
     internal static void ApplyConnectionSettings(this ISqlDialect dialect, IDbConnection connection,
-        IDatabaseContext context, bool readOnly)
+        IExecutionContext context, bool readOnly)
     {
         GetInternal(dialect).ApplyConnectionSettings(connection, context, readOnly);
     }

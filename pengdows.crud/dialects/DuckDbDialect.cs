@@ -266,7 +266,7 @@ internal class DuckDbDialect : SqlDialect
 
     internal override void ApplyConnectionSettingsCore(
         IDbConnection connection,
-        IDatabaseContext context,
+        IExecutionContext context,
         bool readOnly,
         string? connectionStringOverride)
     {
@@ -321,7 +321,7 @@ internal class DuckDbDialect : SqlDialect
         return string.Empty;
     }
 
-    public override string GetConnectionSessionSettings(IDatabaseContext context, bool readOnly)
+    public override string GetConnectionSessionSettings(IExecutionContext context, bool readOnly)
     {
         return string.Empty;
     }

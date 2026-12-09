@@ -19,7 +19,7 @@ public class ObsoletePolicyTests
         var assemblies = new[]
         {
             typeof(DatabaseContext).Assembly,
-            typeof(pengdows.crud.IDatabaseContext).Assembly,
+            typeof(pengdows.crud.IExecutionContext).Assembly,
             typeof(pengdows.crud.fakeDb.fakeDbFactory).Assembly,
         };
 

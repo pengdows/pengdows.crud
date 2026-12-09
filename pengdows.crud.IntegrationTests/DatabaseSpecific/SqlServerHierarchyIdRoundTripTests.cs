@@ -29,7 +29,7 @@ public sealed class SqlServerHierarchyIdRoundTripTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => [SupportedDatabase.SqlServer];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var table = context.CreateSqlContainer(
             $"CREATE TABLE {context.WrapObjectName(TableName)} (" +

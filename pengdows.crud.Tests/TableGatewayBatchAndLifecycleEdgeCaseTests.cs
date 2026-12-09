@@ -24,8 +24,8 @@ namespace pengdows.crud.Tests;
 [Collection("SqliteSerial")]
 public class TableGatewayBatchAndLifecycleEdgeCaseTests : IAsyncLifetime
 {
-    private readonly IDatabaseContext _sqliteContext;
-    private readonly IDatabaseContext _pgContext;
+    private readonly IExecutionContext _sqliteContext;
+    private readonly IExecutionContext _pgContext;
     private readonly IAuditValueResolver _audit;
     private readonly TypeMapRegistry _typeMap;
 

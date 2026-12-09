@@ -116,7 +116,7 @@ public class YugabyteTestContainer : TestContainer
             $@"Host=localhost;Port={hostPort};Username={_username};Database={_database};Pooling=true;Minimum Pool Size=1;Maximum Pool Size=100;Timeout=30;CommandTimeout=60;";
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
@@ -124,7 +124,7 @@ public class YugabyteTestContainer : TestContainer
         }
 
         var ctx = new DatabaseContext(_connectionString, NpgsqlFactory.Instance, new TypeMapRegistry());
-        return Task.FromResult<IDatabaseContext>(ctx);
+        return Task.FromResult<IExecutionContext>(ctx);
     }
 
     protected override async ValueTask DisposeAsyncCore()

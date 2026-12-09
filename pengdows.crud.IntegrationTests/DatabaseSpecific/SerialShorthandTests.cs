@@ -35,7 +35,7 @@ public sealed class SerialShorthandTests : DatabaseTestBase
     // The table is rebuilt by the test, so a sequence it leaves behind never carries values over.
     protected override bool ReusesSchemaAcrossTests => false;
 
-    private static string Ddl(SupportedDatabase provider, string table, IDatabaseContext context) => provider switch
+    private static string Ddl(SupportedDatabase provider, string table, IExecutionContext context) => provider switch
     {
         _ when Array.IndexOf(MySqlDocumented, provider) >= 0 =>
             $"CREATE TABLE {table} (`id` SERIAL, `name` VARCHAR(255) NOT NULL)",

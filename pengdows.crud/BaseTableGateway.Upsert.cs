@@ -60,7 +60,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// <paramref name="fragmentIsReliable"/> is false when the ON DUPLICATE KEY form would read an untrustworthy incoming
     /// value (DEC-012); the caller computes it because it owns the update fragment.
     /// </summary>
-    private protected static BatchUpsertShape SelectBatchUpsertShape(IDatabaseContext ctx, bool fragmentIsReliable)
+    private protected static BatchUpsertShape SelectBatchUpsertShape(IExecutionContext ctx, bool fragmentIsReliable)
     {
         if (ctx.DataSourceInfo.SupportsInsertOnConflict)
         {
@@ -80,7 +80,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// ON CONFLICT, else ON CONFLICT, else ON DUPLICATE KEY. Each gateway's BuildUpsert branches on this result and calls
     /// its own private builder for the shape, so the choice is never repeated.
     /// </summary>
-    private protected static SingleRowUpsertShape SelectSingleRowUpsertShape(IDatabaseContext ctx)
+    private protected static SingleRowUpsertShape SelectSingleRowUpsertShape(IExecutionContext ctx)
     {
         if (ctx.DataSourceInfo.SupportsMerge && !GetDialect(ctx).UpsertPrefersOnConflict())
         {
@@ -125,7 +125,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// (<see cref="IInternalSqlDialect.UpsertRetriesOnUniqueViolation"/>), a unique violation is retried once: the row
     /// exists by then, so the statement matches. A second violation is a different unique index and is thrown.
     /// </summary>
-    private protected async ValueTask<int> ExecuteUpsertAsync(ISqlContainer sc, IDatabaseContext ctx,
+    private protected async ValueTask<int> ExecuteUpsertAsync(ISqlContainer sc, IExecutionContext ctx,
         CancellationToken cancellationToken)
     {
         try
@@ -170,7 +170,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// supports MERGE (PostgreSQL 15+), so they take the ON CONFLICT fragment, never the MERGE one.
     /// </summary>
     private protected IReadOnlyList<ISqlContainer> BuildBatchUpsertOnConflict(IReadOnlyList<TEntity> entities,
-        IDatabaseContext ctx, IReadOnlyList<IColumnInfo> conflictColumns, string? updateFragment,
+        IExecutionContext ctx, IReadOnlyList<IColumnInfo> conflictColumns, string? updateFragment,
         string? versionWhere, bool overridesSystemIdentity)
     {
         var dialect = GetDialect(ctx);
@@ -207,7 +207,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// (MySQL family), chunked to the dialect's parameter and row limits.
     /// </summary>
     private protected IReadOnlyList<ISqlContainer> BuildBatchUpsertOnDuplicate(IReadOnlyList<TEntity> entities,
-        IDatabaseContext ctx, string? updateFragment)
+        IExecutionContext ctx, string? updateFragment)
     {
         var dialect = GetDialect(ctx);
         var insertableColumns = GetCachedInsertableColumns();
@@ -251,7 +251,7 @@ public abstract partial class BaseTableGateway<TEntity>
     private protected ISqlContainer BuildBatchInsertContainer(
         IReadOnlyList<TEntity> chunk,
         IReadOnlyList<IColumnInfo> insertableColumns,
-        IDatabaseContext ctx,
+        IExecutionContext ctx,
         ISqlDialect dialect,
         bool overridesSystemIdentity = false)
     {

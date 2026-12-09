@@ -76,7 +76,7 @@ public class InfrastructureEdgeCaseTests
 
         using var context = factory_Create_And_Cast(sut, config, dbFactory);
         Assert.NotNull(context);
-        Assert.IsAssignableFrom<IDatabaseContext>(context);
+        Assert.IsAssignableFrom<IExecutionContext>(context);
     }
 
     [Fact]
@@ -100,10 +100,10 @@ public class InfrastructureEdgeCaseTests
     #region InternalConnectionExtensions Tests
 
     /// <summary>
-    /// Stub that implements IDatabaseContext but NOT IInternalConnectionProvider.
+    /// Stub that implements IExecutionContext but NOT IInternalConnectionProvider.
     /// Used to test the extension method's guard clause.
     /// </summary>
-    private sealed class NonProviderDatabaseContextStub : IDatabaseContext
+    private sealed class NonProviderDatabaseContextStub : IExecutionContext
     {
         public DbMode ConnectionMode => DbMode.Standard;
         public Guid RootId => Guid.Empty;
@@ -192,12 +192,12 @@ public class InfrastructureEdgeCaseTests
     [Fact]
     public void InternalConnectionExtensions_NonProvider_ThrowsInvalidOperationException()
     {
-        IDatabaseContext stub = new NonProviderDatabaseContextStub();
+        IExecutionContext stub = new NonProviderDatabaseContextStub();
 
         var ex = Assert.Throws<InvalidOperationException>(() =>
             InternalConnectionExtensions.GetConnection(stub, ExecutionType.Read));
 
-        Assert.Contains("IDatabaseContext must provide internal connection access", ex.Message);
+        Assert.Contains("IExecutionContext must provide internal connection access", ex.Message);
     }
 
     [Fact]
@@ -244,12 +244,12 @@ public class InfrastructureEdgeCaseTests
     [Fact]
     public void GetInternalTypeMapRegistry_NonAccessor_ThrowsInvalidOperationException()
     {
-        IDatabaseContext stub = new NonProviderDatabaseContextStub();
+        IExecutionContext stub = new NonProviderDatabaseContextStub();
 
         var ex = Assert.Throws<InvalidOperationException>(() =>
             DatabaseContextTypeMapExtensions.GetInternalTypeMapRegistry(stub));
 
-        Assert.Contains("IDatabaseContext does not expose an internal TypeMapRegistry", ex.Message);
+        Assert.Contains("IExecutionContext does not expose an internal TypeMapRegistry", ex.Message);
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public class InfrastructureEdgeCaseTests
     [Fact]
     public void RegisterEntity_NonAccessor_ThrowsInvalidOperationException()
     {
-        IDatabaseContext stub = new NonProviderDatabaseContextStub();
+        IExecutionContext stub = new NonProviderDatabaseContextStub();
 
         Assert.Throws<InvalidOperationException>(() =>
             DatabaseContextTypeMapExtensions.RegisterEntity<SimpleTestEntity>(stub));

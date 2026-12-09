@@ -5,7 +5,7 @@ using pengdows.crud.configuration;
 namespace pengdows.crud;
 
 /// <summary>
-/// Creates <see cref="IDatabaseContext"/> instances for the requested tenant configuration.
+/// Creates <see cref="IExecutionContext"/> instances for the requested tenant configuration.
 /// </summary>
 public interface IDatabaseContextFactory
 {
@@ -15,8 +15,8 @@ public interface IDatabaseContextFactory
     /// <param name="configuration">Tenant-scoped configuration.</param>
     /// <param name="factory">Provider factory that creates connections.</param>
     /// <param name="loggerFactory">Logger factory used by the context.</param>
-    /// <returns>A fresh <see cref="IDatabaseContext"/>.</returns>
-    IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+    /// <returns>A fresh <see cref="IExecutionContext"/>.</returns>
+    IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
         ILoggerFactory loggerFactory);
 
     /// <summary>
@@ -32,8 +32,8 @@ public interface IDatabaseContextFactory
     /// <param name="factory">Provider factory that creates connections.</param>
     /// <param name="loggerFactory">Logger factory used by the context.</param>
     /// <param name="cancellationToken">Cancels construction.</param>
-    /// <returns>A fresh <see cref="IDatabaseContext"/>.</returns>
-    Task<IDatabaseContext> CreateAsync(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+    /// <returns>A fresh <see cref="IExecutionContext"/>.</returns>
+    Task<IExecutionContext> CreateAsync(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
         ILoggerFactory loggerFactory, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

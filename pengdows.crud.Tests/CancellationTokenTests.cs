@@ -17,7 +17,7 @@ namespace pengdows.crud.Tests;
 public class CancellationTokenTests : IAsyncLifetime
 {
     private TableGateway<TestEntity, int> _helper = null!;
-    private IDatabaseContext _context = null!;
+    private IExecutionContext _context = null!;
     private TypeMapRegistry _typeMap = null!;
 
     public Task InitializeAsync()

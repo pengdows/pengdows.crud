@@ -16,7 +16,7 @@ namespace testbed;
 /// </summary>
 public class SqliteTestProvider : TestProvider
 {
-    public SqliteTestProvider(IDatabaseContext databaseContext, IServiceProvider serviceProvider)
+    public SqliteTestProvider(IExecutionContext databaseContext, IServiceProvider serviceProvider)
         : base(databaseContext, serviceProvider)
     {
     }

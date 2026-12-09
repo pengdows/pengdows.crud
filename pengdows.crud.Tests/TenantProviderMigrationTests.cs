@@ -61,8 +61,8 @@ public class TenantProviderMigrationTests
             ConnectionString = "Data Source=migrate;EmulatedProduct=Sqlite"
         });
 
-        var createdEvents = new List<IDatabaseContext>();
-        var removedEvents = new List<IDatabaseContext>();
+        var createdEvents = new List<IExecutionContext>();
+        var removedEvents = new List<IExecutionContext>();
 
         using var registry = new TenantContextRegistry(
             provider,

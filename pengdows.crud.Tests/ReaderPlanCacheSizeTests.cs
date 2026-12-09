@@ -13,7 +13,7 @@ using Xunit;
 namespace pengdows.crud.Tests;
 
 /// <summary>
-/// Tests that IDatabaseContext.ReaderPlanCacheSize is configurable and that
+/// Tests that IExecutionContext.ReaderPlanCacheSize is configurable and that
 /// TableGateway respects the configured limit when caching reader plans.
 /// </summary>
 [Collection("TypeRegistry")]
@@ -69,13 +69,13 @@ public class ReaderPlanCacheSizeTests
     }
 
     // -------------------------------------------------------------------------
-    // IDatabaseContext must expose the property
+    // IExecutionContext must expose the property
     // -------------------------------------------------------------------------
 
     [Fact]
-    public void IDatabaseContext_HasReaderPlanCacheSizeProperty()
+    public void IExecutionContext_HasReaderPlanCacheSizeProperty()
     {
-        var prop = typeof(IDatabaseContext).GetProperty(nameof(IDatabaseContext.ReaderPlanCacheSize));
+        var prop = typeof(IExecutionContext).GetProperty(nameof(IExecutionContext.ReaderPlanCacheSize));
         Assert.NotNull(prop);
         Assert.Equal(typeof(int?), prop!.PropertyType);
     }
@@ -144,15 +144,15 @@ public class ReaderPlanCacheSizeTests
     }
 
     // CORE-019: ReaderPlanCacheSize (and table metadata) are captured once from whichever
-    // IDatabaseContext constructs the gateway. In the documented multi-tenancy pattern
+    // IExecutionContext constructs the gateway. In the documented multi-tenancy pattern
     // (CLAUDE.md's "Multi-Tenancy" section), one singleton gateway is reused across MANY
-    // different tenant IDatabaseContext instances passed per-call — but that per-call context
+    // different tenant IExecutionContext instances passed per-call — but that per-call context
     // only ever changes which physical connection executes the operation. It never re-derives
     // the gateway's own _readerPlans capacity or _tableInfo. This is intentional, not a gap:
     // reader plans are keyed by RecordsetShape (column names/types), a property of the entity's
     // query result shape, not of which tenant's database produced it, so sharing one cache
     // across all tenants using the same entity is correct and avoids pointless recompilation.
-    // MapReaderToObject makes this concrete: it has no IDatabaseContext parameter at all — it
+    // MapReaderToObject makes this concrete: it has no IExecutionContext parameter at all — it
     // can't distinguish which context's connection produced the reader it's mapping.
     [Fact]
     public void TableGateway_ReaderPlanCacheSize_StaysFixedFromConstructorContext_RegardlessOfLaterReaderSource()
@@ -178,7 +178,7 @@ public class ReaderPlanCacheSizeTests
 
         // Map a row that, per CLAUDE.md's documented multi-tenancy pattern, could have come
         // from otherTenantContext's own connection — MapReaderToObject has no way to know or
-        // care, since it takes only a reader, never an IDatabaseContext.
+        // care, since it takes only a reader, never an IExecutionContext.
         var row = new[]
         {
             new Dictionary<string, object>

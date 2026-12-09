@@ -1,6 +1,6 @@
 # Metrics
 
-Each `IDatabaseContext` exposes a `DatabaseMetrics` snapshot through `Metrics` and raises `MetricsUpdated` when the collector records new activity.
+Each `IExecutionContext` exposes a `DatabaseMetrics` snapshot through `Metrics` and raises `MetricsUpdated` when the collector records new activity.
 
 ## Access Pattern
 

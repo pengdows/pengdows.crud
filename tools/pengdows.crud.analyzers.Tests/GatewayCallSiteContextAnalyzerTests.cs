@@ -14,14 +14,14 @@ public sealed class GatewayCallSiteContextAnalyzerTests
 
         namespace Sample;
 
-        public interface IDatabaseContext
+        public interface IExecutionContext
         {
         }
 
         public class TableGateway<TEntity, TId>
         {
-            protected IDatabaseContext Context => throw new System.NotImplementedException();
-            public Task<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null) => throw new System.NotImplementedException();
+            protected IExecutionContext Context => throw new System.NotImplementedException();
+            public Task<bool> CreateAsync(TEntity entity, IExecutionContext? context = null) => throw new System.NotImplementedException();
         }
 
         public sealed class Order
@@ -112,7 +112,7 @@ public sealed class GatewayCallSiteContextAnalyzerTests
 
             public static class Caller
             {
-                public static Task<bool> Create(OrderGateway gateway, Order order, IDatabaseContext tenantContext) =>
+                public static Task<bool> Create(OrderGateway gateway, Order order, IExecutionContext tenantContext) =>
                     gateway.CreateAsync(order, tenantContext);
             }
             """;
@@ -175,7 +175,7 @@ public sealed class GatewayCallSiteContextAnalyzerTests
 
             public sealed class CustomOrderGateway : OrderGateway
             {
-                public Task<bool> CreateOrderAsync(Order order, IDatabaseContext? context = null)
+                public Task<bool> CreateOrderAsync(Order order, IExecutionContext? context = null)
                 {
                     var ctx = context ?? Context;
                     return CreateAsync(order, ctx);

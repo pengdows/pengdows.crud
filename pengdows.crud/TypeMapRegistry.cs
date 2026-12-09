@@ -55,7 +55,7 @@ namespace pengdows.crud;
 /// result is cached and returned to all callers.
 /// </para>
 /// <para>
-/// <strong>Instance scope:</strong> Create a new <see cref="TypeMapRegistry"/> per <see cref="IDatabaseContext"/>
+/// <strong>Instance scope:</strong> Create a new <see cref="TypeMapRegistry"/> per <see cref="IExecutionContext"/>
 /// so each tenant or connection string maintains its own metadata cache.
 /// </para>
 /// </remarks>

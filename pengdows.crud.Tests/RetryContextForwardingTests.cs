@@ -10,7 +10,7 @@ using Xunit;
 namespace pengdows.crud.Tests;
 
 /// <summary>
-/// RetryContext implements IDatabaseContext almost entirely via pure forwarding to the wrapped
+/// RetryContext implements IExecutionContext almost entirely via pure forwarding to the wrapped
 /// parent context (see RetryContext.cs's own "Everything below is pure forwarding" comment) —
 /// this locks each forwarded member down against the same underlying DatabaseContext, plus the
 /// deliberate NotSupportedException on every BeginTransaction* overload (RetryContext owns its
@@ -28,7 +28,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         Assert.Equal(ctx.ConnectionMode, rc.ConnectionMode);
         Assert.Equal(ctx.RootId, rc.RootId);
@@ -65,7 +65,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         Assert.Equal(ctx.WrapObjectName("customers"), rc.WrapObjectName("customers"));
         Assert.Equal(ctx.MakeParameterName("p0"), rc.MakeParameterName("p0"));
@@ -85,7 +85,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         var p1 = rc.CreateDbParameter("p1", DbType.Int32, 42);
         Assert.Equal(DbType.Int32, p1.DbType);
@@ -103,7 +103,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         var field = typeof(DatabaseContext).GetField("_metricsUpdated", BindingFlags.NonPublic | BindingFlags.Instance);
         Assert.NotNull(field);
@@ -125,7 +125,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         Assert.Throws<NotSupportedException>(() => rc.BeginTransaction());
     }
@@ -135,7 +135,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         Assert.Throws<NotSupportedException>(() => rc.BeginTransaction(IsolationProfile.SafeNonBlockingReads));
     }
@@ -145,7 +145,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         await Assert.ThrowsAsync<NotSupportedException>(() => rc.BeginTransactionAsync().AsTask());
     }
@@ -155,7 +155,7 @@ public class RetryContextForwardingTests
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
-        IDatabaseContext rc = new RetryContext(ctx, RetryContextType.Sequential);
+        IExecutionContext rc = new RetryContext(ctx, RetryContextType.Sequential);
 
         await Assert.ThrowsAsync<NotSupportedException>(
             () => rc.BeginTransactionAsync(IsolationProfile.SafeNonBlockingReads).AsTask());

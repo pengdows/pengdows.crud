@@ -37,19 +37,19 @@ public class SqlDialectEdgeCaseTests
     private static readonly BindingFlags NonPublicStatic =
         BindingFlags.NonPublic | BindingFlags.Static;
 
-    private static IDatabaseContext CreateDuckDbContext()
+    private static IExecutionContext CreateDuckDbContext()
     {
         var factory = new fakeDbFactory(SupportedDatabase.DuckDB);
         return new DatabaseContext("Data Source=:memory:;EmulatedProduct=DuckDB", factory);
     }
 
-    private static IDatabaseContext CreateFirebirdContext()
+    private static IExecutionContext CreateFirebirdContext()
     {
         var factory = new fakeDbFactory(SupportedDatabase.Firebird);
         return new DatabaseContext("Data Source=:memory:;EmulatedProduct=Firebird", factory);
     }
 
-    private static IDatabaseContext CreateSqliteContext()
+    private static IExecutionContext CreateSqliteContext()
     {
         return new DatabaseContext(
             "Data Source=:memory:;EmulatedProduct=Sqlite",
@@ -57,7 +57,7 @@ public class SqlDialectEdgeCaseTests
     }
 
     // SqlServer dialect does not override ExtractProductNameFromVersion — uses base SqlDialect logic.
-    private static IDatabaseContext CreateSqlServerContext()
+    private static IExecutionContext CreateSqlServerContext()
     {
         return new DatabaseContext(
             "Data Source=.;EmulatedProduct=SqlServer",
@@ -65,7 +65,7 @@ public class SqlDialectEdgeCaseTests
     }
 
     // Helper to get the SqlDialect from a context (it is internal but visible via InternalsVisibleTo)
-    private static SqlDialect GetSqlDialect(IDatabaseContext ctx) => (SqlDialect)ctx.GetDialect();
+    private static SqlDialect GetSqlDialect(IExecutionContext ctx) => (SqlDialect)ctx.GetDialect();
 
     // =========================================================================
     // AppendPaging argument validation (lines 2372, 2377)

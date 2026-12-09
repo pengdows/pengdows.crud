@@ -4,7 +4,7 @@ namespace pengdows.crud;
 
 /// <summary>
 /// A governor-aware retry coordinator over a FIFO plan of <see cref="ISqlContainer"/> commands.
-/// Extends <see cref="IDatabaseContext"/> so every existing <c>CreateSqlContainer</c>/<c>BuildX</c>
+/// Extends <see cref="IExecutionContext"/> so every existing <c>CreateSqlContainer</c>/<c>BuildX</c>
 /// call site (including <c>TableGateway</c>/<c>PrimaryKeyTableGateway</c> Tier-1 builders) works
 /// against it unchanged — those calls append to this context's internal queue instead of
 /// executing immediately. Nothing hits the database until <see cref="StartAsync"/> runs.
@@ -19,11 +19,11 @@ namespace pengdows.crud;
 /// <para>
 /// <b>Ownership boundary:</b> a <see cref="RetryContext"/> creates and owns each attempt's
 /// transaction internally. It must not be obtained from inside an already-open
-/// <c>ITransactionContext</c> — obtain it from a plain <see cref="IDatabaseContext"/>, the same
+/// <c>ITransactionContext</c> — obtain it from a plain <see cref="IExecutionContext"/>, the same
 /// level <c>BeginTransactionAsync</c> sits at.
 /// </para>
 /// </remarks>
-public interface IRetryContext : IDatabaseContext
+public interface IRetryContext : IExecutionContext
 {
     /// <summary>
     /// The execution mode this context was created with.

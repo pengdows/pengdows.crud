@@ -4,7 +4,7 @@ namespace testbed.FlatFile;
 
 public class FlatFileTestProvider : TestProvider
 {
-    public FlatFileTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public FlatFileTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

@@ -18,12 +18,12 @@ public static class PengdowsTelemetryExtensions
     }
 
     /// <summary>
-    /// Manually tracks an <see cref="IDatabaseContext"/> instance for OpenTelemetry metrics.
+    /// Manually tracks an <see cref="IExecutionContext"/> instance for OpenTelemetry metrics.
     /// Useful for contexts created outside of DI or late-bound tenant contexts.
     /// </summary>
     /// <param name="context">The database context.</param>
     /// <param name="sp">The service provider containing the <see cref="IPengdowsMetricsObserver"/>.</param>
-    public static IDatabaseContext TrackPengdowsMetrics(this IDatabaseContext context, IServiceProvider sp)
+    public static IExecutionContext TrackPengdowsMetrics(this IExecutionContext context, IServiceProvider sp)
     {
         var observer = sp.GetService<IPengdowsMetricsObserver>();
         observer?.Track(context);

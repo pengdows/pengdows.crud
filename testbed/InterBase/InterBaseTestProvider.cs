@@ -14,7 +14,7 @@ namespace testbed.InterBase;
 /// </summary>
 public class InterBaseTestProvider : TestProvider
 {
-    public InterBaseTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public InterBaseTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

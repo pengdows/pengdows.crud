@@ -311,3 +311,16 @@ pengdows.crud.fakeDb.fakeDbBFile.DirectoryName.get -> string!
 pengdows.crud.fakeDb.fakeDbBFile.FileName.get -> string!
 pengdows.crud.fakeDb.fakeDbBFile.Content.get -> byte[]!
 pengdows.crud.fakeDb.fakeDbBFile.fakeDbBFile() -> void
+pengdows.crud.fakeDb.fakeDbDataset
+pengdows.crud.fakeDb.fakeDbDataset.Columns.get -> System.Collections.Generic.IReadOnlyList<pengdows.crud.fakeDb.fakeDbColumn!>!
+pengdows.crud.fakeDb.fakeDbDataset.Columns.init -> void
+pengdows.crud.fakeDb.fakeDbDataset.CreateReader() -> pengdows.crud.fakeDb.fakeDbDataReader!
+static pengdows.crud.fakeDb.fakeDbDataset.FromJson(string! json) -> pengdows.crud.fakeDb.fakeDbDataset!
+pengdows.crud.fakeDb.fakeDbDataset.Product.get -> string!
+pengdows.crud.fakeDb.fakeDbDataset.Product.init -> void
+pengdows.crud.fakeDb.fakeDbDataset.ProductVersion.get -> string!
+pengdows.crud.fakeDb.fakeDbDataset.ProductVersion.init -> void
+pengdows.crud.fakeDb.fakeDbDataset.Rows.get -> System.Collections.Generic.IReadOnlyList<object?[]!>!
+pengdows.crud.fakeDb.fakeDbDataset.Rows.init -> void
+pengdows.crud.fakeDb.fakeDbDataset.ToJson() -> string!
+pengdows.crud.fakeDb.fakeDbDataset.fakeDbDataset(string! Product, string! ProductVersion, System.Collections.Generic.IReadOnlyList<pengdows.crud.fakeDb.fakeDbColumn!>! Columns, System.Collections.Generic.IReadOnlyList<object?[]!>! Rows) -> void

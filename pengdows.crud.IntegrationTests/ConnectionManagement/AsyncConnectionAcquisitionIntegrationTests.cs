@@ -61,7 +61,7 @@ public class AsyncConnectionAcquisitionIntegrationTests : DatabaseTestBase
     /// shared fixture context uses, but with its own small reader pool -- isolated from whatever
     /// pool size the shared fixture context itself uses for other tests in this collection.
     /// Uses the real (non-redacted) connection string via IntegrationTestFixture.GetRawConnectionString
-    /// -- IDatabaseContext.ConnectionString itself is deliberately password-redacted for safe
+    /// -- IExecutionContext.ConnectionString itself is deliberately password-redacted for safe
     /// logging/display and is not usable to actually connect.
     /// </summary>
     private DatabaseContext CreateSmallPoolContext(int poolSize = PoolSize, TimeSpan? poolAcquireTimeout = null)

@@ -17,7 +17,7 @@ public sealed class OracleIntervalRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         [SupportedDatabase.Oracle];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, "interval_roundtrip");
         await using var table = context.CreateSqlContainer("""

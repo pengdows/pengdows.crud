@@ -27,7 +27,7 @@ public sealed class PortableAdvancedTypeRoundTripTests : DatabaseTestBase
             SupportedDatabase.Snowflake, SupportedDatabase.Access
         });
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         // A database kept between runs (InterBase's externally managed container) still has the
         // table from the last run (HARN-011).
@@ -181,7 +181,7 @@ public sealed class PortableAdvancedTypeRoundTripTests : DatabaseTestBase
         });
     }
 
-    private static async Task RoundTripTiDbThroughPortableJsonColumn(IDatabaseContext context)
+    private static async Task RoundTripTiDbThroughPortableJsonColumn(IExecutionContext context)
     {
         var expected = new TiDbPortableTypeEntity
         {

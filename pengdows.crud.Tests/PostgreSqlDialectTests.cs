@@ -684,7 +684,7 @@ public class PostgreSqlDialectTests
         var connection = factory.CreateConnection();
         connection.ConnectionString = "Host=localhost;MaxAutoPrepare=0;AutoPrepareMinUsages=0;Multiplexing=true";
 
-        var context = new Mock<IDatabaseContext>(MockBehavior.Strict).Object;
+        var context = new Mock<IExecutionContext>(MockBehavior.Strict).Object;
 
         dialect.ConfigureProviderSpecificSettings(connection, context, false);
 
@@ -705,7 +705,7 @@ public class PostgreSqlDialectTests
             ConnectionString = original
         };
 
-        var context = new Mock<IDatabaseContext>(MockBehavior.Strict).Object;
+        var context = new Mock<IExecutionContext>(MockBehavior.Strict).Object;
 
         dialect.ConfigureProviderSpecificSettings(connection, context, false);
 

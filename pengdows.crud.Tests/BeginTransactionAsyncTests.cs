@@ -151,7 +151,7 @@ public class BeginTransactionAsyncTests
         await using var tx = await context.BeginTransactionAsync();
 
         // Nested BeginTransactionAsync should throw
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await ((IDatabaseContext)tx).BeginTransactionAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await ((IExecutionContext)tx).BeginTransactionAsync());
 
         await tx.CommitAsync();
     }
@@ -295,7 +295,7 @@ public class BeginTransactionAsyncTests
         Task<ITransactionContext>? task = null;
         var syncEx = Record.Exception(() =>
         {
-            task = ((IDatabaseContext)tx).BeginTransactionAsync().AsTask();
+            task = ((IExecutionContext)tx).BeginTransactionAsync().AsTask();
         });
 
         // The exception must NOT have been thrown synchronously.
@@ -381,7 +381,7 @@ public class BeginTransactionAsyncTests
         Task<ITransactionContext>? task = null;
         var syncEx = Record.Exception(() =>
         {
-            task = ((IDatabaseContext)tx).BeginTransactionAsync(IsolationProfile.SafeNonBlockingReads).AsTask();
+            task = ((IExecutionContext)tx).BeginTransactionAsync(IsolationProfile.SafeNonBlockingReads).AsTask();
         });
 
         Assert.Null(syncEx);

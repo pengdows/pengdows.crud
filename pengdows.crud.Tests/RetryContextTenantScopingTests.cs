@@ -8,8 +8,8 @@ using Xunit;
 namespace pengdows.crud.Tests;
 
 // docs/planning/retry-context-design.md, shortcoming #9: "there is no way to obtain a RetryContext
-// without already holding a tenant-scoped IDatabaseContext ... RetryContext itself would have zero
-// internal tenant-awareness — it just holds whatever IDatabaseContext it was handed and never
+// without already holding a tenant-scoped IExecutionContext ... RetryContext itself would have zero
+// internal tenant-awareness — it just holds whatever IExecutionContext it was handed and never
 // touches ITenantContextRegistry/ITenantContextLease at all." That analysis was "proposed, not yet
 // confirmed" — this test confirms it directly, the same way TwoTenantFailureContainmentTests
 // confirms context-per-tenant isolation for PoolGovernor: two independently governed contexts

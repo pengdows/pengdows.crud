@@ -28,23 +28,21 @@ using Microsoft.Extensions.Logging;
 
 namespace pengdows.crud.configuration;
 
-[Obsolete("DbProviderLoader is constructed only by AddDbProviderLoading; it becomes internal and is removed from the public surface in 3.0.", false)]
-public class DbProviderLoader : IDbProviderLoader
+internal class DbProviderLoader : IDbProviderLoader
 {
     private const string DatabaseProvidersSection = "DatabaseProviders";
 
     private static readonly object _lock = new();
     private static readonly Dictionary<string, Assembly> _loadedAssemblies = new();
     private readonly IConfiguration _configuration;
-    private readonly ILogger<DbProviderLoader> _logger;
+    private readonly ILogger _logger;
 
-    internal DbProviderLoader(IConfiguration configuration, ILogger<DbProviderLoader> logger)
+    internal DbProviderLoader(IConfiguration configuration, ILogger logger)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    [Obsolete("Called only by AddDbProviderLoading; removed from the public surface in 3.0 with DbProviderLoader.", false)]
     public void LoadAndRegisterProviders(IServiceCollection services)
     {
         var providers = new Dictionary<string, DatabaseProviderConfig>();

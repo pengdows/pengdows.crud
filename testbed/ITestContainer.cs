@@ -18,7 +18,7 @@ public interface ITestContainer : IAsyncDisposable
     /// </summary>
     /// <param name="services">Service provider for resolving dependencies.</param>
     /// <returns>A configured database context.</returns>
-    Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services);
+    Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services);
 
     /// <summary>
     /// Runs a test provider using a context created from this container.
@@ -28,6 +28,6 @@ public interface ITestContainer : IAsyncDisposable
     /// <param name="testProviderFactory">Factory used to build the test provider.</param>
     Task RunTestWithContainerAsync<TTestProvider>(
         IServiceProvider services,
-        Func<IDatabaseContext, IServiceProvider, TTestProvider> testProviderFactory)
+        Func<IExecutionContext, IServiceProvider, TTestProvider> testProviderFactory)
         where TTestProvider : TestProvider;
 }

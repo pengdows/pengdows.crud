@@ -4,7 +4,7 @@ namespace testbed.TiDB;
 
 public class TiDBTestProvider : TestProvider
 {
-    public TiDBTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public TiDBTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

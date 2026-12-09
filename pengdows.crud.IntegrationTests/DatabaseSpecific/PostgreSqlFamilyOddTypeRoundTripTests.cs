@@ -22,13 +22,13 @@ public sealed class PostgreSqlFamilyOddTypeRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(p => p is SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql or SupportedDatabase.YugabyteDb or SupportedDatabase.CockroachDb).ToArray();
 
-    private static async Task Exec(IDatabaseContext context, string sql)
+    private static async Task Exec(IExecutionContext context, string sql)
     {
         await using var sc = context.CreateSqlContainer(sql);
         await sc.ExecuteNonQueryAsync();
     }
 
-    private static async Task<string?> RoundTrip(IDatabaseContext context, string table, string column, string type, string input)
+    private static async Task<string?> RoundTrip(IExecutionContext context, string table, string column, string type, string input)
     {
         await using (var insert = context.CreateSqlContainer($"INSERT INTO {table} (id, {column}) VALUES (1, CAST("))
         {
@@ -42,7 +42,7 @@ public sealed class PostgreSqlFamilyOddTypeRoundTripTests : DatabaseTestBase
         return await read.ExecuteScalarOrNullAsync<string>();
     }
 
-    private async Task<string> Fresh(IDatabaseContext context, string name, string column, string type)
+    private async Task<string> Fresh(IExecutionContext context, string name, string column, string type)
     {
         await DropTableIfExistsAsync(context, name);
         var table = IntegrationObjectNameHelper.Table(context, name);

@@ -48,7 +48,7 @@ public class TableGatewayBatchAndStreamTests
     // BatchCreateAsync
     // =========================================================================
 
-    private static IDatabaseContext MakeSqliteContext(bool enableDataPersistence = true)
+    private static IExecutionContext MakeSqliteContext(bool enableDataPersistence = true)
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite)
         {
@@ -57,7 +57,7 @@ public class TableGatewayBatchAndStreamTests
         return new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory);
     }
 
-    private static IDatabaseContext MakePostgresContext(bool enableDataPersistence = true)
+    private static IExecutionContext MakePostgresContext(bool enableDataPersistence = true)
     {
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql)
         {
@@ -66,7 +66,7 @@ public class TableGatewayBatchAndStreamTests
         return new DatabaseContext("Host=localhost;Database=test;EmulatedProduct=PostgreSql", factory);
     }
 
-    private static IDatabaseContext MakeMySqlContext(bool enableDataPersistence = true)
+    private static IExecutionContext MakeMySqlContext(bool enableDataPersistence = true)
     {
         var factory = new fakeDbFactory(SupportedDatabase.MySql)
         {
@@ -75,7 +75,7 @@ public class TableGatewayBatchAndStreamTests
         return new DatabaseContext("Server=localhost;Database=test;EmulatedProduct=MySql", factory);
     }
 
-    private static IDatabaseContext MakeSqlServerContext(bool enableDataPersistence = true)
+    private static IExecutionContext MakeSqlServerContext(bool enableDataPersistence = true)
     {
         var factory = new fakeDbFactory(SupportedDatabase.SqlServer)
         {

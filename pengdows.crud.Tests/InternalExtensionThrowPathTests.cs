@@ -48,8 +48,8 @@ public class InternalExtensionThrowPathTests
     [Fact]
     public void GetConnection_NonProviderContext_Throws()
     {
-        // IDatabaseContext that does NOT implement IInternalConnectionProvider
-        var mockCtx = new Mock<IDatabaseContext>();
+        // IExecutionContext that does NOT implement IInternalConnectionProvider
+        var mockCtx = new Mock<IExecutionContext>();
         mockCtx.Setup(c => c.ReadWriteMode).Returns(ReadWriteMode.ReadWrite);
 
         Assert.Throws<InvalidOperationException>(
@@ -59,7 +59,7 @@ public class InternalExtensionThrowPathTests
     [Fact]
     public void GetLock_NonProviderContext_Throws()
     {
-        var mockCtx = new Mock<IDatabaseContext>();
+        var mockCtx = new Mock<IExecutionContext>();
 
         Assert.Throws<InvalidOperationException>(
             () => mockCtx.Object.GetLock());
@@ -68,7 +68,7 @@ public class InternalExtensionThrowPathTests
     [Fact]
     public void CloseAndDisposeConnection_NonProviderContext_Throws()
     {
-        var mockCtx = new Mock<IDatabaseContext>();
+        var mockCtx = new Mock<IExecutionContext>();
 
         Assert.Throws<InvalidOperationException>(
             () => mockCtx.Object.CloseAndDisposeConnection(null));
@@ -77,7 +77,7 @@ public class InternalExtensionThrowPathTests
     [Fact]
     public async System.Threading.Tasks.Task CloseAndDisposeConnectionAsync_NonProviderContext_Throws()
     {
-        var mockCtx = new Mock<IDatabaseContext>();
+        var mockCtx = new Mock<IExecutionContext>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await mockCtx.Object.CloseAndDisposeConnectionAsync(null));
@@ -93,7 +93,7 @@ public class InternalExtensionThrowPathTests
     {
         // Create a mock ISqlDialect that does NOT implement IInternalSqlDialect
         var mockDialect = new Mock<ISqlDialect>();
-        var mockCtx = new Mock<IDatabaseContext>();
+        var mockCtx = new Mock<IExecutionContext>();
         var connection = new fakeDbConnection();
 
         Assert.Throws<InvalidOperationException>(

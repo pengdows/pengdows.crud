@@ -18,10 +18,10 @@ public class SessionInitializationFailureModeTests
         Assert.Null(new DatabaseContextConfiguration().SessionInitializationFailureMode);
     }
 
-    // On 2.0.x, null keeps 2.0.5's behavior for every context, read-only included: log the failure
-    // and proceed. (3.0 resolves null to FailClosed for a read-only context; that stays a 3.0 change.)
+    // 3.0: null resolves to FailClosed for a read-only context, so a failed session setting cannot
+    // leave a read-only connection in an unknown session state.
     [Fact]
-    public async Task OpenAsync_DefaultMode_ReadOnlyContext_SessionSettingsFailure_StaysBestEffort()
+    public async Task OpenAsync_DefaultMode_ReadOnlyContext_SessionSettingsFailure_FailsClosed()
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var initConnection = new fakeDbConnection();
@@ -36,6 +36,37 @@ public class SessionInitializationFailureModeTests
             ConnectionString = "Data Source=test.db;EmulatedProduct=Sqlite",
             DbMode = DbMode.Standard,
             ReadWriteMode = ReadWriteMode.ReadOnly
+        };
+
+        await using var context = new DatabaseContext(config, factory);
+
+        var conn = context.GetConnection(ExecutionType.Read);
+        try
+        {
+            await Assert.ThrowsAsync<ConnectionException>(async () => await conn.OpenAsync());
+        }
+        finally
+        {
+            conn.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task OpenAsync_ExplicitBestEffort_ReadOnlyContext_SessionSettingsFailure_DoesNotThrow()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        factory.Connections.Add(new fakeDbConnection());
+
+        var opConnection = new fakeDbConnection();
+        opConnection.SetFailOnCommand();
+        factory.Connections.Add(opConnection);
+
+        var config = new DatabaseContextConfiguration
+        {
+            ConnectionString = "Data Source=test.db;EmulatedProduct=Sqlite",
+            DbMode = DbMode.Standard,
+            ReadWriteMode = ReadWriteMode.ReadOnly,
+            SessionInitializationFailureMode = SessionInitializationFailureMode.BestEffort
         };
 
         await using var context = new DatabaseContext(config, factory);

@@ -8,7 +8,7 @@ namespace testbed.Cockroach;
 
 public class CockroachDbTestProvider : TestProvider
 {
-    public CockroachDbTestProvider(IDatabaseContext context, IServiceProvider serviceProvider) : base(context,
+    public CockroachDbTestProvider(IExecutionContext context, IServiceProvider serviceProvider) : base(context,
         serviceProvider)
     {
     }

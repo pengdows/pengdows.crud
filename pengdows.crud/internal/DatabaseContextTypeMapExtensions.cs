@@ -5,9 +5,9 @@ namespace pengdows.crud.@internal;
 internal static class DatabaseContextTypeMapExtensions
 {
     private const string MissingAccessorMessage =
-        "IDatabaseContext does not expose an internal TypeMapRegistry.";
+        "IExecutionContext does not expose an internal TypeMapRegistry.";
 
-    internal static ITypeMapRegistry GetInternalTypeMapRegistry(this IDatabaseContext context)
+    internal static ITypeMapRegistry GetInternalTypeMapRegistry(this IExecutionContext context)
     {
         if (context is ITypeMapAccessor accessor)
         {
@@ -17,7 +17,7 @@ internal static class DatabaseContextTypeMapExtensions
         throw new InvalidOperationException(MissingAccessorMessage);
     }
 
-    internal static void RegisterEntity<TEntity>(this IDatabaseContext context)
+    internal static void RegisterEntity<TEntity>(this IExecutionContext context)
     {
         context.GetInternalTypeMapRegistry().Register<TEntity>();
     }

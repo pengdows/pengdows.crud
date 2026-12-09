@@ -28,7 +28,7 @@ namespace pengdows.crud;
 /// <inheritdoc cref="IRetryContext"/>
 public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
 {
-    private readonly IDatabaseContext _inner;
+    private readonly IExecutionContext _inner;
     private readonly Queue<ISqlContainer> _queue = new();
     private readonly List<ISqlContainer> _allContainers = new();
     private readonly Dictionary<ISqlContainer, RowCountPolicy> _rowCountPolicies = new();
@@ -44,7 +44,7 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
     private TimeSpan? _nextDelay;
     private int _attempt;
 
-    public RetryContext(IDatabaseContext context, RetryContextType retryContextType, RetryContextOptions? options = null)
+    public RetryContext(IExecutionContext context, RetryContextType retryContextType, RetryContextOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -56,7 +56,7 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
             throw new NotSupportedException(
                 "RetryContext cannot be constructed from within an active transaction. It creates " +
                 "and owns each attempt's transaction internally — obtain it from a plain " +
-                "IDatabaseContext, the same level BeginTransactionAsync sits at, not from inside an " +
+                "IExecutionContext, the same level BeginTransactionAsync sits at, not from inside an " +
                 "already-open transaction. See the ownership boundary note in " +
                 "docs/planning/retry-context-design.md.");
         }
@@ -72,12 +72,12 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
     public RetryContextOptions Options { get; }
 
     /// <summary>
-    /// The plain <see cref="IDatabaseContext"/> this RetryContext wraps and forwards everything
+    /// The plain <see cref="IExecutionContext"/> this RetryContext wraps and forwards everything
     /// to. Not part of the public contract: an internal escape hatch for infrastructure (currently
     /// <see cref="TableGateway{TEntity,TRowID}"/>'s per-dialect template priming) that needs a
     /// context whose <c>CreateSqlContainer()</c> has no side effect.
     /// </summary>
-    internal IDatabaseContext WrappedContext => _inner;
+    internal IExecutionContext WrappedContext => _inner;
 
     public bool IsStarted => Volatile.Read(ref _started) != 0;
 
@@ -568,92 +568,92 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
 
     // ---- Everything below is pure forwarding to the wrapped parent context. RetryContext does
     // not own a connection, pool, or dialect of its own — it defers entirely to whatever
-    // IDatabaseContext it was constructed against. ----
+    // IExecutionContext it was constructed against. ----
 
-    DbMode IDatabaseContext.ConnectionMode => _inner.ConnectionMode;
+    DbMode IExecutionContext.ConnectionMode => _inner.ConnectionMode;
 
-    Guid IDatabaseContext.RootId => _inner.RootId;
+    Guid IExecutionContext.RootId => _inner.RootId;
 
 #pragma warning disable CS0618
-    DbDataSource? IDatabaseContext.DataSource => _inner.DataSource;
+    DbDataSource? IExecutionContext.DataSource => _inner.DataSource;
 #pragma warning restore CS0618
 
-    ReadWriteMode IDatabaseContext.ReadWriteMode => _inner.ReadWriteMode;
+    ReadWriteMode IExecutionContext.ReadWriteMode => _inner.ReadWriteMode;
 
-    string IDatabaseContext.ConnectionString => _inner.ConnectionString;
+    string IExecutionContext.ConnectionString => _inner.ConnectionString;
 
-    string IDatabaseContext.Name => _inner.Name;
+    string IExecutionContext.Name => _inner.Name;
 
-    IDataSourceInformation IDatabaseContext.DataSourceInfo => _inner.DataSourceInfo;
+    IDataSourceInformation IExecutionContext.DataSourceInfo => _inner.DataSourceInfo;
 
-    TimeSpan? IDatabaseContext.ModeLockTimeout => _inner.ModeLockTimeout;
+    TimeSpan? IExecutionContext.ModeLockTimeout => _inner.ModeLockTimeout;
 
-    ProcWrappingStyle IDatabaseContext.ProcWrappingStyle => _inner.ProcWrappingStyle;
+    ProcWrappingStyle IExecutionContext.ProcWrappingStyle => _inner.ProcWrappingStyle;
 
-    int IDatabaseContext.MaxParameterLimit => _inner.MaxParameterLimit;
+    int IExecutionContext.MaxParameterLimit => _inner.MaxParameterLimit;
 
-    int IDatabaseContext.MaxOutputParameters => _inner.MaxOutputParameters;
+    int IExecutionContext.MaxOutputParameters => _inner.MaxOutputParameters;
 
-    long IDatabaseContext.NumberOfOpenConnections => _inner.NumberOfOpenConnections;
+    long IExecutionContext.NumberOfOpenConnections => _inner.NumberOfOpenConnections;
 
-    DatabaseMetrics IDatabaseContext.Metrics => _inner.Metrics;
+    DatabaseMetrics IExecutionContext.Metrics => _inner.Metrics;
 
-    PoolStatisticsSnapshot IDatabaseContext.GetPoolStatisticsSnapshot(PoolLabel label) =>
+    PoolStatisticsSnapshot IExecutionContext.GetPoolStatisticsSnapshot(PoolLabel label) =>
         _inner.GetPoolStatisticsSnapshot(label);
 
-    event EventHandler<DatabaseMetrics> IDatabaseContext.MetricsUpdated
+    event EventHandler<DatabaseMetrics> IExecutionContext.MetricsUpdated
     {
         add => _inner.MetricsUpdated += value;
         remove => _inner.MetricsUpdated -= value;
     }
 
-    ISqlDialect IDatabaseContext.Dialect => _inner.Dialect;
+    ISqlDialect IExecutionContext.Dialect => _inner.Dialect;
 
-    SupportedDatabase IDatabaseContext.Product => _inner.Product;
+    SupportedDatabase IExecutionContext.Product => _inner.Product;
 
-    long IDatabaseContext.PeakOpenConnections => _inner.PeakOpenConnections;
+    long IExecutionContext.PeakOpenConnections => _inner.PeakOpenConnections;
 
-    int? IDatabaseContext.ReaderPlanCacheSize => _inner.ReaderPlanCacheSize;
+    int? IExecutionContext.ReaderPlanCacheSize => _inner.ReaderPlanCacheSize;
 
-    CommandPrepareMode IDatabaseContext.PrepareMode => _inner.PrepareMode;
+    CommandPrepareMode IExecutionContext.PrepareMode => _inner.PrepareMode;
 
-    bool IDatabaseContext.SupportsInsertReturning => _inner.SupportsInsertReturning;
+    bool IExecutionContext.SupportsInsertReturning => _inner.SupportsInsertReturning;
 
-    string IDatabaseContext.QuotePrefix => _inner.QuotePrefix;
+    string IExecutionContext.QuotePrefix => _inner.QuotePrefix;
 
-    string IDatabaseContext.QuoteSuffix => _inner.QuoteSuffix;
+    string IExecutionContext.QuoteSuffix => _inner.QuoteSuffix;
 
-    string IDatabaseContext.CompositeIdentifierSeparator => _inner.CompositeIdentifierSeparator;
+    string IExecutionContext.CompositeIdentifierSeparator => _inner.CompositeIdentifierSeparator;
 
-    string IDatabaseContext.WrapObjectName(string name) => _inner.WrapObjectName(name);
+    string IExecutionContext.WrapObjectName(string name) => _inner.WrapObjectName(name);
 
-    string IDatabaseContext.MakeParameterName(DbParameter dbParameter) => _inner.MakeParameterName(dbParameter);
+    string IExecutionContext.MakeParameterName(DbParameter dbParameter) => _inner.MakeParameterName(dbParameter);
 
-    string IDatabaseContext.MakeParameterName(string parameterName) => _inner.MakeParameterName(parameterName);
+    string IExecutionContext.MakeParameterName(string parameterName) => _inner.MakeParameterName(parameterName);
 
-    bool IDatabaseContext.IsReadOnlyConnection => _inner.IsReadOnlyConnection;
+    bool IExecutionContext.IsReadOnlyConnection => _inner.IsReadOnlyConnection;
 
-    bool IDatabaseContext.RCSIEnabled => _inner.RCSIEnabled;
+    bool IExecutionContext.RCSIEnabled => _inner.RCSIEnabled;
 
-    string IDatabaseContext.GetBaseSessionSettings() => _inner.GetBaseSessionSettings();
+    string IExecutionContext.GetBaseSessionSettings() => _inner.GetBaseSessionSettings();
 
-    string IDatabaseContext.GetReadOnlySessionSettings() => _inner.GetReadOnlySessionSettings();
+    string IExecutionContext.GetReadOnlySessionSettings() => _inner.GetReadOnlySessionSettings();
 
-    bool IDatabaseContext.SnapshotIsolationEnabled => _inner.SnapshotIsolationEnabled;
+    bool IExecutionContext.SnapshotIsolationEnabled => _inner.SnapshotIsolationEnabled;
 
-    IReadOnlySet<IsolationLevel> IDatabaseContext.GetSupportedIsolationLevels() => _inner.GetSupportedIsolationLevels();
+    IReadOnlySet<IsolationLevel> IExecutionContext.GetSupportedIsolationLevels() => _inner.GetSupportedIsolationLevels();
 
-    DbParameter IDatabaseContext.CreateDbParameter<T>(string? name, DbType type, T value) =>
+    DbParameter IExecutionContext.CreateDbParameter<T>(string? name, DbType type, T value) =>
         _inner.CreateDbParameter(name, type, value);
 
-    DbParameter IDatabaseContext.CreateDbParameter<T>(string? name, DbType type, T value, ParameterDirection direction) =>
+    DbParameter IExecutionContext.CreateDbParameter<T>(string? name, DbType type, T value, ParameterDirection direction) =>
         _inner.CreateDbParameter(name, type, value, direction);
 
-    DbParameter IDatabaseContext.CreateDbParameter<T>(DbType type, T value) => _inner.CreateDbParameter(type, value);
+    DbParameter IExecutionContext.CreateDbParameter<T>(DbType type, T value) => _inner.CreateDbParameter(type, value);
 
-    string IDatabaseContext.GenerateParameterName() => _inner.GenerateParameterName();
+    string IExecutionContext.GenerateParameterName() => _inner.GenerateParameterName();
 
-    string IDatabaseContext.GenerateRandomName(int length, int parameterNameMaxLength) =>
+    string IExecutionContext.GenerateRandomName(int length, int parameterNameMaxLength) =>
         _inner.GenerateRandomName(length, parameterNameMaxLength);
 
     // ---- Transactions are deliberately not forwarded. RetryContext owns its own transaction
@@ -661,7 +661,7 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
     // transaction on top of that would conflict with it, the same way ITransactionContext already
     // forbids nesting. See shortcoming #3 in the design doc. ----
 
-    ITransactionContext IDatabaseContext.BeginTransaction(
+    ITransactionContext IExecutionContext.BeginTransaction(
         IsolationLevel? isolationLevel,
         ExecutionType executionType) =>
         throw new NotSupportedException(
@@ -669,7 +669,7 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
             "caller-initiated transactions. Queue commands via CreateSqlContainer/BuildX and call " +
             "StartAsync instead.");
 
-    ITransactionContext IDatabaseContext.BeginTransaction(
+    ITransactionContext IExecutionContext.BeginTransaction(
         IsolationProfile isolationProfile,
         ExecutionType executionType) =>
         throw new NotSupportedException(
@@ -677,7 +677,7 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
             "caller-initiated transactions. Queue commands via CreateSqlContainer/BuildX and call " +
             "StartAsync instead.");
 
-    ValueTask<ITransactionContext> IDatabaseContext.BeginTransactionAsync(
+    ValueTask<ITransactionContext> IExecutionContext.BeginTransactionAsync(
         IsolationLevel? isolationLevel,
         ExecutionType executionType,
         CancellationToken cancellationToken) =>
@@ -686,7 +686,7 @@ public sealed class RetryContext : SafeAsyncDisposableBase, IRetryContext
             "caller-initiated transactions. Queue commands via CreateSqlContainer/BuildX and call " +
             "StartAsync instead.");
 
-    ValueTask<ITransactionContext> IDatabaseContext.BeginTransactionAsync(
+    ValueTask<ITransactionContext> IExecutionContext.BeginTransactionAsync(
         IsolationProfile isolationProfile,
         ExecutionType executionType,
         CancellationToken cancellationToken) =>

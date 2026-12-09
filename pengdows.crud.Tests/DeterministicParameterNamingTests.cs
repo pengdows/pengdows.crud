@@ -13,7 +13,7 @@ namespace pengdows.crud.Tests;
 public class DeterministicParameterNamingTests : IAsyncLifetime
 {
     private readonly TypeMapRegistry _typeMap;
-    private readonly IDatabaseContext _context;
+    private readonly IExecutionContext _context;
     private readonly TableGateway<IdentityTestEntity, int> _helper;
 
     public DeterministicParameterNamingTests()

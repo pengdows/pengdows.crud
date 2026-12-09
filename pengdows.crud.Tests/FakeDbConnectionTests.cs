@@ -58,6 +58,10 @@ public class fakeDbConnectionTests
         conn.SetFailOnClose(new InvalidOperationException("boom"));
 
         await conn.DisposeAsync();
+
+        // Dispose's own close is unlogged in fakeDb, so the recorded sequence is Open then DisposeAsync.
+        Assert.Equal(new[] { "Open", "DisposeAsync" }, conn.Operations);
+        Assert.Equal(1, conn.DisposeCount);
     }
 
     // fakeDb is meant to be a drop-in ADO.NET provider substitute, not just something

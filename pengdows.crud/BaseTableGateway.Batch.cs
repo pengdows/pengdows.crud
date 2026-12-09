@@ -93,7 +93,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// </summary>
     private protected async ValueTask<int> ExecuteBatchAsync(IReadOnlyList<TEntity> entities,
         IReadOnlyList<ISqlContainer> containers, AuditFieldSnapshot[]? snapshots, BatchCheck check,
-        IDatabaseContext ctx, CancellationToken cancellationToken, bool isUpsert = false)
+        IExecutionContext ctx, CancellationToken cancellationToken, bool isUpsert = false)
     {
         var total = 0;
         var completedContainers = 0;

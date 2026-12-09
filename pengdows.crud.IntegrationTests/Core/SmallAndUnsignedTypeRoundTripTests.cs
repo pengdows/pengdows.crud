@@ -44,7 +44,7 @@ public class SmallAndUnsignedTypeRoundTripTests : DatabaseTestBase
         _ => "TIME"
     };
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var w = (string name) => context.WrapObjectName(name);
         var idType = provider == SupportedDatabase.Spanner ? "BIGINT" : "INTEGER";

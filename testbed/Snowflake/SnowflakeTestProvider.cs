@@ -7,7 +7,7 @@ namespace testbed.Snowflake;
 
 public class SnowflakeTestProvider : TestProvider
 {
-    public SnowflakeTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public SnowflakeTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

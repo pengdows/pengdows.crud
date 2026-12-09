@@ -19,7 +19,7 @@ namespace pengdows.crud.IntegrationTests.ErrorHandling;
 public class ConstraintViolationTests : DatabaseTestBase
 {
     private static long _nextId;
-    private readonly ConditionalWeakTable<IDatabaseContext, TableGateway<TestTable, long>> _gatewayCache = new();
+    private readonly ConditionalWeakTable<IExecutionContext, TableGateway<TestTable, long>> _gatewayCache = new();
 
     public ConstraintViolationTests(ITestOutputHelper output, IntegrationTestFixture fixture) : base(output, fixture)
     {
@@ -30,7 +30,7 @@ public class ConstraintViolationTests : DatabaseTestBase
         return base.GetSupportedProviders();
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         if (!context.Dialect.EnforcesConstraints)
         {
@@ -735,7 +735,7 @@ public class ConstraintViolationTests : DatabaseTestBase
         });
     }
 
-    private TableGateway<TestTable, long> CreateTableGateway(IDatabaseContext context)
+    private TableGateway<TestTable, long> CreateTableGateway(IExecutionContext context)
     {
         return _gatewayCache.GetValue(context, ctx =>
         {
@@ -757,7 +757,7 @@ public class ConstraintViolationTests : DatabaseTestBase
         };
     }
 
-    private async Task CreateRelatedTableAsync(SupportedDatabase provider, IDatabaseContext context)
+    private async Task CreateRelatedTableAsync(SupportedDatabase provider, IExecutionContext context)
     {
         // DuckDB requires a sequence for auto-increment and needs two separate DDL statements
         if (provider == SupportedDatabase.DuckDB)
@@ -995,7 +995,7 @@ public class ConstraintViolationTests : DatabaseTestBase
         container.AddParameterWithValue("name", DbType.String, name);
     }
 
-    private async Task AddUniqueConstraintAsync(SupportedDatabase provider, IDatabaseContext context)
+    private async Task AddUniqueConstraintAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var qp = context.QuotePrefix;
         var qs = context.QuoteSuffix;
@@ -1054,7 +1054,7 @@ public class ConstraintViolationTests : DatabaseTestBase
         }
     }
 
-    private async Task AddCheckConstraintAsync(SupportedDatabase provider, IDatabaseContext context)
+    private async Task AddCheckConstraintAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var qp = context.QuotePrefix;
         var qs = context.QuoteSuffix;
@@ -1123,7 +1123,7 @@ public class ConstraintViolationTests : DatabaseTestBase
 
     // SqlDialect.IsUniqueViolation(Exception) covers provider exceptions that are not DbExceptions
     // (Sybase); for a DbException it defers to the ISqlDialect.IsUniqueViolation(DbException) path.
-    private static bool IsUniqueViolation(IDatabaseContext context, Exception providerException)
+    private static bool IsUniqueViolation(IExecutionContext context, Exception providerException)
     {
         return ((pengdows.crud.dialects.SqlDialect)context.GetDialect()).IsUniqueViolation(providerException);
     }

@@ -29,7 +29,7 @@ internal static class DatabaseSchemaHelper
         "Default Order"
     };
 
-    public static async Task DropTablesAsync(IDatabaseContext context)
+    public static async Task DropTablesAsync(IExecutionContext context)
     {
         if (TryGetResetCommands(context.Product, context.ConnectionString) is { Count: > 0 } resetCommands)
         {
@@ -54,7 +54,7 @@ internal static class DatabaseSchemaHelper
     /// Spanner refuses to drop a table that still has a secondary index. Drops only the tables that
     /// exist, their indexes first, as one DDL batch (one schema change).
     /// </summary>
-    private static async Task DropSpannerTablesAsync(IDatabaseContext context)
+    private static async Task DropSpannerTablesAsync(IExecutionContext context)
     {
         var existing = new HashSet<string>(StringComparer.Ordinal);
         await using (var tables = context.CreateSqlContainer(
@@ -153,7 +153,7 @@ internal static class DatabaseSchemaHelper
     /// the table behind and turn that immediately-following CREATE TABLE into a hard
     /// "already exists" failure, which is exactly the regression this parameter exists to avoid.
     /// </param>
-    internal static async Task TryDropTableAsync(IDatabaseContext context, string tableName,
+    internal static async Task TryDropTableAsync(IExecutionContext context, string tableName,
         bool requireActualDrop = false)
     {
         var wrapped = IntegrationObjectNameHelper.Table(context, tableName);
@@ -255,7 +255,7 @@ internal static class DatabaseSchemaHelper
         }
     }
 
-    private static async Task ExecuteCommandsAsync(IDatabaseContext context, IReadOnlyList<string> commands)
+    private static async Task ExecuteCommandsAsync(IExecutionContext context, IReadOnlyList<string> commands)
     {
         var traceEnabled = IntegrationTraceLog.IsEnabled(context.Product);
 
@@ -307,7 +307,7 @@ internal static class DatabaseSchemaHelper
     /// PostgreSQL drops dependent indexes itself. Drops the indexes the message names and returns
     /// true so the caller retries the DROP TABLE; returns false for any other error.
     /// </summary>
-    internal static async Task<bool> TryDropSpannerBlockingIndicesAsync(IDatabaseContext context, Exception ex)
+    internal static async Task<bool> TryDropSpannerBlockingIndicesAsync(IExecutionContext context, Exception ex)
     {
         if (context.Product != SupportedDatabase.Spanner)
         {
@@ -384,7 +384,7 @@ internal static class DatabaseSchemaHelper
             .ToList();
     }
 
-    private static async Task TryDeleteTableAsync(IDatabaseContext context, string tableName)
+    private static async Task TryDeleteTableAsync(IExecutionContext context, string tableName)
     {
         var wrapped = IntegrationObjectNameHelper.Table(context, tableName);
         await using var container = context.CreateSqlContainer($"DELETE FROM {wrapped}");

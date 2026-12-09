@@ -89,7 +89,7 @@ public class DeclaredColumnTypesTests
         [Column("mood", DbType.String)] public string Mood { get; set; } = "happy";
     }
 
-    public static IEnumerable<object[]> EntryPoints() => new (string, Func<IDatabaseContext, Task>)[]
+    public static IEnumerable<object[]> EntryPoints() => new (string, Func<IExecutionContext, Task>)[]
     {
         ("UpdateAsync", c => new TableGateway<Row, int>(c).UpdateAsync(new Row { Id = 1 }).AsTask()),
         ("BuildUpdateAsync", c => new TableGateway<Row, int>(c).BuildUpdateAsync(new Row { Id = 1 }).AsTask()),
@@ -105,7 +105,7 @@ public class DeclaredColumnTypesTests
         ("PK BatchUpsertAsync", c => new PrimaryKeyTableGateway<KeyedRow>(c).BatchUpsertAsync(new[] { new KeyedRow { Code = 1 } }).AsTask()),
     }.Select(e => new object[] { e.Item1, e.Item2 });
 
-    public static IEnumerable<object[]> ReadEntryPoints() => new (string, Func<IDatabaseContext, Task>)[]
+    public static IEnumerable<object[]> ReadEntryPoints() => new (string, Func<IExecutionContext, Task>)[]
     {
         ("RetrieveOneAsync(id)", c => new TableGateway<Row, int>(c).RetrieveOneAsync(1).AsTask()),
         ("RetrieveAsync", c => new TableGateway<Row, int>(c).RetrieveAsync(new[] { 1 }).AsTask()),
@@ -116,7 +116,7 @@ public class DeclaredColumnTypesTests
     // PostgreSQL needs declared types only to write; a read there sends no probe.
     [Theory]
     [MemberData(nameof(ReadEntryPoints))]
-    public async Task Reads_WhenTheDialectNeedsTypesOnlyToWrite_DontProbe(string name, Func<IDatabaseContext, Task> call)
+    public async Task Reads_WhenTheDialectNeedsTypesOnlyToWrite_DontProbe(string name, Func<IExecutionContext, Task> call)
     {
         var (context, factory) = Postgres(declare: false);
         await using var _ = context;
@@ -129,7 +129,7 @@ public class DeclaredColumnTypesTests
 
     [Theory]
     [MemberData(nameof(EntryPoints))]
-    public async Task EveryAsyncWrite_LearnsTheDeclaredTypesFirst(string name, Func<IDatabaseContext, Task> call)
+    public async Task EveryAsyncWrite_LearnsTheDeclaredTypesFirst(string name, Func<IExecutionContext, Task> call)
     {
         var (context, factory) = Postgres(declare: false);
         await using var _ = context;

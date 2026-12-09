@@ -88,8 +88,12 @@ public sealed class FakeDbUniqueConstraintTests
         await using var _ = context;
         var gateway = new TableGateway<Row, long>(context);
 
-        await gateway.CreateAsync(new Row { Id = 1, Code = "a", Name = "x" });
-        await gateway.CreateAsync(new Row { Id = 1, Code = "a", Name = "x" });
+        Assert.True(await gateway.CreateAsync(new Row { Id = 1, Code = "a", Name = "x" }));
+        Assert.True(await gateway.CreateAsync(new Row { Id = 1, Code = "a", Name = "x" }));
+
+        // With no declared key the duplicate is accepted, so both rows are stored.
+        var rows = await gateway.RetrieveAsync(new long[] { 1 });
+        Assert.Equal(2, rows.Count);
     }
 
     [Fact]

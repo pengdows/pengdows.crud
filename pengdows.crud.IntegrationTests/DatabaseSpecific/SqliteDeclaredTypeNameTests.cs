@@ -20,7 +20,7 @@ public sealed class SqliteDeclaredTypeNameTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => [SupportedDatabase.Sqlite];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, "declared_name_probe");
         await using var table = context.CreateSqlContainer(
@@ -31,7 +31,7 @@ public sealed class SqliteDeclaredTypeNameTests : DatabaseTestBase
         await row.ExecuteNonQueryAsync();
     }
 
-    private static async Task<string> ScalarAsync(IDatabaseContext context, string sql)
+    private static async Task<string> ScalarAsync(IExecutionContext context, string sql)
     {
         await using var container = context.CreateSqlContainer(sql);
         return await container.ExecuteScalarRequiredAsync<string>();

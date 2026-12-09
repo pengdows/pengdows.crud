@@ -10,7 +10,7 @@
 // - isShared: marks the connection as shared (TrackedConnection then hands out a real lock).
 // - Implemented by DatabaseContext and TransactionContext, used by SqlContainer
 //   (directly and via InternalConnectionExtensions).
-// - Keeps IDatabaseContext public API clean of connection management.
+// - Keeps IExecutionContext public API clean of connection management.
 // - Returns ITrackedConnection with locking and lifecycle tracking.
 // =============================================================================
 

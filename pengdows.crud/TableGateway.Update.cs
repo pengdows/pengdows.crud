@@ -35,7 +35,7 @@ namespace pengdows.crud;
 public partial class TableGateway<TEntity, TRowID>
 {
     /// <inheritdoc/>
-    public ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    public ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? _context;
@@ -53,14 +53,14 @@ public partial class TableGateway<TEntity, TRowID>
 
     /// <inheritdoc/>
     public async ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
-        IDatabaseContext? context = null, CancellationToken cancellationToken = default) =>
+        IExecutionContext? context = null, CancellationToken cancellationToken = default) =>
         await TryBuildUpdateAsync(objectToUpdate, loadOriginal, context, cancellationToken).ConfigureAwait(false)
         ?? throw NoChanges();
 
     private static InvalidOperationException NoChanges() => new("No changes detected for update.");
 
     private async ValueTask<ISqlContainer> BuildUpdateAfterDeclaredTypesAsync(TEntity objectToUpdate,
-        IDatabaseContext ctx, CancellationToken cancellationToken)
+        IExecutionContext ctx, CancellationToken cancellationToken)
     {
         await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false);
         return BuildUpdate(objectToUpdate, ctx);
@@ -69,7 +69,7 @@ public partial class TableGateway<TEntity, TRowID>
     // The UPDATE, or null when no column changed: UpdateAsync returns 0 for that without an
     // exception (COR-012); BuildUpdateAsync throws, as documented.
     private async ValueTask<ISqlContainer?> TryBuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
-        IDatabaseContext? context, CancellationToken cancellationToken)
+        IExecutionContext? context, CancellationToken cancellationToken)
     {
         if (objectToUpdate == null)
         {
@@ -103,15 +103,15 @@ public partial class TableGateway<TEntity, TRowID>
     /// Synchronous version of BuildUpdate for internal framework use where original record 
     /// loading is not required or already handled.
     /// </summary>
-    internal ISqlContainer BuildUpdate(TEntity entity, IDatabaseContext? context = null)
+    internal ISqlContainer BuildUpdate(TEntity entity, IExecutionContext? context = null)
     {
         return BuildUpdateInternal(entity, null, context ?? _context);
     }
 
-    private ISqlContainer BuildUpdateInternal(TEntity objectToUpdate, TEntity? original, IDatabaseContext ctx) =>
+    private ISqlContainer BuildUpdateInternal(TEntity objectToUpdate, TEntity? original, IExecutionContext ctx) =>
         TryBuildUpdateInternal(objectToUpdate, original, ctx) ?? throw NoChanges();
 
-    private ISqlContainer? TryBuildUpdateInternal(TEntity objectToUpdate, TEntity? original, IDatabaseContext ctx)
+    private ISqlContainer? TryBuildUpdateInternal(TEntity objectToUpdate, TEntity? original, IExecutionContext ctx)
     {
         var sc = ctx.CreateSqlContainer();
         var dialect = GetDialect(ctx);
@@ -167,12 +167,12 @@ public partial class TableGateway<TEntity, TRowID>
         return sc;
     }
 
-    private ValueTask<TEntity?> LoadOriginalAsync(TEntity objectToUpdate, IDatabaseContext? context = null)
+    private ValueTask<TEntity?> LoadOriginalAsync(TEntity objectToUpdate, IExecutionContext? context = null)
     {
         return LoadOriginalAsync(objectToUpdate, context, CancellationToken.None);
     }
 
-    private async ValueTask<TEntity?> LoadOriginalAsync(TEntity objectToUpdate, IDatabaseContext? context,
+    private async ValueTask<TEntity?> LoadOriginalAsync(TEntity objectToUpdate, IExecutionContext? context,
         CancellationToken cancellationToken)
     {
         var ctx = context ?? _context;
@@ -194,7 +194,7 @@ public partial class TableGateway<TEntity, TRowID>
             var converted = underlying switch
             {
                 _ when underlying == typeof(Guid) => ConvertToGuid(idValue),
-                _ => pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(idValue!, underlying)
+                _ => pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(idValue!, underlying)
             };
 
             if (converted == null)

@@ -20,6 +20,6 @@ public class ValueConverterEscapeHatchRemovedTests
     [Fact]
     public void IProviderValueConverter_IsNotInTheAbstractionsAssembly()
     {
-        Assert.Null(typeof(IDatabaseContext).Assembly.GetType("pengdows.crud.IProviderValueConverter`1"));
+        Assert.Null(typeof(IExecutionContext).Assembly.GetType("pengdows.crud.IProviderValueConverter`1"));
     }
 }

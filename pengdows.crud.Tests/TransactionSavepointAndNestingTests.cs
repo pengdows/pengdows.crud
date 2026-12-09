@@ -29,7 +29,7 @@ public class TransactionSavepointAndNestingTests : SqlLiteContextTestBase
     public void NestedTransaction_Throws()
     {
         using var tx = Context.BeginTransaction();
-        var asCtx = (IDatabaseContext)tx;
+        var asCtx = (IExecutionContext)tx;
         Assert.Throws<InvalidOperationException>(() =>
             asCtx.BeginTransaction(IsolationLevel.ReadCommitted));
     }

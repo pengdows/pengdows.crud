@@ -13,7 +13,7 @@ No LINQ. No tracking. No hidden unit of work.
 
 ## What The Code Exposes
 
-- `DatabaseContext` / `IDatabaseContext` for connection lifecycle, dialect behavior, quoting, parameter creation, metrics, and transactions
+- `DatabaseContext` / `IExecutionContext` for connection lifecycle, dialect behavior, quoting, parameter creation, metrics, and transactions
 - `TableGateway<TEntity, TRowID>` / `ITableGateway<TEntity, TRowID>` for row-id CRUD, business-key retrieval, batch operations, and async streaming
 - `PrimaryKeyTableGateway<TEntity>` / `IPrimaryKeyTableGateway<TEntity>` for tables keyed only by `[PrimaryKey]` columns
 - `ISqlContainer` for build-first SQL composition plus direct execution helpers
@@ -29,7 +29,7 @@ No LINQ. No tracking. No hidden unit of work.
 - Optimistic concurrency via `[Version]`
 - Audit field population via `IAuditValueResolver`
 - JSON, enum, GUID, binary, UTC date/time, and advanced provider-specific type mappings
-- Metrics snapshots via `IDatabaseContext.Metrics` and live updates via `MetricsUpdated`
+- Metrics snapshots via `IExecutionContext.Metrics` and live updates via `MetricsUpdated`
 - `DbMode` strategies: `Standard`, `PreventDatabaseUnload`, `SingleWriter`, `SingleConnection`, and `Best`
 - Typed exception hierarchy: provider `DbException` is translated to structured subtypes (`ConcurrencyConflictException`, `UniqueConstraintViolationException`, `DeadlockException`, etc.)
 
@@ -209,10 +209,10 @@ Current rules include:
 
 - `PGC001`: pengdows.crud components must be registered as singletons (flags `AddScoped`/`AddTransient`)
 - `PGC008`: do not inject raw values into SQL predicates or joins; parameterize the value instead
-- `PGC025`: public/protected gateway methods that execute database work must accept an `IDatabaseContext`/`ITransactionContext` parameter and route execution through `ctx = context ?? Context`
+- `PGC025`: public/protected gateway methods that execute database work must accept an `IExecutionContext`/`ITransactionContext` parameter and route execution through `ctx = context ?? Context`
 - `PGC026`: use `WrapObjectName("alias.column")` instead of `WrapObjectName("alias") + "." + WrapObjectName("column")`
-- `PGC028` (error): do not use APIs kept public only for 2.x binary compatibility (`IDatabaseContext.DataSource`, `SqlStandardLevel`/`MaxSupportedStandard`/`StandardCompliance`, internal bookkeeping types, the inert type attributes) or assign `DatabaseContext.ReadWriteMode`/`ProcWrappingStyle`, which are fixed at construction (their setters do nothing)
-- `PGC029` (error, opt-in): with `<PengdowsMultiTenancy>true</PengdowsMultiTenancy>` in the consuming project, every call to a gateway execution/build method must pass a non-null `IDatabaseContext`/`ITransactionContext`; relying on the gateway's default context would silently pick the wrong tenant. Off unless the property is set
+- `PGC028` (error): do not use APIs kept public only for 2.x binary compatibility (`IExecutionContext.DataSource`, `SqlStandardLevel`/`MaxSupportedStandard`/`StandardCompliance`, internal bookkeeping types, the inert type attributes) or assign `DatabaseContext.ReadWriteMode`/`ProcWrappingStyle`, which are fixed at construction (their setters do nothing)
+- `PGC029` (error, opt-in): with `<PengdowsMultiTenancy>true</PengdowsMultiTenancy>` in the consuming project, every call to a gateway execution/build method must pass a non-null `IExecutionContext`/`ITransactionContext`; relying on the gateway's default context would silently pick the wrong tenant. Off unless the property is set
 
 ```csharp
 // Bad

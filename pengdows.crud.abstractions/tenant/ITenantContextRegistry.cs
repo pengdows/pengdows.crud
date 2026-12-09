@@ -1,7 +1,7 @@
 namespace pengdows.crud.tenant;
 
 /// <summary>
-/// Provides access to <see cref="IDatabaseContext"/> instances for tenants.
+/// Provides access to <see cref="IExecutionContext"/> instances for tenants.
 /// </summary>
 public interface ITenantContextRegistry
 {
@@ -18,7 +18,7 @@ public interface ITenantContextRegistry
     /// <param name="tenant">Tenant identifier.</param>
     /// <returns>The associated database context.</returns>
     /// <exception cref="ObjectDisposedException">Thrown if the registry has been disposed.</exception>
-    public IDatabaseContext GetContext(string tenant);
+    public IExecutionContext GetContext(string tenant);
 
     /// <summary>
     /// Acquires a reference-counted lease on the tenant's context, protecting it from being
@@ -53,7 +53,7 @@ public interface ITenantContextRegistry
     /// caller's wait, not a construction other callers share.
     /// </param>
     /// <returns>The associated database context.</returns>
-    public Task<IDatabaseContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default)
+    public Task<IExecutionContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(GetContext(tenant));
@@ -97,12 +97,12 @@ public interface ITenantContextRegistry
     void InvalidateAll();
 
     /// <summary>
-    /// Raised after a new <see cref="IDatabaseContext"/> is created for a tenant.
+    /// Raised after a new <see cref="IExecutionContext"/> is created for a tenant.
     /// Subscribers can use this to register the context with instrumentation or caches.
     /// If a subscriber throws, the context is disposed and the exception propagates from
     /// <see cref="GetContext"/>/<c>GetContextAsync</c>; nothing is cached.
     /// </summary>
-    event Action<IDatabaseContext>? ContextCreated;
+    event Action<IExecutionContext>? ContextCreated;
 
     /// <summary>
     /// Raised after a tenant context has been disposed and removed from the registry
@@ -111,5 +111,5 @@ public interface ITenantContextRegistry
     /// Raised even when disposing the context failed. A subscriber that throws is logged, never
     /// rethrown (the event can run on a thread-pool work item).
     /// </summary>
-    event Action<IDatabaseContext>? ContextRemoved;
+    event Action<IExecutionContext>? ContextRemoved;
 }

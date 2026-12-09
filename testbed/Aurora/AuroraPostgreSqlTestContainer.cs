@@ -25,8 +25,8 @@ public sealed class AuroraPostgreSqlTestContainer : TestContainer
         Console.WriteLine($"[Aurora PostgreSQL] Using schema {_config.TestNamespace} on {_config.Host}");
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
-        => Task.FromResult<IDatabaseContext>(new DatabaseContext(_config.TestConnectionString, NpgsqlFactory.Instance));
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
+        => Task.FromResult<IExecutionContext>(new DatabaseContext(_config.TestConnectionString, NpgsqlFactory.Instance));
 
     protected override async ValueTask DisposeAsyncCore()
     {

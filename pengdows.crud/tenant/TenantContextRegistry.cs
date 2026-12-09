@@ -7,7 +7,7 @@
 // - Thread-safe: ConcurrentDictionary<string, TenantContextEntry>, case-insensitive keys
 //   (matches TenantConnectionResolver's StringComparer.OrdinalIgnoreCase — "foo"/"FOO" resolve
 //   to exactly one cached context, not two independently governed ones).
-// - Each entry wraps a Lazy<IDatabaseContext> (single-flight construction) plus a CAS-based
+// - Each entry wraps a Lazy<IExecutionContext> (single-flight construction) plus a CAS-based
 //   lease refcount that lets AcquireLease defer Invalidate's disposal until every outstanding
 //   lease releases — see TenantContextEntry below.
 // - GetContext(tenant): bare-reference read; still subject to the historical residual race
@@ -25,7 +25,7 @@
 // - Extends SafeAsyncDisposableBase for proper cleanup.
 // - DisposeManaged: disposes every already-created context inline; an entry still under
 //   construction (in flight on another thread) is handed to a background work item that blocks
-//   on Lazy<IDatabaseContext>.Value, then disposes the result — never leaked, and never blocks
+//   on Lazy<IExecutionContext>.Value, then disposes the result — never leaked, and never blocks
 //   Dispose() itself.
 // - DisposeManagedAsync: same, except an in-flight construction is awaited (via the entry's
 //   non-blocking completion signal, not Lazy.Value) and disposed before DisposeAsync completes.
@@ -42,7 +42,7 @@ using pengdows.crud.infrastructure;
 namespace pengdows.crud.tenant;
 
 /// <summary>
-/// Thread-safe registry of <see cref="IDatabaseContext"/> instances keyed by tenant identifier.
+/// Thread-safe registry of <see cref="IExecutionContext"/> instances keyed by tenant identifier.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -117,36 +117,36 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
         /// caller only starts <see cref="IDatabaseContextFactory.CreateAsync"/>. So a sync caller
         /// never blocks on sync-over-async it started itself.
         /// </summary>
-        public Lazy<Task<IDatabaseContext>> LazyContext { get; }
+        public Lazy<Task<IExecutionContext>> LazyContext { get; }
 
         // Completed (never faulted) when construction finishes: the context on success, null on
         // failure. Lets DisposeManagedAsync await an in-flight construction without blocking any
         // thread on Lazy<T>.Value (which blocks synchronously while another thread evaluates it).
-        private readonly TaskCompletionSource<IDatabaseContext?> _constructed =
+        private readonly TaskCompletionSource<IExecutionContext?> _constructed =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _constructionStarted;
 
-        public Task<IDatabaseContext?> Constructed => _constructed.Task;
+        public Task<IExecutionContext?> Constructed => _constructed.Task;
 
         public bool ConstructionStarted => Volatile.Read(ref _constructionStarted) != 0;
 
-        public TenantContextEntry(Func<Task<IDatabaseContext>> factory)
+        public TenantContextEntry(Func<Task<IExecutionContext>> factory)
         {
-            LazyContext = new Lazy<Task<IDatabaseContext>>(() =>
+            LazyContext = new Lazy<Task<IExecutionContext>>(() =>
             {
                 Interlocked.Exchange(ref _constructionStarted, 1);
-                Task<IDatabaseContext> task;
+                Task<IExecutionContext> task;
                 try
                 {
                     task = factory();
                 }
                 catch (Exception ex)
                 {
-                    task = Task.FromException<IDatabaseContext>(ex);
+                    task = Task.FromException<IExecutionContext>(ex);
                 }
 
                 task.ContinueWith(
-                    static (completed, state) => ((TaskCompletionSource<IDatabaseContext?>)state!)
+                    static (completed, state) => ((TaskCompletionSource<IExecutionContext?>)state!)
                         .TrySetResult(completed.IsCompletedSuccessfully ? completed.Result : null),
                     _constructed, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
@@ -221,12 +221,12 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
     private readonly IDatabaseContextFactory _contextFactory;
     private readonly int? _maxTenantCount;
 
-    public event Action<IDatabaseContext>? ContextCreated;
-    public event Action<IDatabaseContext>? ContextRemoved;
+    public event Action<IExecutionContext>? ContextCreated;
+    public event Action<IExecutionContext>? ContextRemoved;
 
     /// <param name="serviceProvider">DI service provider used to resolve keyed <see cref="DbProviderFactory"/> instances.</param>
     /// <param name="resolver">Maps tenant identifiers to their database configurations.</param>
-    /// <param name="contextFactory">Factory used to construct <see cref="IDatabaseContext"/> instances.</param>
+    /// <param name="contextFactory">Factory used to construct <see cref="IExecutionContext"/> instances.</param>
     /// <param name="loggerFactory">Logger factory for the registry and created contexts.</param>
     /// <param name="maxTenantCount">
     /// Optional upper bound on distinct cached tenants. When set and the limit is reached,
@@ -313,7 +313,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
     /// Resolves an entry's value, removing the entry on a faulted construction so the next
     /// caller starts a fresh attempt instead of repeatedly retrying (or observing) a stale entry.
     /// </summary>
-    private IDatabaseContext ResolveEntry(string tenant, TenantContextEntry entry)
+    private IExecutionContext ResolveEntry(string tenant, TenantContextEntry entry)
     {
         try
         {
@@ -335,7 +335,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
     /// Async <see cref="ResolveEntry"/>. Evicts the entry only when the shared construction itself
     /// failed, not when this caller's own token stopped its wait.
     /// </summary>
-    private async Task<IDatabaseContext> ResolveEntryAsync(string tenant, TenantContextEntry entry,
+    private async Task<IExecutionContext> ResolveEntryAsync(string tenant, TenantContextEntry entry,
         CancellationToken cancellationToken)
     {
         var task = entry.LazyContext.Value;
@@ -355,7 +355,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
     }
 
     /// <inheritdoc/>
-    public IDatabaseContext GetContext(string tenant)
+    public IExecutionContext GetContext(string tenant)
     {
         ThrowIfDisposed();
         ValidateTenant(tenant);
@@ -365,7 +365,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
     }
 
     /// <inheritdoc/>
-    public Task<IDatabaseContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default)
+    public Task<IExecutionContext> GetContextAsync(string tenant, CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         ValidateTenant(tenant);
@@ -390,7 +390,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
                 continue;
             }
 
-            IDatabaseContext context;
+            IExecutionContext context;
             try
             {
                 context = ResolveEntry(tenant, entry);
@@ -421,7 +421,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
                 continue;
             }
 
-            IDatabaseContext context;
+            IExecutionContext context;
             try
             {
                 context = await ResolveEntryAsync(tenant, entry, cancellationToken).ConfigureAwait(false);
@@ -498,7 +498,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
 
     // ContextCreated runs application code. If it throws, the caller gets the exception and the
     // context nobody will receive is disposed (REV-030).
-    private void RaiseContextCreated(IDatabaseContext context)
+    private void RaiseContextCreated(IExecutionContext context)
     {
         try
         {
@@ -511,7 +511,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
         }
     }
 
-    private void DisposeRejectedContext(IDatabaseContext context)
+    private void DisposeRejectedContext(IExecutionContext context)
     {
         try
         {
@@ -525,7 +525,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
 
     // ContextRemoved runs application code, often on a thread-pool work item where an exception
     // would end the process (REV-031), so a failing handler is logged, never rethrown.
-    private void RaiseContextRemoved(IDatabaseContext context)
+    private void RaiseContextRemoved(IExecutionContext context)
     {
         try
         {
@@ -555,7 +555,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
         }
     }
 
-    private IDatabaseContext CreateDatabaseContext(string tenant)
+    private IExecutionContext CreateDatabaseContext(string tenant)
     {
         var config = _resolver.GetDatabaseContextConfiguration(tenant);
 
@@ -567,7 +567,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
         return context;
     }
 
-    private async Task<IDatabaseContext> CreateDatabaseContextAsync(string tenant)
+    private async Task<IExecutionContext> CreateDatabaseContextAsync(string tenant)
     {
         var config = _resolver.GetDatabaseContextConfiguration(tenant);
 
@@ -711,7 +711,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
         _logger.LogWarning(ex, "A tenant context that was still being constructed during registry shutdown failed to construct.");
     }
 
-    private void DisposeShutdownContextSync(IDatabaseContext context)
+    private void DisposeShutdownContextSync(IExecutionContext context)
     {
         try
         {
@@ -726,7 +726,7 @@ public class TenantContextRegistry : SafeAsyncDisposableBase, ITenantContextRegi
         RaiseContextRemoved(context);
     }
 
-    private async ValueTask DisposeShutdownContextAsync(IDatabaseContext context)
+    private async ValueTask DisposeShutdownContextAsync(IExecutionContext context)
     {
         try
         {

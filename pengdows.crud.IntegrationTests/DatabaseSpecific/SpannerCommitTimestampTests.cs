@@ -19,7 +19,7 @@ public sealed class SpannerCommitTimestampTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(p => p == SupportedDatabase.Spanner).ToArray();
 
-    private static async Task Exec(IDatabaseContext context, string sql)
+    private static async Task Exec(IExecutionContext context, string sql)
     {
         await using var sc = context.CreateSqlContainer(sql);
         await sc.ExecuteNonQueryAsync();

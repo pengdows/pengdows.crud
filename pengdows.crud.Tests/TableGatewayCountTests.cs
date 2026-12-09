@@ -41,7 +41,7 @@ public class TableGatewayCountTests
         public DateTime? FetchedAt { get; set; }
     }
 
-    private static IDatabaseContext MakeContext()
+    private static IExecutionContext MakeContext()
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite) { EnableDataPersistence = true };
         return new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory);

@@ -81,19 +81,19 @@ public interface IPrimaryKeyTableGateway<TEntity>
     // =========================================================================
 
     /// <summary>Builds a SQL INSERT for the given entity without executing it.</summary>
-    ISqlContainer BuildCreate(TEntity objectToCreate, IDatabaseContext? context = null);
+    ISqlContainer BuildCreate(TEntity objectToCreate, IExecutionContext? context = null);
 
     /// <summary>Executes a SQL INSERT. Returns true when exactly one row was affected.</summary>
     ValueTask<bool> CreateAsync(TEntity entity);
 
     /// <summary>Executes a SQL INSERT with optional context and cancellation support.</summary>
-    ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null,
+    ValueTask<bool> CreateAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Inserts a list of entities. Delegates to <see cref="BatchCreateAsync"/>.
     /// </summary>
-    ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchCreateAsync(entities, context, cancellationToken);
 
@@ -102,20 +102,20 @@ public interface IPrimaryKeyTableGateway<TEntity>
     // =========================================================================
 
     /// <summary>Returns a SELECT clause with no WHERE clause.</summary>
-    ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null);
+    ISqlContainer BuildBaseRetrieve(string alias, IExecutionContext? context = null);
 
     /// <summary>
     /// Returns a SELECT clause with no WHERE clause, including extra projected expressions.
     /// </summary>
     ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Builds a SELECT … WHERE (pk1 = … AND pk2 = …) OR … over the <c>[PrimaryKey]</c> values of
     /// the given entity list. Throws <see cref="ArgumentException"/> if the list is null or empty.
     /// </summary>
     ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects, string alias,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Builds a SELECT … WHERE (pk1 = … AND pk2 = …) OR … over the <c>[PrimaryKey]</c> values of
@@ -123,12 +123,12 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// null or empty.
     /// </summary>
     ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Retrieves a single entity by its <c>[PrimaryKey]</c> column values.
     /// </summary>
-    ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IDatabaseContext? context = null,
+    ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     // =========================================================================
@@ -138,7 +138,7 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// <summary>
     /// Builds an UPDATE statement. WHERE clause is built from <c>[PrimaryKey]</c> columns.
     /// </summary>
-    ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -146,7 +146,7 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// <c>ITableGateway</c> and is ignored: the SET clause always lists every updateable column.
     /// </summary>
     ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
-        IDatabaseContext? context = null, CancellationToken cancellationToken = default);
+        IExecutionContext? context = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes an UPDATE keyed on <c>[PrimaryKey]</c> columns. Returns rows affected.
@@ -156,25 +156,25 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// deleted) throws <c>ConcurrencyConflictException</c>.
     /// On success, a numeric <c>[Version]</c> is written back into the entity as the incremented value.
     /// </remarks>
-    ValueTask<int> UpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    ValueTask<int> UpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes an UPDATE. <paramref name="loadOriginal"/> is ignored (see
-    /// <see cref="BuildUpdateAsync(TEntity, bool, IDatabaseContext?, CancellationToken)"/>). Returns rows affected.
+    /// <see cref="BuildUpdateAsync(TEntity, bool, IExecutionContext?, CancellationToken)"/>). Returns rows affected.
     /// </summary>
     /// <remarks>
     /// For entities with a <c>[Version]</c> column, 0 rows affected (version mismatch or row
     /// deleted) throws <c>ConcurrencyConflictException</c>.
     /// On success, a numeric <c>[Version]</c> is written back into the entity as the incremented value.
     /// </remarks>
-    ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IDatabaseContext? context = null,
+    ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Updates a list of entities. Delegates to <see cref="BatchUpdateAsync"/>.
     /// </summary>
-    ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchUpdateAsync(entities, context, cancellationToken);
 
@@ -186,19 +186,19 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// Builds one or more DELETE statements for the given entities keyed on <c>[PrimaryKey]</c>.
     /// </summary>
     IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Executes DELETE for all given entities (by <c>[PrimaryKey]</c>). Returns rows affected.
     /// </summary>
-    ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the given entities by <c>[PrimaryKey]</c>. Delegates to
-    /// <see cref="BatchDeleteAsync(IReadOnlyCollection{TEntity}, IDatabaseContext?, CancellationToken)"/>.
+    /// <see cref="BatchDeleteAsync(IReadOnlyCollection{TEntity}, IExecutionContext?, CancellationToken)"/>.
     /// </summary>
-    ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchDeleteAsync(entities, context, cancellationToken);
 
@@ -209,18 +209,18 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// <summary>
     /// Builds a provider-specific UPSERT using <c>[PrimaryKey]</c> columns as the conflict key.
     /// </summary>
-    ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null);
+    ISqlContainer BuildUpsert(TEntity entity, IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a provider-specific UPSERT keyed on <c>[PrimaryKey]</c> columns.
     /// </summary>
-    ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null,
+    ValueTask<int> UpsertAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Upserts a list of entities. Delegates to <see cref="BatchUpsertAsync"/>.
     /// </summary>
-    ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchUpsertAsync(entities, context, cancellationToken);
 
@@ -252,15 +252,15 @@ public interface IPrimaryKeyTableGateway<TEntity>
 
     /// <summary>Builds one or more multi-row INSERT statements for the given entities.</summary>
     IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>Executes a batch INSERT. Returns total rows affected.</summary>
-    ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Builds one or more batch UPDATE statements keyed on <c>[PrimaryKey]</c>.</summary>
     IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>Executes a batch UPDATE keyed on <c>[PrimaryKey]</c>. Returns total rows affected.</summary>
     /// <remarks>
@@ -270,12 +270,12 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// make it all-or-nothing. Each successfully updated entity gets its incremented
     /// <c>[Version]</c> written back.
     /// </remarks>
-    ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>Builds one or more batch UPSERT statements keyed on <c>[PrimaryKey]</c>.</summary>
     IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>Executes a batch UPSERT keyed on <c>[PrimaryKey]</c>. Returns total rows affected.</summary>
     /// <remarks>
@@ -288,7 +288,7 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// <c>ConcurrencyConflictException</c>. Statements executed before the conflicting one have
     /// already been written; run the batch inside a transaction to make it all-or-nothing.
     /// </remarks>
-    ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     // =========================================================================
@@ -308,7 +308,7 @@ public interface IPrimaryKeyTableGateway<TEntity>
     // =========================================================================
 
     /// <summary>Returns <c>SELECT COUNT(*)</c> of all rows in this table.</summary>
-    ValueTask<long> CountAllAsync(IDatabaseContext? context = null);
+    ValueTask<long> CountAllAsync(IExecutionContext? context = null);
 
     /// <summary>
     /// Returns <c>SELECT COUNT(*)</c> filtered by a single column equality (or LIKE when
@@ -316,10 +316,10 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// All identifiers are quoted and values parameterized.
     /// </summary>
     ValueTask<long> CountWhereAsync(string column, string value, bool isLike = false,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>Returns <c>SELECT COUNT(*)</c> of rows where <paramref name="column"/> IS NULL.</summary>
-    ValueTask<long> CountWhereNullAsync(string column, IDatabaseContext? context = null);
+    ValueTask<long> CountWhereNullAsync(string column, IExecutionContext? context = null);
 
     /// <summary>
     /// Returns <c>SELECT COUNT(*)</c> where <paramref name="column"/> equals <paramref name="value"/>,
@@ -331,5 +331,5 @@ public interface IPrimaryKeyTableGateway<TEntity>
     /// </summary>
     ValueTask<long> CountWhereEqualsAsync(string column, string value,
         string? andWhereNull = null, string? andWhereNotNull = null,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 }

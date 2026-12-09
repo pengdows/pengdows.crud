@@ -15,27 +15,27 @@ expression system. For anything beyond what's listed below, use `BuildBaseRetrie
 
 ```csharp
 ValueTask<long> CountAllAsync(
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 
 ValueTask<long> CountWhereAsync(
     string column,
     string value,
     bool isLike = false,
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 
 ValueTask<long> CountWhereNullAsync(
     string column,
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 
 ValueTask<long> CountWhereEqualsAsync(
     string column,
     string value,
     string? andWhereNull = null,
     string? andWhereNotNull = null,
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 ```
 
-All four accept an optional `IDatabaseContext` override (same pattern as the rest of the gateway's
+All four accept an optional `IExecutionContext` override (same pattern as the rest of the gateway's
 Tier 3 convenience methods) — pass a tenant context or a transaction's context to run the count
 against something other than the gateway's own default context. All four return `0` (never `null`)
 against an empty result, and all four go through `ExecuteScalarOrNullAsync<long?>() ?? 0` internally.
@@ -140,6 +140,6 @@ await gateway.CountWhereEqualsAsync("queue", "default",
   Anything more complex (multi-column filters, joins, aggregates other than `COUNT(*)`, grouping)
   requires building the SQL yourself via `BuildBaseRetrieve`/`context.CreateSqlContainer()` and
   executing it with `ExecuteScalarRequiredAsync<long>()` or `ExecuteScalarOrNullAsync<long?>()`.
-- **`IDatabaseContext` override is supported** on all four methods, consistent with other Tier 3
+- **`IExecutionContext` override is supported** on all four methods, consistent with other Tier 3
   convenience methods on the gateway — pass a transaction's or tenant's context to scope the count
   accordingly.

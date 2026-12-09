@@ -18,7 +18,7 @@ public abstract class TestContainer : SafeAsyncDisposableBase, ITestContainer
 {
     public async Task RunTestWithContainerAsync<TTestProvider>(
         IServiceProvider services,
-        Func<IDatabaseContext, IServiceProvider, TTestProvider> testProviderFactory)
+        Func<IExecutionContext, IServiceProvider, TTestProvider> testProviderFactory)
         where TTestProvider : TestProvider
     {
         await StartAsync();
@@ -32,7 +32,7 @@ public abstract class TestContainer : SafeAsyncDisposableBase, ITestContainer
     }
 
     public abstract Task StartAsync();
-    public abstract Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services);
+    public abstract Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services);
 
     protected async Task WaitForDbToStart(DbProviderFactory instance, string connectionString, IContainer container,
         int numberOfSecondsToWait = 60)

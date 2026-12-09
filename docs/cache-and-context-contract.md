@@ -42,7 +42,7 @@ result shapes whose hashes collide still compare unequal and never share a compi
 
 ## Context-derived generation contract
 
-Every gateway method takes an optional `IDatabaseContext? context = null` parameter (defaulting to
+Every gateway method takes an optional `IExecutionContext? context = null` parameter (defaulting to
 the constructor's context if omitted). This parameter determines, for *that one call*:
 
 - **Which dialect** renders the SQL (`context.GetDialect()`) — identifier quoting, parameter

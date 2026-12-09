@@ -28,7 +28,7 @@ public class GuidRoundTripTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]
@@ -60,7 +60,7 @@ public class GuidRoundTripTests : DatabaseTestBase
         });
     }
 
-    private static async Task<string?> CheckAsync<TRow>(SupportedDatabase provider, IDatabaseContext context,
+    private static async Task<string?> CheckAsync<TRow>(SupportedDatabase provider, IExecutionContext context,
         ColumnTypeDescriptor entry)
         where TRow : class, new()
     {
@@ -188,7 +188,7 @@ public class GuidRoundTripTests : DatabaseTestBase
     private static bool MixedEndian(SupportedDatabase provider) =>
         provider is SupportedDatabase.SqlServer or SupportedDatabase.Oracle or SupportedDatabase.SybaseASE;
 
-    private static async Task<Guid> ReadMappedAsync(IDatabaseContext context, string id)
+    private static async Task<Guid> ReadMappedAsync(IExecutionContext context, string id)
     {
         await using var select = context.CreateSqlContainer();
         select.Query.Append("SELECT ").Append(context.WrapObjectName("v")).Append(" AS ")
@@ -211,7 +211,7 @@ public class GuidRoundTripTests : DatabaseTestBase
             }
             : null;
 
-    private static async Task<object?> ReadRawAsync(IDatabaseContext context, string id, Func<string, string>? project = null)
+    private static async Task<object?> ReadRawAsync(IExecutionContext context, string id, Func<string, string>? project = null)
     {
         await using var select = context.CreateSqlContainer();
         select.Query.Append("SELECT ").Append(project == null

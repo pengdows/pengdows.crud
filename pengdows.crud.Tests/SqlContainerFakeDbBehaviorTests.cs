@@ -13,7 +13,7 @@ namespace pengdows.crud.Tests;
 
 public class SqlContainerFakeDbBehaviorTests : IAsyncLifetime
 {
-    private IDatabaseContext _context = null!;
+    private IExecutionContext _context = null!;
     private fakeDbFactory _factory = null!;
     private TypeMapRegistry _typeMap = null!;
 
@@ -37,7 +37,7 @@ public class SqlContainerFakeDbBehaviorTests : IAsyncLifetime
         }
     }
 
-    private static SqlContainer CreateContainer(IDatabaseContext context, string? sql = null)
+    private static SqlContainer CreateContainer(IExecutionContext context, string? sql = null)
     {
         return (SqlContainer)context.CreateSqlContainer(sql ?? "SELECT 1");
     }

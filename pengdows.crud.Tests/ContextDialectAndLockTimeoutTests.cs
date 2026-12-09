@@ -14,7 +14,7 @@ namespace pengdows.crud.Tests;
 
 /// <summary>
 /// TDD tests for:
-///   1. IDatabaseContext.ModeLockTimeout — completion/mode lock timeout must be
+///   1. IExecutionContext.ModeLockTimeout — completion/mode lock timeout must be
 ///      configured through context rather than a hardcoded constant.
 ///   2. TransactionContext.CompletionLockTimeoutSeconds — the hardcoded const must
 ///      be removed; TransactionContext must delegate to its parent context's
@@ -34,40 +34,40 @@ public class ContextDialectAndLockTimeoutTests
     }
 
     [Fact]
-    public void IDatabaseContext_ExposesDialectProperty()
+    public void IExecutionContext_ExposesDialectProperty()
     {
-        var prop = typeof(IDatabaseContext).GetProperty("Dialect", BindingFlags.Public | BindingFlags.Instance);
+        var prop = typeof(IExecutionContext).GetProperty("Dialect", BindingFlags.Public | BindingFlags.Instance);
         Assert.NotNull(prop);
         Assert.Equal(typeof(ISqlDialect), prop!.PropertyType);
     }
 
     [Fact]
-    public void IDatabaseContext_DoesNotExposeAssertIsReadConnection()
+    public void IExecutionContext_DoesNotExposeAssertIsReadConnection()
     {
-        var method = typeof(IDatabaseContext).GetMethod(
+        var method = typeof(IExecutionContext).GetMethod(
             "AssertIsReadConnection",
             BindingFlags.Public | BindingFlags.Instance);
         Assert.Null(method);
     }
 
     [Fact]
-    public void IDatabaseContext_DoesNotExposeAssertIsWriteConnection()
+    public void IExecutionContext_DoesNotExposeAssertIsWriteConnection()
     {
-        var method = typeof(IDatabaseContext).GetMethod(
+        var method = typeof(IExecutionContext).GetMethod(
             "AssertIsWriteConnection",
             BindingFlags.Public | BindingFlags.Instance);
         Assert.Null(method);
     }
 
     // -------------------------------------------------------------------------
-    // IDatabaseContext must expose ModeLockTimeout
+    // IExecutionContext must expose ModeLockTimeout
     // -------------------------------------------------------------------------
 
     [Fact]
-    public void IDatabaseContext_HasModeLockTimeoutProperty()
+    public void IExecutionContext_HasModeLockTimeoutProperty()
     {
-        var prop = typeof(IDatabaseContext).GetProperty(
-            nameof(IDatabaseContext.ModeLockTimeout),
+        var prop = typeof(IExecutionContext).GetProperty(
+            nameof(IExecutionContext.ModeLockTimeout),
             BindingFlags.Public | BindingFlags.Instance);
 
         Assert.NotNull(prop);
@@ -85,7 +85,7 @@ public class ContextDialectAndLockTimeoutTests
             ConnectionString = "Data Source=:memory:;EmulatedProduct=Sqlite"
             // ModeLockTimeout intentionally not set → uses DefaultModeLockSeconds
         };
-        using IDatabaseContext ctx = new DatabaseContext(config, factory);
+        using IExecutionContext ctx = new DatabaseContext(config, factory);
         Assert.Equal(
             TimeSpan.FromSeconds(DatabaseContextConfiguration.DefaultModeLockSeconds),
             ctx.ModeLockTimeout);
@@ -95,7 +95,7 @@ public class ContextDialectAndLockTimeoutTests
     public void DatabaseContext_ModeLockTimeout_ReflectsConfiguredValue()
     {
         var configured = TimeSpan.FromSeconds(60);
-        using IDatabaseContext ctx = MakeContext(modeLockTimeout: configured);
+        using IExecutionContext ctx = MakeContext(modeLockTimeout: configured);
         Assert.Equal(configured, ctx.ModeLockTimeout);
     }
 
@@ -103,7 +103,7 @@ public class ContextDialectAndLockTimeoutTests
     public void DatabaseContext_ModeLockTimeout_NullIsRespected()
     {
         // null means wait indefinitely
-        using IDatabaseContext ctx = MakeContext(modeLockTimeout: null);
+        using IExecutionContext ctx = MakeContext(modeLockTimeout: null);
 
         // When null is passed the context stores null (not the default)
         Assert.Null(ctx.ModeLockTimeout);
@@ -115,7 +115,7 @@ public class ContextDialectAndLockTimeoutTests
         var configured = TimeSpan.FromSeconds(45);
         using var ctx = MakeContext(modeLockTimeout: configured);
         using var tx = ctx.BeginTransaction();
-        IDatabaseContext txCtx = tx;
+        IExecutionContext txCtx = tx;
 
         Assert.Equal(configured, txCtx.ModeLockTimeout);
     }
@@ -125,7 +125,7 @@ public class ContextDialectAndLockTimeoutTests
     {
         using var ctx = MakeContext(modeLockTimeout: null);
         using var tx = ctx.BeginTransaction();
-        IDatabaseContext txCtx = tx;
+        IExecutionContext txCtx = tx;
 
         Assert.Null(txCtx.ModeLockTimeout);
     }

@@ -76,7 +76,7 @@ public class ServerExecutionTimeBenchmarks : IAsyncDisposable
     private string _dapperConnStr = string.Empty;
     private string _efConnStr = string.Empty;
 
-    private IDatabaseContext _pengdowsContext = null!;
+    private IExecutionContext _pengdowsContext = null!;
     private TypeMapRegistry _map = null!;
     private TableGateway<Film, int> _filmHelper = null!;
     private TableGateway<FilmActor, int> _filmActorHelper = null!;

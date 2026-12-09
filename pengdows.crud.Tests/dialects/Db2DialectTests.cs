@@ -22,7 +22,7 @@ public class Db2DialectTests
         return new Db2Dialect(new fakeDbFactory(SupportedDatabase.Db2), NullLogger<Db2Dialect>.Instance);
     }
 
-    private static IDatabaseContext CreateContext()
+    private static IExecutionContext CreateContext()
     {
         return new DatabaseContext("Data Source=test;EmulatedProduct=Db2", new fakeDbFactory(SupportedDatabase.Db2));
     }

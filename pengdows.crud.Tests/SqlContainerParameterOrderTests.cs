@@ -101,7 +101,7 @@ public class SqlContainerParameterOrderTests : SqlLiteContextTestBase
             new FakeTrackedConnection(new fakeDbConnection(), new DataTable(), new Dictionary<string, object>());
         dialect.DetectDatabaseInfo(dummyConn);
         var dsi = new DataSourceInformation(dialect);
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.DataSourceInfo).Returns(dsi);
         ctx.SetupGet(c => c.SupportsNamedParameters).Returns(false);
         ctx.SetupGet(c => c.MaxParameterLimit).Returns(100);

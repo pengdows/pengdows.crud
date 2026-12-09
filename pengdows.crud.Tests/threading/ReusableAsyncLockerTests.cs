@@ -191,10 +191,14 @@ public class ReusableAsyncLockerTests
 
         // First use
         await locker.LockAsync();
+        Assert.Equal(0, semaphore.CurrentCount);
         await locker.DisposeAsync(); // releases the lock
+        Assert.Equal(1, semaphore.CurrentCount);
 
         // Second use — should work because TrackDisposeState = false
         await locker.LockAsync();
+        Assert.Equal(0, semaphore.CurrentCount);
         await locker.DisposeAsync();
+        Assert.Equal(1, semaphore.CurrentCount);
     }
 }

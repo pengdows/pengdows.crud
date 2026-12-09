@@ -21,7 +21,7 @@ namespace pengdows.crud.Tests.dialects;
 /// </summary>
 public class AccessExtendedDateTimeRefusalTests
 {
-    private static (IDatabaseContext Context, fakeDbConnection Connection) ContextReturning(
+    private static (IExecutionContext Context, fakeDbConnection Connection) ContextReturning(
         SupportedDatabase database, string columnName, string dataTypeName)
     {
         var factory = new fakeDbFactory(database);

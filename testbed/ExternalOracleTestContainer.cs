@@ -50,10 +50,10 @@ public class ExternalOracleTestContainer : TestContainer
         }
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         var context = new DatabaseContext(_connectionString, OracleClientFactory.Instance);
-        return Task.FromResult<IDatabaseContext>(context);
+        return Task.FromResult<IExecutionContext>(context);
     }
 
     protected override ValueTask DisposeAsyncCore()

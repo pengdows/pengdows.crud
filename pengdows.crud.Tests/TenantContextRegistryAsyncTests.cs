@@ -34,18 +34,18 @@ public class TenantContextRegistryAsyncTests
         private int _asyncCallCount;
         public int AsyncCallCount => _asyncCallCount;
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             throw new InvalidOperationException(
                 "GetContextAsync must not call the synchronous Create() method.");
         }
 
-        public Task<IDatabaseContext> CreateAsync(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public Task<IExecutionContext> CreateAsync(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _asyncCallCount);
-            return Task.FromResult<IDatabaseContext>(new DatabaseContext(configuration, factory, loggerFactory));
+            return Task.FromResult<IExecutionContext>(new DatabaseContext(configuration, factory, loggerFactory));
         }
     }
 
@@ -64,13 +64,13 @@ public class TenantContextRegistryAsyncTests
             _proceedWithCreation = proceedWithCreation;
         }
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             throw new InvalidOperationException("Not used by this test.");
         }
 
-        public async Task<IDatabaseContext> CreateAsync(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public async Task<IExecutionContext> CreateAsync(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory, CancellationToken cancellationToken = default)
         {
             var callNumber = Interlocked.Increment(ref _callCount);

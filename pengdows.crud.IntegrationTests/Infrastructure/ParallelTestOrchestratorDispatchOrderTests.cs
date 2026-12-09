@@ -152,12 +152,12 @@ public sealed class ParallelTestOrchestratorDispatchOrderTests
     {
         public Task StartAsync() => throw new NotSupportedException("Not used by this test.");
 
-        public Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services) =>
+        public Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services) =>
             throw new NotSupportedException("Not used by this test.");
 
         public Task RunTestWithContainerAsync<TTestProvider>(
             IServiceProvider services,
-            Func<IDatabaseContext, IServiceProvider, TTestProvider> testProviderFactory)
+            Func<IExecutionContext, IServiceProvider, TTestProvider> testProviderFactory)
             where TTestProvider : TestProvider =>
             throw new NotSupportedException("Not used by this test.");
 

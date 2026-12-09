@@ -21,7 +21,7 @@ public sealed class PostgreSqlSpatialRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         new[] { SupportedDatabase.PostgreSql };
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<PostgreSqlSpatialEntity>();
         await DropTableIfExistsAsync(context, "postgresql_spatial_roundtrip");

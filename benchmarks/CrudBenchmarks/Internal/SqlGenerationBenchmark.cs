@@ -15,7 +15,7 @@ namespace CrudBenchmarks.Internal;
 [SimpleJob(warmupCount: 3, iterationCount: 10)]
 public class SqlGenerationBenchmark
 {
-    private IDatabaseContext _ctx = null!;
+    private IExecutionContext _ctx = null!;
     private TypeMapRegistry _map = null!;
     private TableGateway<Film, int> _filmHelper = null!;
 

@@ -22,7 +22,7 @@ public sealed class OracleLargeVarrayRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         [SupportedDatabase.Oracle];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var type = context.CreateSqlContainer(
             "CREATE OR REPLACE TYPE large_varray_arr AS VARRAY(2000) OF NUMBER(10)");

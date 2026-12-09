@@ -17,7 +17,7 @@ namespace pengdows.crud;
 public partial class PrimaryKeyTableGateway<TEntity>
 {
     /// <inheritdoc/>
-    public ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    public ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (objectToUpdate == null)
@@ -33,7 +33,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
     // TYPE-020: the first build on a context learns the table's declared column types first.
     private async ValueTask<ISqlContainer> BuildUpdateAfterDeclaredTypesAsync(TEntity objectToUpdate,
-        IDatabaseContext ctx, CancellationToken cancellationToken)
+        IExecutionContext ctx, CancellationToken cancellationToken)
     {
         await EnsureDeclaredTypesAsync(ctx, cancellationToken).ConfigureAwait(false);
         return BuildUpdateByPk(objectToUpdate, ctx);
@@ -41,7 +41,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
     /// <inheritdoc/>
     public ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal,
-        IDatabaseContext? context = null, CancellationToken cancellationToken = default)
+        IExecutionContext? context = null, CancellationToken cancellationToken = default)
     {
         // loadOriginal exists for symmetry with ITableGateway and is deliberately ignored: every
         // updateable column is written, keyed on the [PrimaryKey] columns.
@@ -49,7 +49,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> UpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    public async ValueTask<int> UpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (objectToUpdate == null)
@@ -87,7 +87,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IDatabaseContext? context = null,
+    public async ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         // See the UpdateAsync overload above for why the audit snapshot exists.
@@ -125,7 +125,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -160,7 +160,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    public async ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)
@@ -191,7 +191,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     // Private helpers
     // =========================================================================
 
-    private ISqlContainer BuildUpdateByPk(TEntity entity, IDatabaseContext? context = null,
+    private ISqlContainer BuildUpdateByPk(TEntity entity, IExecutionContext? context = null,
         ISqlDialect? preResolvedDialect = null, bool auditAlreadySet = false)
     {
         var ctx = context ?? _context;

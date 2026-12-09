@@ -66,7 +66,7 @@ pengdows.crud 2.0 is a SQL-first, strongly-typed, testable data access layer for
 The library follows an interface-first, layered architecture:
 
 ### Main Entry Points
-- **DatabaseContext** (`IDatabaseContext`): Primary connection management class wrapping ADO.NET DbProviderFactory
+- **DatabaseContext** (`IExecutionContext`): Primary connection management class wrapping ADO.NET DbProviderFactory
 - **TableGateway<TEntity, TRowID>** (`ITableGateway<TEntity, TRowID>`): Generic CRUD operations for entities with strongly-typed row IDs
 - **SqlContainer** (`ISqlContainer`): SQL query builder with parameterization support
 
@@ -249,7 +249,7 @@ dotnet pack pengdows.crud.fakeDb/pengdows.crud.fakeDb.csproj -c Release
 
 - Program to interfaces whenever possible; concrete types exist only to satisfy the interface contracts.
 - Consumers should depend on abstractions in `pengdows.crud.abstractions`.
-- `ITableGateway`, `IDatabaseContext`, `ISqlContainer`, `ISqlDialect` etc. are the official surface area.
+- `ITableGateway`, `IExecutionContext`, `ISqlContainer`, `ISqlDialect` etc. are the official surface area.
 - Hide implementation details as `internal` by default.
 - **Expose only what needs exposing.** Public is permanent: adding API later costs a minor version, removing it costs a major one. A new public or protected member needs a consumer that cannot do without it and a recorded reason (REVIEW_POLICY.md §4D).
 - **Raw ADO.NET objects (`DbConnection`, `DbCommand`, `DbDataReader`, `DbTransaction`, `DbDataSource`) never appear in public outputs, and no public type inherits one.** Pool governance depends on callers never holding one. The sanctioned form is a governed wrapper that holds the lease and releases it on disposal (today only `ITrackedReader`, an `IDataReader` lease); `PublicSurfaceGuardTests` lists the exceptions.
@@ -358,7 +358,7 @@ pengdows.crud uses **context-per-tenant** (not query filtering):
 - **No "WHERE tenant_id = X" injection** — tenants are physically separated
 - Each tenant can use a different database type (SQL Server, PostgreSQL, MySQL, etc.)
 - Use `ITenantContextRegistry` as a singleton to manage per-tenant `DatabaseContext` instances
-- `TenantContextRegistry` exposes `ContextCreated` and `ContextRemoved` events (`Action<IDatabaseContext>`) — fired when a context is created or disposed/invalidated
+- `TenantContextRegistry` exposes `ContextCreated` and `ContextRemoved` events (`Action<IExecutionContext>`) — fired when a context is created or disposed/invalidated
 
 ```csharp
 // Pass tenant context to CRUD methods to route to tenant's database
@@ -432,7 +432,7 @@ Use `RetrieveOneAsync(TRowID id)` for lookup by pseudo key instead.
 - `HasWhereAppended` - Indicates if WHERE clause already exists
 - `WrapObjectName(string name)` - Quote identifiers safely (handles schema and alias prefixes)
 - `MakeParameterName(DbParameter dbParameter)` - Format parameter name per dialect
-- `Clone()` / `Clone(IDatabaseContext)` - Reuse SQL structure with different params or context
+- `Clone()` / `Clone(IExecutionContext)` - Reuse SQL structure with different params or context
 
 **Parameter Naming Convention:**
 
@@ -465,7 +465,7 @@ See `docs/parameter-naming-convention.md` for full per-operation detail.
 **SQL Container Creation:**
 - `CreateSqlContainer(string? query = null)` - Create new SQL builder
 
-**Key Properties on IDatabaseContext:**
+**Key Properties on IExecutionContext:**
 - `Dialect` - The `ISqlDialect` in use for this context
 - `ModeLockTimeout` - Timeout for mode/transaction completion locks; `null` = wait indefinitely
 - `ReaderPlanCacheSize` - Plan cache size for reader connections
@@ -621,17 +621,17 @@ if (info.ConstraintKind == DbConstraintKind.ForeignKey) { /* 409 response */ }
 ```csharp
 public interface IOrderGateway : ITableGateway<Order, long>
 {
-    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
-    public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver) { }
+    public OrderGateway(IExecutionContext context, IAuditValueResolver resolver) : base(context, resolver) { }
 
     // Accept an optional context and resolve ctx = context ?? Context so the method works inside
     // transactions and per-tenant contexts (enforced by analyzer rule PGC025, severity Error).
-    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context;
@@ -653,15 +653,15 @@ Same inheritance pattern as `TableGateway` — inherit to add custom query metho
 ```csharp
 public interface IOrderItemGateway : IPrimaryKeyTableGateway<OrderItem>
 {
-    Task<List<OrderItem>> GetByOrderAsync(int orderId, IDatabaseContext? context = null,
+    Task<List<OrderItem>> GetByOrderAsync(int orderId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderItemGateway : PrimaryKeyTableGateway<OrderItem>, IOrderItemGateway
 {
-    public OrderItemGateway(IDatabaseContext context) : base(context) { }
+    public OrderItemGateway(IExecutionContext context) : base(context) { }
 
-    public async Task<List<OrderItem>> GetByOrderAsync(int orderId, IDatabaseContext? context = null,
+    public async Task<List<OrderItem>> GetByOrderAsync(int orderId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context; // PGC025
@@ -826,7 +826,7 @@ those are neither created nor deleted. The clusters are billed while they exist 
 - Automatic parameterization prevents SQL injection
 - Provider-specific UPSERT: MERGE where supported and the dialect does not prefer ON CONFLICT (SQL Server/Oracle/DuckDB 1.4+), else ON CONFLICT (PostgreSQL at every version, SQLite), else ON DUPLICATE KEY (MySQL/MariaDB)
 - Schema-aware operations with proper object name quoting
-- Dialect is accessible via `context.Dialect` (`ISqlDialect`) from any `IDatabaseContext`
+- Dialect is accessible via `context.Dialect` (`ISqlDialect`) from any `IExecutionContext`
 
 ### Advanced Features
 - **Intelligent Dialect System**: Portable upsert, optimized prepared statements per database, proc wrapping per vendor
@@ -838,11 +838,11 @@ those are neither created nor deleted. The clusters are billed while they exist 
 
 **Key Principles:**
 - All async hot-path operations return `ValueTask` or `ValueTask<T>`; `await` immediately, never store
-- `IDatabaseContext` parameter is often optional (defaults to instance context)
+- `IExecutionContext` parameter is often optional (defaults to instance context)
 - Use `ISqlContainer` for composable SQL building
 - Always dispose contexts and containers (preferably with `using`/`await using`)
 - Entity classes need proper attributes: `[Table]`, `[Id]`, `[Column]`, etc.
-- Program to interfaces (`IDatabaseContext`, `ITableGateway`, `ISqlContainer`)
+- Program to interfaces (`IExecutionContext`, `ITableGateway`, `ISqlContainer`)
 
 **Common Mistakes to Avoid:**
 - Don't add new public constructors unless there is a clear SDK-use reason; prefer interface-first APIs and DI/factories
@@ -883,7 +883,7 @@ No LINQ. No tracking. No hidden unit of work.
 
 ## What The Code Exposes
 
-- `DatabaseContext` / `IDatabaseContext` for connection lifecycle, dialect behavior, quoting, parameter creation, metrics, and transactions
+- `DatabaseContext` / `IExecutionContext` for connection lifecycle, dialect behavior, quoting, parameter creation, metrics, and transactions
 - `TableGateway<TEntity, TRowID>` / `ITableGateway<TEntity, TRowID>` for row-id CRUD, business-key retrieval, batch operations, and async streaming
 - `PrimaryKeyTableGateway<TEntity>` / `IPrimaryKeyTableGateway<TEntity>` for tables keyed only by `[PrimaryKey]` columns
 - `ISqlContainer` for build-first SQL composition plus direct execution helpers
@@ -899,7 +899,7 @@ No LINQ. No tracking. No hidden unit of work.
 - Optimistic concurrency via `[Version]`
 - Audit field population via `IAuditValueResolver`
 - JSON, enum, GUID, binary, UTC date/time, and advanced provider-specific type mappings
-- Metrics snapshots via `IDatabaseContext.Metrics` and live updates via `MetricsUpdated`
+- Metrics snapshots via `IExecutionContext.Metrics` and live updates via `MetricsUpdated`
 - `DbMode` strategies: `Standard`, `PreventDatabaseUnload`, `SingleWriter`, `SingleConnection`, and `Best`
 - Typed exception hierarchy: provider `DbException` is translated to structured subtypes (`ConcurrencyConflictException`, `UniqueConstraintViolationException`, `DeadlockException`, etc.)
 
@@ -1079,10 +1079,10 @@ Current rules include:
 
 - `PGC001`: pengdows.crud components must be registered as singletons (flags `AddScoped`/`AddTransient`)
 - `PGC008`: do not inject raw values into SQL predicates or joins; parameterize the value instead
-- `PGC025`: public/protected gateway methods that execute database work must accept an `IDatabaseContext`/`ITransactionContext` parameter and route execution through `ctx = context ?? Context`
+- `PGC025`: public/protected gateway methods that execute database work must accept an `IExecutionContext`/`ITransactionContext` parameter and route execution through `ctx = context ?? Context`
 - `PGC026`: use `WrapObjectName("alias.column")` instead of `WrapObjectName("alias") + "." + WrapObjectName("column")`
-- `PGC028` (error): do not use APIs kept public only for 2.x binary compatibility (`IDatabaseContext.DataSource`, `SqlStandardLevel`/`MaxSupportedStandard`/`StandardCompliance`, internal bookkeeping types, the inert type attributes) or assign `DatabaseContext.ReadWriteMode`/`ProcWrappingStyle`, which are fixed at construction (their setters do nothing)
-- `PGC029` (error, opt-in): with `<PengdowsMultiTenancy>true</PengdowsMultiTenancy>` in the consuming project, every call to a gateway execution/build method must pass a non-null `IDatabaseContext`/`ITransactionContext`; relying on the gateway's default context would silently pick the wrong tenant. Off unless the property is set
+- `PGC028` (error): do not use APIs kept public only for 2.x binary compatibility (`IExecutionContext.DataSource`, `SqlStandardLevel`/`MaxSupportedStandard`/`StandardCompliance`, internal bookkeeping types, the inert type attributes) or assign `DatabaseContext.ReadWriteMode`/`ProcWrappingStyle`, which are fixed at construction (their setters do nothing)
+- `PGC029` (error, opt-in): with `<PengdowsMultiTenancy>true</PengdowsMultiTenancy>` in the consuming project, every call to a gateway execution/build method must pass a non-null `IExecutionContext`/`ITransactionContext`; relying on the gateway's default context would silently pick the wrong tenant. Off unless the property is set
 
 ```csharp
 // Bad
@@ -1433,7 +1433,7 @@ grows.
 Application / Gateway
         |
         v
- IDatabaseContext ── execution intent (ExecutionType) · dialect (ISqlDialect) · topology (DbMode)
+ IExecutionContext ── execution intent (ExecutionType) · dialect (ISqlDialect) · topology (DbMode)
         |
         v
    ISqlContainer ── governor (PoolGovernor) · connection acquisition · command execution
@@ -1480,14 +1480,14 @@ architecture around it — instead of letting it accrete as undocumented glue co
 
 This holds at the developer-tooling boundary too, not just inside the core library:
 `pengdows.poco.mint`'s schema inspector (`DatabaseInspector.cs`) consumes the same
-`IDatabaseContext`/`ISqlDialect` machinery the core library uses, rather than
+`IExecutionContext`/`ISqlDialect` machinery the core library uses, rather than
 reimplementing schema introspection per database. The tooling doesn't become a new seam.
 
 ## 3. Tenant resolution selects an execution environment, not just rows
 
 pengdows.crud uses context-per-tenant, not query filtering. There is no injected
 `WHERE tenant_id = @tenant`. `ITenantContextRegistry` hands each tenant a distinct
-`IDatabaseContext`; tenants can differ in database product, version, topology, or
+`IExecutionContext`; tenants can differ in database product, version, topology, or
 credentials while the application contract stays identical. The Roslyn analyzer
 **PGC025** (`GatewayMethodContextParameterAnalyzer`) makes context loss a compile error:
 it flags gateway execution/build methods that don't resolve `ctx = contextArg ?? Context`
@@ -1511,7 +1511,7 @@ discipline, not something an analyzer enforces.
 
 This is additive value on its own, independent of anything else in this document, *when*
 each tenant is configured to resolve to a physically separate database. `TenantContextRegistry`
-itself does not verify this: it builds a distinct `IDatabaseContext` per tenant key from
+itself does not verify this: it builds a distinct `IExecutionContext` per tenant key from
 whatever `ITenantConnectionResolver` returns, with no check that two tenants don't resolve
 to the same database, schema, or server — physical isolation is a capability this model
 enables, not an invariant the registry enforces. In the physically-separated deployment,
@@ -1603,7 +1603,7 @@ imposes, not a pengdows-specific gap.
 
 The public execution boundary does not expose the underlying `DbConnection` either: callers
 execute through governed containers, readers, and transaction leases rather than acquiring
-provider connections directly. The obsolete compatibility-only `IDatabaseContext.DataSource`
+provider connections directly. The obsolete compatibility-only `IExecutionContext.DataSource`
 property hands back the provider data source the context was built with; a connection created from
 it is outside the governed system entirely. `PGC028` rejects application use; use the context
 execution APIs instead.
@@ -1777,7 +1777,7 @@ Concretely, verified in source: `ExecutionType.Read`/`Write` classifies each ope
 session setup isn't something call sites can skip; a connection is acquired only for the
 operation's duration and released immediately on disposal; and no public API hands out a
 governed connection for code to hold onto instead (the one raw-provider accessor,
-`IDatabaseContext.DataSource`, sits outside the governed path — principle 5). The result: **application concurrency does
+`IExecutionContext.DataSource`, sits outside the governed path — principle 5). The result: **application concurrency does
 not have to map directly onto database concurrency.** A large number of concurrent
 application requests can each be classified, routed, admitted, executed, and released
 without the caller ever managing a connection's lifetime directly — and without one
@@ -1786,11 +1786,11 @@ front of connection acquisition.
 
 Metrics are emergent for the same reason, not a bolted-on observability layer.
 `PoolGovernor`'s per-role statistics (`PoolStatisticsSnapshot`, read via
-`IDatabaseContext.GetPoolStatisticsSnapshot(PoolLabel)`) are consumed directly by the
+`IExecutionContext.GetPoolStatisticsSnapshot(PoolLabel)`) are consumed directly by the
 OpenTelemetry bridge (`pengdows.crud.opentelemetry`) and tagged `pool.label=reader`/`writer`
 — that split exists only because principle 4's `ExecutionType` classification and principle
 5's `PoolGovernor` already tag every operation and every wait on the way through, not
-because the OTel package added it. `MetricsUpdated` (`IDatabaseContext`) similarly surfaces
+because the OTel package added it. `MetricsUpdated` (`IExecutionContext`) similarly surfaces
 command/connection/transaction counters live, with optional approximate percentile tracking
 (`EnableApproxPercentiles`/`PercentileWindowSize` in `MetricsOptions`) rather than counters
 alone. `DatabaseMetrics` and `DatabaseRoleMetrics` expose explicit command- and
@@ -1807,7 +1807,7 @@ for the implementation details.
 
 The same sharing applies across principle 3 (context-per-tenant). Because provider
 behavior, session rules, connection governance, and parameter semantics all live inside
-`IDatabaseContext` rather than at call sites, gateway code serving tenant A on Oracle and
+`IExecutionContext` rather than at call sites, gateway code serving tenant A on Oracle and
 tenant B on PostgreSQL does not need to know or care about that difference — the execution
 context carries it. For a SaaS application, that is an unusual property: **database
 infrastructure can vary by tenant without forcing database infrastructure knowledge
@@ -1840,7 +1840,7 @@ resource a tenant's workload touches.
 | `pengdows.crud.abstractions` | Public interfaces/enums — the coordinated boundary's contract surface |
 | `pengdows.crud.fakeDb` | Fake ADO.NET provider — falsifiability for principle 10 |
 | `pengdows.crud.analyzers` | Roslyn rules PGC001/008/025/026/028/029/030 — compile-time enforcement, principle 9 |
-| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation, built on `IDatabaseContext`/`ISqlDialect` — see principle 1 |
+| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation, built on `IExecutionContext`/`ISqlDialect` — see principle 1 |
 | `pengdows.hangfire` | SQL-first Hangfire job storage — a real downstream consumer, showing the architecture generalizes past CRUD |
 | `pengdows.stormgate` | ADO.NET connection admission control — a sibling package, not wired into `DatabaseContext`'s own governance |
 | `pengdows.threading` | General-purpose concurrency library — no dependency relationship with `pengdows.crud` |
@@ -2155,7 +2155,7 @@ test-run totals or testbed pass/fail counts; run the suites yourself before quot
 | `pengdows.crud.abstractions` | Public interfaces/enums | The coordinated boundary's contract surface |
 | `pengdows.crud.fakeDb` | Fake ADO.NET provider | Falsifiability for principle 10 |
 | `pengdows.crud.analyzers` | Roslyn rules PGC001/008/025/026/028/029 | Compile-time enforcement, principle 9 |
-| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation | Genuinely reuses `IDatabaseContext`/`ISqlDialect` for schema inspection (verified in `DatabaseInspector.cs`) — see principle 1 |
+| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation | Genuinely reuses `IExecutionContext`/`ISqlDialect` for schema inspection (verified in `DatabaseInspector.cs`) — see principle 1 |
 | `pengdows.hangfire` | SQL-first Hangfire job storage | A real downstream consumer: depends on `pengdows.crud` and `pengdows.crud.analyzers`, showing the architecture generalizes past CRUD to background-job storage |
 | `pengdows.stormgate` | ADO.NET connection admission control (prevents "connection storm" thundering-herd opens) | Ships from the same repository/solution as `pengdows.crud` but is a standalone, separately-adopted package — not wired into `DatabaseContext`'s own connection governance (the `SingleWriter` turnstile governor is a distinct, internal mechanism) |
 | `pengdows.threading` | `ConvergeWait` + adaptive throttling | A separate general-purpose concurrency library from the same author/namespace; no dependency relationship with `pengdows.crud` exists in source as of this writing |
@@ -2234,7 +2234,7 @@ The `pengdows.crud.analyzers` Roslyn package currently defines seven rules:
 - **PGC030** — an error: application code must not call `WrapForStoredProc` directly (an implementation
   detail); execute the container with `CommandType.StoredProcedure` instead (`DirectStoredProcedureWrapperAnalyzer`).
 - **PGC029** — an error, opt-in (`<PengdowsMultiTenancy>true</PengdowsMultiTenancy>`): every call to a
-  gateway execution/build method must supply a non-null `IDatabaseContext`/`ITransactionContext`
+  gateway execution/build method must supply a non-null `IExecutionContext`/`ITransactionContext`
   instead of relying on the gateway's default context (`GatewayCallSiteContextAnalyzer`).
 
 ## BenchmarkValidation mechanism (principle 10)
@@ -2244,10 +2244,10 @@ The `pengdows.crud.analyzers` Roslyn package currently defines seven rules:
 doesn't actually use that index — catching the case where a benchmark claims to measure an
 indexed-lookup path but the query planner silently chose a different plan.
 
-## `IDatabaseContext.DataSource` exposure (principle 5)
+## `IExecutionContext.DataSource` exposure (principle 5)
 
-`IDatabaseContext.DataSource` (an obsolete compatibility-only `DbDataSource?`,
-`pengdows.crud.abstractions/IDatabaseContext.cs`)
+`IExecutionContext.DataSource` (an obsolete compatibility-only `DbDataSource?`,
+`pengdows.crud.abstractions/IExecutionContext.cs`)
 was introduced in the 2.0 rewrite (commit `d89b369`) and is still public on this branch;
 `ITransactionContext` forwards its parent context's value. It returns the writer-side data
 source the context was built with — a caller-supplied `DbDataSource` (e.g. `NpgsqlDataSource`)
@@ -2394,9 +2394,9 @@ This document explains the internal design of pengdows.crud version 2.0 for deve
 
 ### 5. One unified execution-environment abstraction, one convergence point
 
-`IDatabaseContext` isn't just "the connection object" — it's an execution-environment abstraction with two concrete substitutions sharing one contract: `DatabaseContext` (ordinary ephemeral execution) and `TransactionContext` (a pinned, transaction-scoped environment — see principle 2, "The application/database boundary is one coordinated system", in `docs/positioning/product-thesis.md`). `pengdows.crud/ContextBase.cs` is the shared base centralizing container creation, parameter creation, quoting, and dialect delegation so SQL-building code written against `IDatabaseContext` never needs to know which one it actually received. `TransactionContext` specifically retains the parent context's `RootId`, metrics, dialect, product, and connection mode rather than exposing a separate, unrelated "transaction API" — a transaction is a *substituted execution scope*, not a different kind of object.
+`IExecutionContext` isn't just "the connection object" — it's an execution-environment abstraction with two concrete substitutions sharing one contract: `DatabaseContext` (ordinary ephemeral execution) and `TransactionContext` (a pinned, transaction-scoped environment — see principle 2, "The application/database boundary is one coordinated system", in `docs/positioning/product-thesis.md`). `pengdows.crud/ContextBase.cs` is the shared base centralizing container creation, parameter creation, quoting, and dialect delegation so SQL-building code written against `IExecutionContext` never needs to know which one it actually received. `TransactionContext` specifically retains the parent context's `RootId`, metrics, dialect, product, and connection mode rather than exposing a separate, unrelated "transaction API" — a transaction is a *substituted execution scope*, not a different kind of object.
 
-`ISqlContainer` is where all of this actually converges at execution time: it owns SQL text, parameters, execution intent (`ExecutionType`), connection acquisition, the two-level locking strategy, transaction association, metrics recording, tracing, command preparation, and provider exception translation — all in one place (see `SqlContainer.cs`). This is *why* so many apparently-separate features (dialect capabilities, connection modes, tenancy, observability) compose without every caller needing adapter code: they're all reached through the one object that already knows how to talk to whichever `IDatabaseContext` substitution it was handed.
+`ISqlContainer` is where all of this actually converges at execution time: it owns SQL text, parameters, execution intent (`ExecutionType`), connection acquisition, the two-level locking strategy, transaction association, metrics recording, tracing, command preparation, and provider exception translation — all in one place (see `SqlContainer.cs`). This is *why* so many apparently-separate features (dialect capabilities, connection modes, tenancy, observability) compose without every caller needing adapter code: they're all reached through the one object that already knows how to talk to whichever `IExecutionContext` substitution it was handed.
 
 ---
 
@@ -2725,7 +2725,7 @@ initialization had opened. Use it where a host builds contexts on a request path
 ```csharp
 // Singleton registration still applies; build it once, asynchronously, at startup.
 var context = await DatabaseContext.CreateAsync(configuration, NpgsqlFactory.Instance, loggerFactory, ct);
-services.AddSingleton<IDatabaseContext>(context);
+services.AddSingleton<IExecutionContext>(context);
 ```
 
 `TenantContextRegistry.GetContextAsync`/`AcquireLeaseAsync` use it for tenants (through
@@ -3353,9 +3353,9 @@ This section documents **contracts between internal components** that aren't vis
 
 ### The internal-interface seam — and its failure mode for custom decorators
 
-The public `IDatabaseContext`/`ISqlDialect` interfaces deliberately omit connection acquisition, dialect version-detection, and session-settings internals — those live on separate `internal` interfaces (`IInternalConnectionProvider`, `IInternalSqlDialect`, `ITypeMapAccessor`) that the concrete `DatabaseContext`/`SqlDialect` classes implement *in addition to* the public ones. (`IInternalConnectionProvider` and `ITypeMapAccessor` live in `pengdows.crud/internal/`; `IInternalSqlDialect` lives in `pengdows.crud.abstractions/dialects/`; `TransactionContext` implements the first two as well.) `internal static` extension classes in `pengdows.crud/internal/` form the seam: `InternalConnectionExtensions` casts its `IDatabaseContext` to `IInternalConnectionProvider` and throws `InvalidOperationException("IDatabaseContext must provide internal connection access.")` if the cast fails; `InternalSqlDialectExtensions` casts to `IInternalSqlDialect` (throwing `"ISqlDialect must support internal detection operations."`), although several of its helpers fall back to a default instead of throwing; `InternalSqlContainerExtensions` casts `ISqlContainer` to the concrete `SqlContainer` class (throwing `"ISqlContainer must be a SqlContainer instance."`). `InternalDialectProviderExtensions` only requires a non-null `Dialect`, and `InternalSessionSettingsExtensions` does no cast at all. This is what lets `SqlContainer`/the gateways call capabilities that don't exist anywhere on the public surface at all.
+The public `IExecutionContext`/`ISqlDialect` interfaces deliberately omit connection acquisition, dialect version-detection, and session-settings internals — those live on separate `internal` interfaces (`IInternalConnectionProvider`, `IInternalSqlDialect`, `ITypeMapAccessor`) that the concrete `DatabaseContext`/`SqlDialect` classes implement *in addition to* the public ones. (`IInternalConnectionProvider` and `ITypeMapAccessor` live in `pengdows.crud/internal/`; `IInternalSqlDialect` lives in `pengdows.crud.abstractions/dialects/`; `TransactionContext` implements the first two as well.) `internal static` extension classes in `pengdows.crud/internal/` form the seam: `InternalConnectionExtensions` casts its `IExecutionContext` to `IInternalConnectionProvider` and throws `InvalidOperationException("IExecutionContext must provide internal connection access.")` if the cast fails; `InternalSqlDialectExtensions` casts to `IInternalSqlDialect` (throwing `"ISqlDialect must support internal detection operations."`), although several of its helpers fall back to a default instead of throwing; `InternalSqlContainerExtensions` casts `ISqlContainer` to the concrete `SqlContainer` class (throwing `"ISqlContainer must be a SqlContainer instance."`). `InternalDialectProviderExtensions` only requires a non-null `Dialect`, and `InternalSessionSettingsExtensions` does no cast at all. This is what lets `SqlContainer`/the gateways call capabilities that don't exist anywhere on the public surface at all.
 
-**Sharp edge:** any custom `IDatabaseContext`/`ISqlDialect`/`ISqlContainer` implementation *within the same solution* — most plausibly a test decorator wrapping the real implementation to override one behavior — compiles fine if it only implements the public interface, but throws `InvalidOperationException` at runtime the first time internal code tries to use it, since the decorator doesn't also implement the internal interface (or, for `ISqlContainer`, isn't the concrete `SqlContainer`). If you're writing a decorator around `IDatabaseContext` or `ISqlDialect` for testing, it needs to forward the relevant internal interface too, not just the public one; `ISqlContainer` cannot be decorated at all.
+**Sharp edge:** any custom `IExecutionContext`/`ISqlDialect`/`ISqlContainer` implementation *within the same solution* — most plausibly a test decorator wrapping the real implementation to override one behavior — compiles fine if it only implements the public interface, but throws `InvalidOperationException` at runtime the first time internal code tries to use it, since the decorator doesn't also implement the internal interface (or, for `ISqlContainer`, isn't the concrete `SqlContainer`). If you're writing a decorator around `IExecutionContext` or `ISqlDialect` for testing, it needs to forward the relevant internal interface too, not just the public one; `ISqlContainer` cannot be decorated at all.
 
 ### IConnectionStrategy ↔ DatabaseContext
 
@@ -3471,7 +3471,7 @@ The public `IDatabaseContext`/`ISqlDialect` interfaces deliberately omit connect
 
 ### Parameter cloning preserves provider-specific state
 
-`SqlContainer`'s parameter-cloning path (`Clone()`, `Clone(IDatabaseContext)`) does more than copy `DbType`/`Value`/`Direction`/`Size`/`Precision`/`Scale`: after building the clone via `_dialect.CreateDbParameter`, `CopyProviderSpecificProperties` additionally copies provider-specific properties (`OracleDbType`, `NpgsqlDbType`, etc.) that `CreateDbParameter` may not re-derive if the CLR type isn't registered in `AdvancedTypeRegistry`. This runs only when the source and target parameters are the *same concrete provider type* (a mismatched clone target skips it entirely, since cross-provider property copying wouldn't be meaningful). The property-copying delegate itself is built once per concrete parameter `Type` via reflection (`BuildProviderSpecificCopier`, scanning `SqlDialect.ProviderSpecificPropertyNames`) and cached in a static `ConcurrentDictionary<Type, Action<DbParameter,DbParameter>>` (`ProviderSpecificCopiers`) — the reflection cost is paid once per provider parameter type, not per clone. Without this, a parameter that had an explicitly-set provider-specific type (e.g. a caller-set `NpgsqlDbType.Uuid` outside the normal coercion path) would silently lose that setting across a clone — exactly the kind of "works until you use a real type" portability failure that's easy to miss in `fakeDb`-only testing.
+`SqlContainer`'s parameter-cloning path (`Clone()`, `Clone(IExecutionContext)`) does more than copy `DbType`/`Value`/`Direction`/`Size`/`Precision`/`Scale`: after building the clone via `_dialect.CreateDbParameter`, `CopyProviderSpecificProperties` additionally copies provider-specific properties (`OracleDbType`, `NpgsqlDbType`, etc.) that `CreateDbParameter` may not re-derive if the CLR type isn't registered in `AdvancedTypeRegistry`. This runs only when the source and target parameters are the *same concrete provider type* (a mismatched clone target skips it entirely, since cross-provider property copying wouldn't be meaningful). The property-copying delegate itself is built once per concrete parameter `Type` via reflection (`BuildProviderSpecificCopier`, scanning `SqlDialect.ProviderSpecificPropertyNames`) and cached in a static `ConcurrentDictionary<Type, Action<DbParameter,DbParameter>>` (`ProviderSpecificCopiers`) — the reflection cost is paid once per provider parameter type, not per clone. Without this, a parameter that had an explicitly-set provider-specific type (e.g. a caller-set `NpgsqlDbType.Uuid` outside the normal coercion path) would silently lose that setting across a clone — exactly the kind of "works until you use a real type" portability failure that's easy to miss in `fakeDb`-only testing.
 
 ### Prepared statements are per-connection state, with a dialect-level exhaustion veto
 
@@ -4260,8 +4260,8 @@ need.
 pengdows.crud's multi-tenancy model is **context-per-tenant**, not row-level filtering. There is
 no `WHERE tenant_id = X` injected into your queries, and there is no separate "tenant ID"
 concept threaded through the library's APIs. Each tenant is given its own, independently governed
-`IDatabaseContext` — its own connection pool, admission control, dialect, and metrics — and that
-`IDatabaseContext` instance *is* the tenant's identity from the library's point of view. Database-
+`IExecutionContext` — its own connection pool, admission control, dialect, and metrics — and that
+`IExecutionContext` instance *is* the tenant's identity from the library's point of view. Database-
 per-tenant (a physically separate database per tenant) is the deployment/provisioning shape this
 is designed around, but the library only enforces context isolation — it does not provision
 databases or authenticate tenant identity for you. Trusting the `tenant` string passed to
@@ -4279,7 +4279,7 @@ This doc covers the standard, configuration-driven path: `AddMultiTenancy`, `Mul
 than one tenant, adopt context-per-tenant from the start** — even if you launch with exactly one
 tenant. Retrofitting it later is a low-effort change (wrap your existing single connection string
 in a one-entry `MultiTenant:Tenants` list and resolve through `ITenantContextRegistry` instead of
-a single `IDatabaseContext`), but the earlier you adopt the pattern, the less application code ever
+a single `IExecutionContext`), but the earlier you adopt the pattern, the less application code ever
 has to be rewritten to stop assuming a single, ambient database connection.
 
 ## Why this matters for SaaS
@@ -4437,7 +4437,7 @@ var tenantContext = await registry.GetContextAsync(tenantId, cancellationToken);
 
 Concurrent callers racing to construct the *same* not-yet-cached tenant (any mix of `GetContext`,
 `GetContextAsync`, `AcquireLease` and `AcquireLeaseAsync`) single-flight: each tenant's cache entry
-holds one `Lazy<Task<IDatabaseContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`, so
+holds one `Lazy<Task<IExecutionContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`, so
 the factory runs exactly once and every caller converges on the same context — never duplicate
 construction, never an orphaned duplicate. This matters in a multi-tenant webservice because a
 burst of concurrent first requests for a brand-new tenant is a real, common pattern.
@@ -4458,7 +4458,7 @@ If first-touch latency still matters, warm the tenants you expect to serve (call
 
 ## Protecting against concurrent rotation (`AcquireLease`)
 
-`GetContext` returns a bare `IDatabaseContext` reference with no protection
+`GetContext` returns a bare `IExecutionContext` reference with no protection
 against a concurrent `Invalidate`/`InvalidateAll` disposing that exact context immediately after —
 fine for the common case (resolve, then immediately use it in the same synchronous/async flow), but
 not if you hold the reference across an `await` boundary or otherwise can't guarantee your usage
@@ -4515,11 +4515,11 @@ public class OrderService
 
 `tenantId` here must already be a **trusted** value — resolved from authentication/authorization
 upstream, not taken directly from unvalidated user input. `GetContext` does not authenticate
-anything; it looks up (or lazily creates) the `IDatabaseContext` registered under that string.
+anything; it looks up (or lazily creates) the `IExecutionContext` registered under that string.
 
 ## Disposal: application shutdown, or live rotation via `Invalidate` + leases
 
-Application shutdown remains the simplest way a tenant's `IDatabaseContext` gets disposed —
+Application shutdown remains the simplest way a tenant's `IExecutionContext` gets disposed —
 disposing `ITenantContextRegistry` itself (directly, or via normal DI container teardown) disposes
 every context it has created. But **live tenant ejection/rotation while the application keeps
 running is now a genuinely supported pattern**, not just an accepted-risk primitive, provided any
@@ -4576,7 +4576,7 @@ await gateway.UpsertAsync(entityForTenantB, tenantBContext); // MySQL 8.0.33 -> 
 
 The same pattern extends to entirely different engines: tenant A on PostgreSQL, tenant B on MySQL,
 tenant C on SQL Server, all served by the same gateway instance — each call simply passes that
-tenant's own `IDatabaseContext`, and the gateway asks that context's dialect for the correct SQL
+tenant's own `IExecutionContext`, and the gateway asks that context's dialect for the correct SQL
 shape every time. Multi-engine and multi-version operation is something the architecture happens
 to support as a consequence of context-per-tenant isolation — it is not what makes tenants isolated
 from each other in the first place (that's the independent `PoolGovernor`/admission/metrics
@@ -4649,7 +4649,7 @@ registry.ContextCreated += ctx => logger.LogInformation("Tenant context created:
 registry.ContextRemoved += ctx => logger.LogInformation("Tenant context removed: {Name}", ctx.Name);
 ```
 
-Both events pass the `IDatabaseContext` itself — there is no separate tenant-ID parameter. Since
+Both events pass the `IExecutionContext` itself — there is no separate tenant-ID parameter. Since
 the context *is* the tenant's identity, a subscriber that needs to know "which tenant" already
 knows, because it's the same code path that called `GetContext(tenantId)` in the first place.
 `ContextRemoved` fires for `Invalidate`, `InvalidateAll`, a leased context's last `AcquireLease`
@@ -4672,7 +4672,7 @@ already-populated per-tenant `ApplicationName` is left untouched. With the examp
 `acme` (which doesn't set its own `ApplicationName`) connects with application name `MyApp:acme`.
 This is purely a connection-string/session-level `ApplicationName` attribute (visible to the
 database server, e.g. in `pg_stat_activity` or SQL Server's `sys.dm_exec_sessions`) — it is not
-re-exposed as a queryable property on the constructed `IDatabaseContext` itself.
+re-exposed as a queryable property on the constructed `IExecutionContext` itself.
 
 ## Tenant cardinality (`maxTenantCount`)
 
@@ -4738,7 +4738,7 @@ DI wiring, request-time usage), see [`multitenancy.md`](./multitenancy.md).
 
 A tenant identifier does not select a row filter, a schema, or a connection-string fragment
 applied on top of shared infrastructure. It selects a complete, independently governed
-`IDatabaseContext` — its own dialect, its own connection pool (`PoolGovernor` instances for
+`IExecutionContext` — its own dialect, its own connection pool (`PoolGovernor` instances for
 reader and writer are per-`DatabaseContext` instance fields, never shared or static across
 contexts), its own admission control, and its own metrics collector. Two tenants can run against
 different database products, different server versions, and different `DbMode`s, because nothing
@@ -4750,11 +4750,11 @@ This distinction matters for anyone evaluating the isolation guarantee:
 
 | Library-enforced | Deployment/caller responsibility |
 |---|---|
-| Each tenant's `IDatabaseContext` has independent, non-shared `PoolGovernor` instances — one tenant's connection saturation cannot consume another tenant's admission slots. | **Database-per-tenant is a convention the library assumes, not one it verifies.** Nothing in `TenantContextRegistry`/`TenantConnectionResolver` checks that tenant A's and tenant B's connection strings point at physically distinct databases. If two tenant configurations point at the same database, the library isolates the *connections/admission*, not the *data* — that's an operator configuration error, not something the library detects or prevents. |
-| One context per tenant identifier is created and cached (`ConcurrentDictionary<string, TenantContextEntry>`, each entry wrapping a `Lazy<Task<IDatabaseContext>>` with `LazyThreadSafetyMode.ExecutionAndPublication` — the factory runs at most once per key even under concurrent first access, whether the racing callers are `GetContext`, `GetContextAsync`, `AcquireLease`, `AcquireLeaseAsync`, or any mix). | **Tenant identity itself must be trusted before it reaches the registry.** `GetContext(tenant)` does not authenticate anything; it is a lookup key. Resolving `tenant` from validated authentication/authorization state upstream is the caller's job. |
+| Each tenant's `IExecutionContext` has independent, non-shared `PoolGovernor` instances — one tenant's connection saturation cannot consume another tenant's admission slots. | **Database-per-tenant is a convention the library assumes, not one it verifies.** Nothing in `TenantContextRegistry`/`TenantConnectionResolver` checks that tenant A's and tenant B's connection strings point at physically distinct databases. If two tenant configurations point at the same database, the library isolates the *connections/admission*, not the *data* — that's an operator configuration error, not something the library detects or prevents. |
+| One context per tenant identifier is created and cached (`ConcurrentDictionary<string, TenantContextEntry>`, each entry wrapping a `Lazy<Task<IExecutionContext>>` with `LazyThreadSafetyMode.ExecutionAndPublication` — the factory runs at most once per key even under concurrent first access, whether the racing callers are `GetContext`, `GetContextAsync`, `AcquireLease`, `AcquireLeaseAsync`, or any mix). | **Tenant identity itself must be trusted before it reaches the registry.** `GetContext(tenant)` does not authenticate anything; it is a lookup key. Resolving `tenant` from validated authentication/authorization state upstream is the caller's job. |
 | Tenant-ID comparison is case-insensitive (`StringComparer.OrdinalIgnoreCase`) end to end — `TenantConnectionResolver`'s configuration dictionary and `TenantContextRegistry`'s context cache use the same comparer, so `"acme"` and `"ACME"` always resolve to exactly one cached context, never two independently governed ones (fixed as CORE-009; this is not an accidental convenience, it's an invariant relied on to prevent duplicate-context/cardinality-evasion bugs). | No other normalization (trimming, casing conventions beyond ordinal case-insensitivity, Unicode normalization) is applied to the tenant identifier. Two strings that differ only by leading/trailing whitespace, for example, are treated as different tenants. |
 | An optional `maxTenantCount` cap (a `TenantContextRegistry` constructor argument; `AddMultiTenancy` passes `MultiTenantOptions.MaxTenantCount` (`MultiTenant:MaxTenantCount`) to it, `null` meaning unbounded — see [`multitenancy.md`](./multitenancy.md#tenant-cardinality-maxtenantcount)) is enforced atomically against concurrent admission of *different* new tenants — the count-check and dictionary-add happen under one lock, so two threads racing to admit two different new tenants cannot both slip past the check. | Choosing and sizing the cap for the deployment's actual tenant cardinality; the library defaults to unbounded. |
-| Object identity *is* tenant identity for lifecycle events — `ContextCreated`/`ContextRemoved` pass the `IDatabaseContext` instance itself, nothing else (see CORE-011's resolution: this is a deliberate architectural decision, not a missing feature — there is no separate tenant-ID field threaded through the API for a subscriber to correlate against). | A subscriber that needs a human-readable tenant label must derive or capture it itself (e.g. from the same call site that invoked `GetContext(tenantId)`), since the event does not supply one. |
+| Object identity *is* tenant identity for lifecycle events — `ContextCreated`/`ContextRemoved` pass the `IExecutionContext` instance itself, nothing else (see CORE-011's resolution: this is a deliberate architectural decision, not a missing feature — there is no separate tenant-ID field threaded through the API for a subscriber to correlate against). | A subscriber that needs a human-readable tenant label must derive or capture it itself (e.g. from the same call site that invoked `GetContext(tenantId)`), since the event does not supply one. |
 | Each `DatabaseContext`'s own operational logging (connection lifecycle, dialect detection, session settings, etc.) uses the `ILoggerFactory` passed to *that* context's constructor (or `IDatabaseContextFactory.Create`), so per-tenant sinks/scopes work correctly for everything the context itself logs. | **`TypeCoercionHelper`'s diagnostic logging is process-wide, not per-tenant.** It's an `internal static` utility with one static `Logger`, assigned by the first `DatabaseContext` to initialize in the process (`TypeCoercionHelper.SetLoggerIfUnset` adopts a logger only while it is still the default `NullLogger`, via `Interlocked.CompareExchange`, so contexts created at the same instant race but exactly one wins). In a deployment with distinct per-tenant `ILoggerFactory` instances, every tenant *except* the first one to construct has its type-coercion warnings/errors logged through the *first* tenant's logger — misattributed, not lost. If per-tenant attribution of coercion diagnostics specifically matters, don't rely on this logger for it. |
 
 ## Context disposal: application shutdown, or live rotation via leases
@@ -4786,7 +4786,7 @@ the registry itself:
    leases) — via `TenantContextRegistry.ScheduleDisposeEntry`, which dispatches the actual
    `context.Dispose()` call onto the thread pool rather than running it inline on the invalidating
    caller's thread. This is deliberate, not an incidental implementation detail:
-   `IDatabaseContext.Dispose()` can itself block synchronously (its own pool-governor drain wait,
+   `IExecutionContext.Dispose()` can itself block synchronously (its own pool-governor drain wait,
    bounded by `PoolAcquireTimeout` — see [`ownership-and-shutdown.md`](./ownership-and-shutdown.md)),
    and running that inline would make whichever thread happens to call `Invalidate`/release the
    last lease a synchronous-blocking passenger on it.
@@ -4805,7 +4805,7 @@ disposal races a concurrent `GetContext`/`AcquireLease` call that is still in th
 *constructing* a new context for that same tenant, the registry does not leak an orphaned,
 untracked context: the entry's own disposal path (`ScheduleDisposeEntry` for `Invalidate`, a
 background shutdown work item for registry disposal) blocks on that same
-`Lazy<Task<IDatabaseContext>>` off the caller's thread and disposes the result once construction
+`Lazy<Task<IExecutionContext>>` off the caller's thread and disposes the result once construction
 completes. What is *not* guaranteed is the racing bare-reference caller's outcome: `GetContext`
 does not re-verify its entry after construction, so it can be handed the context that is about to
 be (or already has been) disposed by that path. Callers that need a usable context across such a
@@ -4815,7 +4815,7 @@ The registry-disposal variant is covered by `TenantTests.cs`
 
 **Concurrent callers racing to construct the same new tenant (true single-flight).**
 `GetContext` and `AcquireLease` both resolve through the same `TenantContextEntry.LazyContext` — a
-`Lazy<Task<IDatabaseContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`. The factory runs
+`Lazy<Task<IExecutionContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`. The factory runs
 exactly once per tenant generation, and every racing caller blocks on that one construction and
 receives the same instance — the underlying connection/dialect-detection work is never duplicated
 and there is no "loser" whose redundant context has to be discarded. A faulted construction is
@@ -4827,7 +4827,7 @@ driving `AcquireLease` at high fan-out).
 
 **Lookup racing invalidation (closed via `AcquireLease`).** The bare-reference method
 (`GetContext`) still carries the original, narrower gap: a caller that hits
-the fast, already-cached path and receives a live `IDatabaseContext` reference has no protection
+the fast, already-cached path and receives a live `IExecutionContext` reference has no protection
 against a concurrent `Invalidate`/`Dispose()` disposing that exact context immediately afterward —
 inherent to handing out a bare object reference with no refcount. **This is now closed for callers
 who need the guarantee**, via a lease: `TenantContextEntry` carries a CAS-based lease refcount
@@ -4863,7 +4863,7 @@ tenant context the registry created is left undisposed.
 
 **Two callers racing to construct the same new tenant.** Every entry point (`GetContext`,
 `GetContextAsync`, `AcquireLease`, `AcquireLeaseAsync`) goes through one cache entry per tenant that
-holds a `Lazy<Task<IDatabaseContext>>`; the factory runs exactly once, whichever entry point admits
+holds a `Lazy<Task<IExecutionContext>>`; the factory runs exactly once, whichever entry point admits
 the tenant, and every racer observes the same context. Synchronous admission builds synchronously,
 asynchronous admission through `IDatabaseContextFactory.CreateAsync`, so a synchronous caller never
 waits on sync-over-async it started. The shared construction never carries a caller's
@@ -5388,16 +5388,16 @@ Notes:
 
 ### `TableGateway<TEntity, TRowID>`
 
-- `BuildBatchCreate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchCreateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpdate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpdateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpsert(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpsertAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchDelete(IEnumerable<TRowID>, IDatabaseContext? context = null)`
-- `BatchDeleteAsync(IEnumerable<TRowID>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null)`
-- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
+- `BuildBatchCreate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchCreateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpdate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpdateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpsert(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpsertAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchDelete(IEnumerable<TRowID>, IExecutionContext? context = null)`
+- `BatchDeleteAsync(IEnumerable<TRowID>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IExecutionContext? context = null)`
+- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
 
 Convenience overloads delegate to these batch methods:
 
@@ -5409,14 +5409,14 @@ Convenience overloads delegate to these batch methods:
 
 ### `PrimaryKeyTableGateway<TEntity>`
 
-- `BuildBatchCreate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchCreateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpdate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpdateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpsert(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpsertAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null)`
-- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
+- `BuildBatchCreate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchCreateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpdate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpdateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpsert(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpsertAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IExecutionContext? context = null)`
+- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
 
 ## Runtime Behavior
 
@@ -5505,7 +5505,7 @@ There is no separate batch coordinator type. The gateway itself owns validation,
 ### Execution Flow
 
 1. Validate input and short-circuit empty collections.
-2. Resolve the effective `IDatabaseContext`.
+2. Resolve the effective `IExecutionContext`.
 3. Detect the dialect and capability flags from the context.
 4. Prepare entities for the batch:
    - assign writable IDs when needed
@@ -5521,7 +5521,7 @@ There is no separate batch coordinator type. The gateway itself owns validation,
 Chunking is based on:
 
 - columns/parameters consumed per row
-- `IDatabaseContext.MaxParameterLimit`
+- `IExecutionContext.MaxParameterLimit`
 - dialect-specific `MaxRowsPerBatch`
 
 This keeps generated statements within provider limits without exposing a user-configurable batching API.
@@ -5867,7 +5867,7 @@ docker pull mariadb:11.4.12
 
 Most integration tests inherit from `DatabaseTestBase` and join the `"IntegrationTests"` collection, whose
 `IntegrationTestFixture` starts the database containers once (via testbed's `ParallelTestOrchestrator`) and
-hands out cached `IDatabaseContext` instances. `DatabaseTestBase` provides:
+hands out cached `IExecutionContext` instances. `DatabaseTestBase` provides:
 
 - **Shared container management** through `IntegrationTestFixture`
 - **Per-provider execution** of each test (providers run one after another; failures are aggregated)
@@ -6077,19 +6077,19 @@ when something fails, path by path with the test for each, is in [release-guaran
 
 | Object | Owns | Does not own |
 |---|---|---|
-| `IDatabaseContext` (`DatabaseContext`) | Its writer/reader `PoolGovernor` instances; its writer/reader `DbDataSource` (if internally created — a caller-supplied one is never disposed, see below); its persistent connection (the `SingleConnection` pinned connection or the `PreventDatabaseUnload` sentinel); its `MetricsCollector` | The provider's own connection pool (ADO.NET-managed — see `docs/architecture.md`'s "Provider Connection Pooling" section); anything a `TransactionContext`, reader, or gateway is separately holding |
+| `IExecutionContext` (`DatabaseContext`) | Its writer/reader `PoolGovernor` instances; its writer/reader `DbDataSource` (if internally created — a caller-supplied one is never disposed, see below); its persistent connection (the `SingleConnection` pinned connection or the `PreventDatabaseUnload` sentinel); its `MetricsCollector` | The provider's own connection pool (ADO.NET-managed — see `docs/architecture.md`'s "Provider Connection Pooling" section); anything a `TransactionContext`, reader, or gateway is separately holding |
 | `ITransactionContext` (`TransactionContext`) | One pinned physical connection for its entire lifetime; the connection's user lock for the transaction's duration | The context that created it (a `TransactionContext` is operation-scoped — see CLAUDE.md's "Transactions" section — never store it as a field) |
 | `ITrackedReader` | The `DbDataReader`, the `DbCommand` that produced it, the connection lease (and its governor permit, when the connection is ephemeral), and every lock layer acquired to open it | Nothing beyond its own lease — a reader never owns the context or transaction it was opened from |
 | `ITableGateway<TEntity,TRowID>` / `IPrimaryKeyTableGateway<TEntity>` | Its compiled reader-plan cache and `TypeMapRegistry`-derived entity metadata (gateway-lifetime, not tied to any one context — see `docs/cache-and-context-contract.md`) | No connection, transaction, or context — every call takes the operation context as a parameter (or defaults to the constructor context); gateways are stateless with respect to database resources |
 | `PreventDatabaseUnload` sentinel | Nothing beyond its own connection and the governor permit it holds for the context's lifetime | Never runs application work — see `docs/connection-pooling.md` and CLAUDE.md's `PreventDatabaseUnload` section |
-| `ITenantContextRegistry` (`TenantContextRegistry`) | Every `IDatabaseContext` it has created, for as long as it's cached | Nothing beyond that — see `docs/connection/multitenancy.md` for the full tenant lifecycle contract |
+| `ITenantContextRegistry` (`TenantContextRegistry`) | Every `IExecutionContext` it has created, for as long as it's cached | Nothing beyond that — see `docs/connection/multitenancy.md` for the full tenant lifecycle contract |
 
-**There is no supported public raw connection accessor.** `IDatabaseContext`
-(`pengdows.crud.abstractions/IDatabaseContext.cs`) exposes no member
+**There is no supported public raw connection accessor.** `IExecutionContext`
+(`pengdows.crud.abstractions/IExecutionContext.cs`) exposes no member
 that returns an open `DbConnection`; connection acquisition (`GetConnection`/`GetConnectionAsync`)
 is `internal`, so the ordinary way to run a command is through
 `CreateSqlContainer`/`BeginTransaction`, both of which route through admission control
-(`PoolGovernor`) and the tracked-connection/reader-lease machinery. `IDatabaseContext` does,
+(`PoolGovernor`) and the tracked-connection/reader-lease machinery. `IExecutionContext` does,
 however, retain an obsolete `DbDataSource? DataSource { get; }` — the writer-side data source the context was
 built with (a caller-supplied one such as `NpgsqlDataSource`, or one the context created itself;
 `null` when there is none), and `ITransactionContext` forwards its parent context's value. A
@@ -6404,7 +6404,7 @@ public sealed class SqlControlPlaneTenantResolver : ITenantConnectionResolver
 /// </summary>
 public sealed class ExampleDatabaseContextFactory : IDatabaseContextFactory
 {
-    public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+    public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
         ILoggerFactory loggerFactory) =>
         new DatabaseContext(configuration, factory, loggerFactory);
 }
@@ -6445,7 +6445,7 @@ public sealed class ExampleDatabaseContextFactory : IDatabaseContextFactory
 // //        maxTenantCount: 500)
 //
 // // 4. Use it exactly like the AddMultiTenancy path — inject ITenantContextRegistry at request
-// //    time and pass the resolved IDatabaseContext into your (singleton) TableGateway calls.
+// //    time and pass the resolved IExecutionContext into your (singleton) TableGateway calls.
 
 ## Source: `docs/entity-mapping.md`
 # Entity Mapping Attribute Reference
@@ -6520,7 +6520,7 @@ column/parameter ordering — see "Ordinal ordering" below.
 **Column names in custom SQL.** Rather than repeating a `[Column]` name as a string, ask for it by
 property: `ColumnName(nameof(Order.CustomerId))` on a gateway (`ITableGateway`/`IPrimaryKeyTableGateway`)
 returns `"customer_id"` for that gateway's entity, and `ctx.ColumnName<Customer>(nameof(Customer.Name))`
-(an extension on `IDatabaseContext`, so transactions too) does the same for any entity, registering it
+(an extension on `IExecutionContext`, so transactions too) does the same for any entity, registering it
 on first use. The result is unquoted: wrap it for the container's context,
 `sc.WrapObjectName("o." + ColumnName(nameof(Order.CustomerId)))`. An unknown property or one without
 `[Column]` throws `ArgumentException`, and property names are case-sensitive. Inherited mapped
@@ -7575,27 +7575,27 @@ expression system. For anything beyond what's listed below, use `BuildBaseRetrie
 
 ```csharp
 ValueTask<long> CountAllAsync(
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 
 ValueTask<long> CountWhereAsync(
     string column,
     string value,
     bool isLike = false,
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 
 ValueTask<long> CountWhereNullAsync(
     string column,
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 
 ValueTask<long> CountWhereEqualsAsync(
     string column,
     string value,
     string? andWhereNull = null,
     string? andWhereNotNull = null,
-    IDatabaseContext? context = null);
+    IExecutionContext? context = null);
 ```
 
-All four accept an optional `IDatabaseContext` override (same pattern as the rest of the gateway's
+All four accept an optional `IExecutionContext` override (same pattern as the rest of the gateway's
 Tier 3 convenience methods) — pass a tenant context or a transaction's context to run the count
 against something other than the gateway's own default context. All four return `0` (never `null`)
 against an empty result, and all four go through `ExecuteScalarOrNullAsync<long?>() ?? 0` internally.
@@ -7700,7 +7700,7 @@ await gateway.CountWhereEqualsAsync("queue", "default",
   Anything more complex (multi-column filters, joins, aggregates other than `COUNT(*)`, grouping)
   requires building the SQL yourself via `BuildBaseRetrieve`/`context.CreateSqlContainer()` and
   executing it with `ExecuteScalarRequiredAsync<long>()` or `ExecuteScalarOrNullAsync<long?>()`.
-- **`IDatabaseContext` override is supported** on all four methods, consistent with other Tier 3
+- **`IExecutionContext` override is supported** on all four methods, consistent with other Tier 3
   convenience methods on the gateway — pass a transaction's or tenant's context to scope the count
   accordingly.
 
@@ -7712,7 +7712,7 @@ Both gateway families expose streaming counterparts to their list-returning meth
 ```csharp
 IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc);
 IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc, CancellationToken cancellationToken);
-IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
     CancellationToken cancellationToken = default); // TableGateway<TEntity,TRowID> only
 ```
 
@@ -7926,7 +7926,7 @@ A few useful, easy-to-miss members outside the three-tier Build/Load/convenience
   cached WHERE parameter names. It does not clear the per-dialect SQL templates, pre-built containers or compiled binders: those are `ConditionalWeakTable`s keyed by dialect instance and are reclaimed with it. This is gateway-lifetime state, intentionally not tied to any one
   operation context (see `docs/entity-mapping.md`) — call this only after a schema or mapping
   change you know invalidates the cached shapes, not as routine housekeeping.
-- **`IDatabaseContext.GetSupportedIsolationLevels()`**, **`GetBaseSessionSettings()`**, and
+- **`IExecutionContext.GetSupportedIsolationLevels()`**, **`GetBaseSessionSettings()`**, and
   **`GetReadOnlySessionSettings()`** expose the dialect's raw isolation/session-setting data for
   diagnostics and provider-specific integration checks — see
   [`capability-discovery.md`](./capability-discovery.md) for the broader capability-inspection
@@ -7963,7 +7963,7 @@ structure:
 
 ```csharp
 ISqlContainer Clone();                          // rebind against the same context/dialect
-ISqlContainer Clone(IDatabaseContext? context);  // rebind against a different context/dialect
+ISqlContainer Clone(IExecutionContext? context);  // rebind against a different context/dialect
 ```
 
 This is the mechanism behind two patterns the rest of the library depends on: cheap re-execution
@@ -8054,7 +8054,7 @@ Cloning against a `TransactionContext` works the same way — `context.GetDialec
 transaction's own dialect, and the clone's connection acquisition, once executed, goes through the
 transaction's pinned connection like any other container created against it. `Clone_WithTransactionContext_UsesTransactionDialect`
 covers this. There is nothing transaction-specific about `Clone` itself; the transaction-vs-context
-distinction is handled the same way it is for any other `ISqlContainer` — by which `IDatabaseContext`
+distinction is handled the same way it is for any other `ISqlContainer` — by which `IExecutionContext`
 (ordinary context or `TransactionContext`) you pass in.
 
 ## Disposal
@@ -8223,7 +8223,7 @@ await writeSc.ExecuteNonQueryAsync(ExecutionType.Write, CommandType.StoredProced
 # Runtime Capability Discovery
 
 `pengdows.crud` normalizes what it knows about the connected database into two objects reachable
-from any `IDatabaseContext`, so application code (and higher-level Pengdows libraries) can branch
+from any `IExecutionContext`, so application code (and higher-level Pengdows libraries) can branch
 on **what the database actually supports** instead of hard-coding `if (database == SupportedDatabase.X)`
 checks. This doc explains how to read that surface correctly — most importantly, that `ISqlDialect`
 mixes two different audiences in one interface, and only one of them is meant for you to call.
@@ -8231,14 +8231,14 @@ mixes two different audiences in one interface, and only one of them is meant fo
 ## Getting capability information
 
 ```csharp
-IDatabaseContext context = ...;
+IExecutionContext context = ...;
 
 ISqlDialect dialect = context.Dialect;                 // the primary capability/behavior surface
 IDataSourceInformation info = context.DataSourceInfo;   // a narrower metadata-only subset
 ```
 
 Both are populated after the context detects the connected product — by the time you have a
-constructed `IDatabaseContext`, they're ready to read. `context.Dialect.DatabaseType` gives you the
+constructed `IExecutionContext`, they're ready to read. `context.Dialect.DatabaseType` gives you the
 detected `SupportedDatabase` enum value if you ever need it, but the entire point of this surface is
 that you usually shouldn't need to switch on it.
 
@@ -8443,7 +8443,7 @@ result shapes whose hashes collide still compare unequal and never share a compi
 
 ## Context-derived generation contract
 
-Every gateway method takes an optional `IDatabaseContext? context = null` parameter (defaulting to
+Every gateway method takes an optional `IExecutionContext? context = null` parameter (defaulting to
 the constructor's context if omitted). This parameter determines, for *that one call*:
 
 - **Which dialect** renders the SQL (`context.GetDialect()`) — identifier quoting, parameter
@@ -8509,7 +8509,7 @@ Schema *inspection* is a separate, real, shipped capability — but it lives in
 
 - Connects to an existing database and reads its schema (tables, columns, types, keys, foreign
   keys, unique constraints) via `DatabaseInspector` (`core/DatabaseInspector.cs`), which is built on
-  the same `IDatabaseContext`/`ISqlDialect` machinery described in
+  the same `IExecutionContext`/`ISqlDialect` machinery described in
   [`capability-discovery.md`](./capability-discovery.md), not a reimplemented per-database
   introspection layer.
 - Generates C# POCOs annotated with the correct `[Table]`, `[Column]`, `[Id]`, `[PrimaryKey]`,
@@ -8910,7 +8910,7 @@ into segments that would otherwise look like one number. A reader's command metr
 
 ## "Which tenant/request does this trace/log line belong to?"
 
-`IDatabaseContext.RootId` (a `Guid`, stable for the context's lifetime) is the correlation key
+`IExecutionContext.RootId` (a `Guid`, stable for the context's lifetime) is the correlation key
 used everywhere:
 
 - Every `ActivitySource("pengdows.crud")` span carries it as the `pengdows.context_id` tag (see
@@ -8920,7 +8920,7 @@ used everywhere:
   by the same `RootId` (see `docs/opentelemetry-metrics.md`'s Architecture section) — multiple
   concurrently-tracked contexts never interfere with each other's counters/gauges.
 - For multi-tenant deployments specifically: `ITenantContextRegistry.ContextCreated`/
-  `ContextRemoved` fire with the `IDatabaseContext` instance itself (no separate tenant-ID field
+  `ContextRemoved` fire with the `IExecutionContext` instance itself (no separate tenant-ID field
   — see `docs/connection/multitenancy.md`'s Lifecycle Events section). Log `ctx.RootId` and
   `ctx.Name` from these handlers at the point you already know which tenant string produced that
   context, to build your own tenant↔`RootId` correlation table for later log/trace lookups — the
@@ -8970,7 +8970,7 @@ Two independent, separately-installed pieces — you don't need both:
 - **Metrics**: install `pengdows.crud.opentelemetry`, call `services.AddPengdowsTelemetry()`, and
   add `.AddMeter("pengdows.crud")` to your `WithMetrics(...)` builder (`docs/opentelemetry-metrics.md`).
   It auto-discovers DI-registered and per-tenant (`ITenantContextRegistry`) contexts; call
-  `IDatabaseContext.TrackPengdowsMetrics(serviceProvider)` explicitly for a context you construct
+  `IExecutionContext.TrackPengdowsMetrics(serviceProvider)` explicitly for a context you construct
   outside DI. Known current gap: command/connection/transaction counters aren't yet split by
   read/write role in the OTel bridge (pool-governor instruments are); don't expect a `pool.label`
   tag on those three families yet.
@@ -9489,12 +9489,12 @@ workaround, and whether it has been reported to the vendor.
 
 ## What it does
 
-Bridges `IDatabaseContext.Metrics`/`MetricsUpdated` into `System.Diagnostics.Metrics`
+Bridges `IExecutionContext.Metrics`/`MetricsUpdated` into `System.Diagnostics.Metrics`
 under `Meter` name `pengdows.crud` (`PengdowsMetricsObserver.MeterName`), without adding
 an OpenTelemetry dependency to the core `pengdows.crud` package. It auto-discovers both
 DI-registered contexts and per-tenant contexts via `ITenantContextRegistry`'s
 `ContextCreated`/`ContextRemoved` events, and supports manually tracking contexts created
-outside DI via `IDatabaseContext.TrackPengdowsMetrics(IServiceProvider)`. `Track`/`Untrack`
+outside DI via `IExecutionContext.TrackPengdowsMetrics(IServiceProvider)`. `Track`/`Untrack`
 are both idempotent.
 
 ## Setup
@@ -9576,7 +9576,7 @@ What's actually applied, per `PengdowsMetricsObserver.cs`:
   (`pengdows.db.client.pool.*`); command/connection/transaction counters are **not** split
   by read/write role, only by context. This is a real, still-open gap (the OTel bridge
   doesn't yet expose the `DatabaseMetrics.Read`/`.Write` per-role split that
-  `IDatabaseContext.GetPoolStatisticsSnapshot(PoolLabel)` already has internally).
+  `IExecutionContext.GetPoolStatisticsSnapshot(PoolLabel)` already has internally).
 - `error.type` — on trace-derived spans/exceptions only.
 - The `db.client.*` semantic-convention instruments use the OpenTelemetry tag names instead:
   `db.client.operation.duration` is tagged `db.system.name`, `db.namespace`, `db.operation.name`
@@ -10350,7 +10350,7 @@ dotnet pack <project>.csproj -c Release
 ## API Visibility Principles
 
 - Program to interfaces whenever possible; concrete types should primarily exist to satisfy the interface contracts, and consumers should depend on the abstractions located under `pengdows.crud.abstractions`.
-- Expose `ITableGateway`, `IDatabaseContext`, `ISqlContainer`, etc., as the official surface area for `pengdows.crud` and keep implementation types internal unless there is a compelling reason to document them directly.
+- Expose `ITableGateway`, `IExecutionContext`, `ISqlContainer`, etc., as the official surface area for `pengdows.crud` and keep implementation types internal unless there is a compelling reason to document them directly.
 - Hide implementation details as `internal` by default. Prefer factory/DI creation. Public constructors are allowed for core entry points (`DatabaseContext`, `TableGateway<,>`, tenant helpers) and should remain deliberate and documented.
 - Expose only what needs exposing: public is permanent (adding costs a minor version, removing a major), so every new public or protected member needs a consumer that cannot do without it and a recorded reason. Raw ADO.NET objects (`DbConnection`, `DbCommand`, `DbDataReader`, `DbTransaction`, `DbDataSource`) never appear in public outputs and no public type inherits one; the sanctioned form is a governed lease wrapper such as `ITrackedReader`. fakeDb may grow freely, but provider-shaped test doubles stay `internal`. See REVIEW_POLICY.md §4D.
 - **Every public or protected member is declared** in the project's `PublicAPI.Shipped.txt` (the 2.0.5 surface) or `PublicAPI.Unshipped.txt` (additions since, each with a reason). An undeclared one fails the build (RS0016); adding a line there is a deliberate, reviewed act.
@@ -10358,12 +10358,12 @@ dotnet pack <project>.csproj -c Release
 ## Interface-first Mandate
 
 - Always code against the interface contract; implementation classes exist only to fulfill the abstractions defined in `pengdows.crud.abstractions`.
-- Treat interfaces such as `ITableGateway`, `IDatabaseContext`, `ISqlContainer`, `ISqlDialect`, etc. as the primary SDK surface — new code should depend on those APIs rather than concrete helpers.
+- Treat interfaces such as `ITableGateway`, `IExecutionContext`, `ISqlContainer`, `ISqlDialect`, etc. as the primary SDK surface — new code should depend on those APIs rather than concrete helpers.
 - Keep concrete types internal unless a public contract is required; avoid adding new public constructors unless there is a clear SDK-use reason.
 
 ## Interfaces & Extension Points
 
-- `IDatabaseContext`: entry point. Create via DI or `new DatabaseContext(connStr, DbProviderFactory)`. Builds `ISqlContainer`, formats names/params, and controls connections/transactions.
+- `IExecutionContext`: entry point. Create via DI or `new DatabaseContext(connStr, DbProviderFactory)`. Builds `ISqlContainer`, formats names/params, and controls connections/transactions.
   - `Dialect` property (`ISqlDialect`) — the SQL dialect in use for this context
   - `ModeLockTimeout` property (`TimeSpan?`) — timeout for mode/transaction locks; `null` = wait indefinitely
   - `ReaderPlanCacheSize` property (`int?`) — plan cache size for reader connections
@@ -10653,17 +10653,17 @@ txn.Commit();
 ```csharp
 public interface IOrderGateway : ITableGateway<Order, long>
 {
-    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
-    public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver) { }
+    public OrderGateway(IExecutionContext context, IAuditValueResolver resolver) : base(context, resolver) { }
 
     // Accept an optional context and resolve ctx = context ?? Context so the method works inside
     // transactions and per-tenant contexts (enforced by analyzer rule PGC025).
-    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context;
@@ -10819,7 +10819,7 @@ A powerful abstraction layer that makes application code portable across differe
 - **Stored Procedure Wrapping (`ProcWrappingStyle`):** Automatically wraps stored procedure calls in the correct, vendor-specific syntax (`EXEC`, `CALL`, `BEGIN/END`, etc.).
 - **`IsolationProfile`:** Portable transaction isolation profiles that map to the safest and most optimal `System.Data.IsolationLevel` for the target database (e.g., `SafeNonBlockingReads`, `StrictConsistency`, `FastWithRisks`).
 - **Isolation never silently weakens ("fails up"):** an explicit `IsolationLevel` is used as-is if supported, otherwise the weakest supported level at least as strong (e.g. `ReadCommitted` on CockroachDB/DuckDB → `Serializable`); `InvalidOperationException` if nothing at or above it exists (e.g. `Serializable` on TiDB/Snowflake/SingleStore). A profile throws `TransactionModeNotSupportedException` rather than run below its guarantee — `StrictConsistency` on TiDB/Snowflake/SingleStore/Access/FlatFile; `SafeNonBlockingReads` on SQL Server with neither snapshot isolation nor READ_COMMITTED_SNAPSHOT. A `BeginTransaction` with no level/profile asked for nothing, so it never throws and never logs. A concrete level is always resolved (no unset level is sent to the provider): a read uses the `SafeNonBlockingReads` mapping when the engine honors it, otherwise a read or a write takes ReadCommitted, else Serializable, else the first level the product supports.
-- **`ISqlDialect`** is accessible directly via `context.Dialect` on any `IDatabaseContext` — no internal casts required.
+- **`ISqlDialect`** is accessible directly via `context.Dialect` on any `IExecutionContext` — no internal casts required.
 
 ### 3. Advanced Type System
 
@@ -11033,17 +11033,17 @@ pengdows.crud uses **context-per-tenant** (not query filtering):
 ```csharp
 public interface IOrderGateway : ITableGateway<Order, long>
 {
-    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
-    public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver) { }
+    public OrderGateway(IExecutionContext context, IAuditValueResolver resolver) : base(context, resolver) { }
 
     // Accept an optional context and resolve ctx = context ?? Context so the method works inside
     // transactions and per-tenant contexts (enforced by analyzer rule PGC025).
-    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context;

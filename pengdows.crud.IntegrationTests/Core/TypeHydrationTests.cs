@@ -46,7 +46,7 @@ public class TypeHydrationTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var creator = new TypeHydrationTableCreator(context);
         await creator.CreateTableAsync();

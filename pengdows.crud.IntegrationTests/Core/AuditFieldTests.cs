@@ -27,7 +27,7 @@ public class AuditFieldTests : DatabaseTestBase
             .ToArray();
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<AuditedEntity>();
 
@@ -255,7 +255,7 @@ public class AuditFieldTests : DatabaseTestBase
         });
     }
 
-    private static string BuildAuditTableSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string BuildAuditTableSql(SupportedDatabase provider, IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, "audited_entity");
         var idColumn = context.WrapObjectName("id");
@@ -280,7 +280,7 @@ CREATE TABLE {table} (
 )";
     }
 
-    private static async Task EnsureFirebirdAuditTableAsync(IDatabaseContext context)
+    private static async Task EnsureFirebirdAuditTableAsync(IExecutionContext context)
     {
         var tableName = "audited_entity";
         var wrappedTable = IntegrationObjectNameHelper.Table(context, tableName);
@@ -294,7 +294,7 @@ CREATE TABLE {table} (
         await deleteContainer.ExecuteNonQueryAsync();
     }
 
-    private static async Task<bool> FirebirdAuditTableExistsAsync(IDatabaseContext context)
+    private static async Task<bool> FirebirdAuditTableExistsAsync(IExecutionContext context)
     {
         const string query = @"
 SELECT 1

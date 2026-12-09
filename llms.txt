@@ -129,7 +129,7 @@ and [`docs/positioning/product-thesis.md`](docs/positioning/product-thesis.md).
 For a multi-tenant SaaS, a connection leak is not merely a request bug: it can consume a governed
 pool, increase queueing for unrelated requests, and become a noisy-neighbor or tenant-availability
 incident. pengdows.crud's context-per-tenant model gives each tenant an independently governed
-`IDatabaseContext` with its own connection configuration, provider/dialect selection, pool policy,
+`IExecutionContext` with its own connection configuration, provider/dialect selection, pool policy,
 mode strategy, and metrics. The registry provides one controlled place to resolve, rotate, evict,
 and lease those contexts.
 
@@ -461,7 +461,7 @@ for the comparison methodology and limitations.
   selection rules, and easy-to-miss gateway/context diagnostics (`BuildWhereByPrimaryKey`,
   `ClearCaches`, `GetPoolStatisticsSnapshot`, `MaxQueuedReads`/`MaxQueuedWrites`).
 - [`docs/sql-container-templates.md`](docs/sql-container-templates.md) — `ISqlContainer.Clone()`/
-  `Clone(IDatabaseContext)`: what's deep-copied vs. shared, the singleton-gateway template
+  `Clone(IExecutionContext)`: what's deep-copied vs. shared, the singleton-gateway template
   pattern, transaction/tenant/cross-dialect use, and disposal independence.
 - [`docs/stored-procedures.md`](docs/stored-procedures.md) — calling stored procedures through the
   same `ISqlContainer` as ordinary SQL: the six call styles of `ProcWrappingStyle` (`Call`/`Exec`/
@@ -477,7 +477,7 @@ for the comparison methodology and limitations.
   inventory (every cache in the library, its scope/key/bound, and why each one either is or isn't
   a multi-tenant-cardinality risk — including the process-wide `ConnectionStringNormalizationCache`,
   bounded and keyed by a hash, never the raw connection string), and the context-derived generation
-  contract: which parts of a gateway call are re-derived from whichever `IDatabaseContext` you pass
+  contract: which parts of a gateway call are re-derived from whichever `IExecutionContext` you pass
   per-call (dialect, connection, parameters) vs. fixed once at gateway construction and shared
   across every later call regardless of context (entity metadata, reader-plan cache, and the
   dialect-instance-keyed query/parameter-name caches).
@@ -547,7 +547,7 @@ for the comparison methodology and limitations.
 ## What this project explicitly does not do
 
 No LINQ-to-SQL translation, no change tracking, no implicit unit of work, no query
-filtering for multitenancy (it uses context-per-tenant instead — a distinct `IDatabaseContext`
+filtering for multitenancy (it uses context-per-tenant instead — a distinct `IExecutionContext`
 per tenant, not an injected `WHERE tenant_id = @tenant`), and no `TransactionScope` support
 (incompatible with its open-late/close-early connection philosophy by design). The context-per-tenant
 model itself — configuration shape, DI registration via `AddMultiTenancy`, request-time

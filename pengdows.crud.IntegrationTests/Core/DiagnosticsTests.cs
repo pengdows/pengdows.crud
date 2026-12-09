@@ -22,7 +22,7 @@ public class DiagnosticsTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var tableCreator = new TestTableCreator(context);
         await tableCreator.CreateTestTableAsync();
@@ -120,7 +120,7 @@ public class DiagnosticsTests : DatabaseTestBase
     }
 
     /// <summary>
-    /// Verifies <see cref="IDatabaseContext.GetPoolStatisticsSnapshot"/> reflects a REAL change
+    /// Verifies <see cref="IExecutionContext.GetPoolStatisticsSnapshot"/> reflects a REAL change
     /// after a live operation — previously only ever asserted as a static/zero baseline elsewhere
     /// in this suite, never that the counters genuinely move in response to real work.
     /// </summary>

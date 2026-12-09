@@ -27,8 +27,8 @@ public class EmbeddedQuoteIdentifierIntegrationTests : IAsyncLifetime
     private readonly ITestOutputHelper _output;
     private readonly IntegrationTestFixture _fixture;
     private IsolatedSqliteDatabase? _sqliteDatabase;
-    private IDatabaseContext? _sqlite;
-    private IDatabaseContext? _postgres;
+    private IExecutionContext? _sqlite;
+    private IExecutionContext? _postgres;
 
     public EmbeddedQuoteIdentifierIntegrationTests(ITestOutputHelper output, IntegrationTestFixture fixture)
     {
@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS {_postgres.WrapObjectName(TableName)} (
         }
     }
 
-    private static async Task RoundTripAsync(IDatabaseContext context, string value)
+    private static async Task RoundTripAsync(IExecutionContext context, string value)
     {
         var gateway = new TableGateway<EmbeddedQuoteEntity, long>(context);
         var entity = new EmbeddedQuoteEntity { Id = DateTime.UtcNow.Ticks, Value = value };

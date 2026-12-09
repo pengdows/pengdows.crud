@@ -595,13 +595,13 @@ public class AccessComplexTypeTests : IDisposable
         Assert.True(failures.Count == 0, "Limit values that did not round-trip:\n" + string.Join("\n", failures));
     }
 
-    private async Task Exec(IDatabaseContext context, string sql)
+    private async Task Exec(IExecutionContext context, string sql)
     {
         await using var container = context.CreateSqlContainer(sql);
         await container.ExecuteNonQueryAsync();
     }
 
-    private IDatabaseContext CreateContext() => new DatabaseContext(
+    private IExecutionContext CreateContext() => new DatabaseContext(
         new DatabaseContextConfiguration
         {
             ConnectionString = $"Provider=Microsoft.ACE.OLEDB.16.0;Data Source={_path};",

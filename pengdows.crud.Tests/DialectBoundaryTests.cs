@@ -153,7 +153,7 @@ namespace pengdows.crud.Tests
             Assert.Throws<ArgumentException>(() => dialect.RenderMergeSource(Array.Empty<IColumnInfo>(), new[] { "p0" }));
             Assert.Throws<ArgumentNullException>(() => dialect.RenderMergeOnClause(null!));
 
-            var context = new Mock<IDatabaseContext>();
+            var context = new Mock<IExecutionContext>();
             context.SetupGet(c => c.ConnectionString).Returns("Data Source=oracle-test");
 
             var connection = new OracleThrowingConnection();
@@ -183,12 +183,12 @@ namespace pengdows.crud.Tests
             Assert.Equal(dto.UtcDateTime, prepared);
 
             var npgsqlConnection = new Npgsql.FakeConnection { ConnectionString = "Host=localhost;" };
-            dialect.ConfigureProviderSpecificSettings(npgsqlConnection, Mock.Of<IDatabaseContext>(), false);
+            dialect.ConfigureProviderSpecificSettings(npgsqlConnection, Mock.Of<IExecutionContext>(), false);
 
             var throwingConnection = new TestConnection();
             typeof(TestConnection).GetField("_connectionString", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .SetValue(throwingConnection, "MIXED=CASE");
-            dialect.ConfigureProviderSpecificSettings(throwingConnection, Mock.Of<IDatabaseContext>(), false);
+            dialect.ConfigureProviderSpecificSettings(throwingConnection, Mock.Of<IExecutionContext>(), false);
 
             dialect.InvokeSetNpgsqlParameterType(okParameter, "Jsonb", "jsonb");
             dialect.InvokeSetNpgsqlParameterType(new ThrowingMetadataParameter { ParameterName = "p2" }, "Jsonb", "jsonb");

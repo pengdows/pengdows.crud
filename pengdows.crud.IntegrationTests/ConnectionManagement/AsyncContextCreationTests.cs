@@ -19,7 +19,7 @@ public sealed class AsyncContextCreationTests : DatabaseTestBase
     public AsyncContextCreationTests(ITestOutputHelper output, IntegrationTestFixture fixture)
         : base(output, fixture) { }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]

@@ -44,7 +44,7 @@ public class FloatToDecimalDigitsTests
     [Fact]
     public void ConvertWithCache_Float_IntoDecimal_KeepsTheDigitsTheFloatCarries()
     {
-        Assert.Equal(3.1415927m, ConverterResolution.ConvertWithCache(Pi, typeof(decimal)));
+        Assert.Equal(3.1415927m, CompiledConverters.ConvertWithCache(Pi, typeof(decimal)));
     }
 
     [Fact]

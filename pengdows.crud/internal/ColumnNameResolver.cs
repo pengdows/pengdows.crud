@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: ColumnNameResolver.cs
 // PURPOSE: Resolves an entity property name to its mapped [Column] name, for the public
-//          ColumnName APIs on the gateways and on IDatabaseContext.
+//          ColumnName APIs on the gateways and on IExecutionContext.
 // =============================================================================
 
 namespace pengdows.crud.@internal;

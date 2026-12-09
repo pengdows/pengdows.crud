@@ -127,17 +127,17 @@ var context2 = await DatabaseContext.CreateAsync(connectionString, SqlClientFact
 
 ```csharp
 // Best mode (the default; each database resolves Best to its own mode, see the Best table)
-services.AddSingleton<IDatabaseContext>(sp =>
+services.AddSingleton<IExecutionContext>(sp =>
     new DatabaseContext(connectionString, SqlClientFactory.Instance));
 
 // Specific mode — use IDatabaseContextConfiguration
-services.AddSingleton<IDatabaseContext>(sp =>
+services.AddSingleton<IExecutionContext>(sp =>
     new DatabaseContext(
         new DatabaseContextConfiguration { ConnectionString = connectionString, DbMode = DbMode.SingleWriter },
         SqlClientFactory.Instance));
 
 // Auto-select best mode (factory overload always uses DbMode.Best)
-services.AddSingleton<IDatabaseContext>(sp =>
+services.AddSingleton<IExecutionContext>(sp =>
     new DatabaseContext(connectionString, SqlClientFactory.Instance));
 ```
 

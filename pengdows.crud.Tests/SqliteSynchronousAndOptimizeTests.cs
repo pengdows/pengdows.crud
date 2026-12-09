@@ -53,7 +53,7 @@ public sealed class SqliteSynchronousAndOptimizeTests : IDisposable
         }
     }
 
-    private static async Task<int> PragmaAsync(IDatabaseContext context, string pragma)
+    private static async Task<int> PragmaAsync(IExecutionContext context, string pragma)
     {
         await using var container = context.CreateSqlContainer($"PRAGMA {pragma}");
         return await container.ExecuteScalarRequiredAsync<int>();

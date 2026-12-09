@@ -37,7 +37,7 @@ public sealed record CheckResult
 /// </summary>
 public class TestProvider : IAsyncTestProvider
 {
-    protected readonly IDatabaseContext _context;
+    protected readonly IExecutionContext _context;
     protected readonly TableGateway<TestTable, long> _helper;
 
     private readonly List<CheckResult> _checks = new();
@@ -72,7 +72,7 @@ public class TestProvider : IAsyncTestProvider
         _checks.Add(new CheckResult { Name = name, Outcome = "failed", Reason = error });
     }
 
-    public TestProvider(IDatabaseContext databaseContext, IServiceProvider serviceProvider)
+    public TestProvider(IExecutionContext databaseContext, IServiceProvider serviceProvider)
     {
         _context = databaseContext;
         var resolver = serviceProvider.GetService<IAuditValueResolver>() ??

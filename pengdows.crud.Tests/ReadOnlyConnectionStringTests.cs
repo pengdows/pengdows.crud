@@ -17,7 +17,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
         var dialect = new SqlServerDialect(factory, NullLogger<SqlServerDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=test;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, true);
         Assert.Contains("ApplicationIntent=ReadOnly", conn.ConnectionString, StringComparison.OrdinalIgnoreCase);
@@ -29,7 +29,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
         var dialect = new SqlServerDialect(factory, NullLogger<SqlServerDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=test;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, false);
         Assert.Equal("Data Source=test;", conn.ConnectionString);
@@ -41,7 +41,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
         var dialect = new PostgreSqlDialect(factory, NullLogger<PostgreSqlDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Host=test;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, true);
         Assert.Contains("Options='-c default_transaction_read_only=on'", conn.ConnectionString,
@@ -54,7 +54,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
         var dialect = new PostgreSqlDialect(factory, NullLogger<PostgreSqlDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Host=test;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, false);
         Assert.Equal("Host=test;", conn.ConnectionString);
@@ -66,7 +66,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var dialect = new SqliteDialect(factory, NullLogger<SqliteDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=test.db;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, true);
         Assert.Contains("Mode=ReadOnly", conn.ConnectionString, StringComparison.OrdinalIgnoreCase);
@@ -78,7 +78,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var dialect = new SqliteDialect(factory, NullLogger<SqliteDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=test.db;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, false);
         Assert.Equal("Data Source=test.db;", conn.ConnectionString);
@@ -90,7 +90,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var dialect = new SqliteDialect(factory, NullLogger<SqliteDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=:memory:");
         dialect.ApplyConnectionSettings(conn, ctx.Object, true);
         Assert.Equal("Data Source=:memory:", conn.ConnectionString);
@@ -102,7 +102,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.DuckDB);
         var dialect = new DuckDbDialect(factory, NullLogger<DuckDbDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=test;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, true);
         Assert.Contains("access_mode=READ_ONLY", conn.ConnectionString, StringComparison.OrdinalIgnoreCase);
@@ -114,7 +114,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.DuckDB);
         var dialect = new DuckDbDialect(factory, NullLogger<DuckDbDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=test;");
         dialect.ApplyConnectionSettings(conn, ctx.Object, false);
         Assert.Equal("Data Source=test;", conn.ConnectionString);
@@ -126,7 +126,7 @@ public class ReadOnlyConnectionStringTests
         var factory = new fakeDbFactory(SupportedDatabase.DuckDB);
         var dialect = new DuckDbDialect(factory, NullLogger<DuckDbDialect>.Instance);
         using var conn = (fakeDbConnection)factory.CreateConnection();
-        var ctx = new Mock<IDatabaseContext>();
+        var ctx = new Mock<IExecutionContext>();
         ctx.SetupGet(c => c.ConnectionString).Returns("Data Source=:memory:");
         dialect.ApplyConnectionSettings(conn, ctx.Object, true);
         Assert.Equal("Data Source=:memory:", conn.ConnectionString);

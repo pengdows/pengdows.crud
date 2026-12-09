@@ -88,19 +88,19 @@ internal static class GatewayAnalysisHelpers
     }
 
     /// <summary>
-    /// True when <paramref name="type"/> is (or implements) <c>IDatabaseContext</c> or
+    /// True when <paramref name="type"/> is (or implements) <c>IExecutionContext</c> or
     /// <c>ITransactionContext</c> — the two execution-context parameter types both rules care about.
     /// </summary>
     internal static bool IsContextType(ITypeSymbol type)
     {
-        if (type.Name is "IDatabaseContext" or "ITransactionContext")
+        if (type.Name is "IExecutionContext" or "ITransactionContext")
         {
             return true;
         }
 
         foreach (var iface in type.AllInterfaces)
         {
-            if (iface.Name is "IDatabaseContext" or "ITransactionContext")
+            if (iface.Name is "IExecutionContext" or "ITransactionContext")
             {
                 return true;
             }

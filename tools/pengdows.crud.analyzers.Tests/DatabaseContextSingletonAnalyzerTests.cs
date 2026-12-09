@@ -28,11 +28,11 @@ public sealed class DatabaseContextSingletonAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
-            public sealed class DatabaseContext : IDatabaseContext
+            public sealed class DatabaseContext : IExecutionContext
             {
             }
 
@@ -40,7 +40,7 @@ public sealed class DatabaseContextSingletonAnalyzerTests
             {
                 public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
                 {
-                    services.AddScoped<IDatabaseContext>(_ => new DatabaseContext());
+                    services.AddScoped<IExecutionContext>(_ => new DatabaseContext());
                 }
             }
             """;
@@ -74,11 +74,11 @@ public sealed class DatabaseContextSingletonAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
-            public sealed class DatabaseContext : IDatabaseContext
+            public sealed class DatabaseContext : IExecutionContext
             {
             }
 
@@ -86,7 +86,7 @@ public sealed class DatabaseContextSingletonAnalyzerTests
             {
                 public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
                 {
-                    services.AddTransient(typeof(IDatabaseContext), typeof(DatabaseContext));
+                    services.AddTransient(typeof(IExecutionContext), typeof(DatabaseContext));
                 }
             }
             """;
@@ -309,11 +309,11 @@ public sealed class DatabaseContextSingletonAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
-            public sealed class DatabaseContext : IDatabaseContext
+            public sealed class DatabaseContext : IExecutionContext
             {
             }
 
@@ -321,7 +321,7 @@ public sealed class DatabaseContextSingletonAnalyzerTests
             {
                 public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
                 {
-                    services.AddSingleton<IDatabaseContext>(_ => new DatabaseContext());
+                    services.AddSingleton<IExecutionContext>(_ => new DatabaseContext());
                 }
             }
             """;

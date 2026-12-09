@@ -240,7 +240,7 @@ grows.
 Application / Gateway
         |
         v
- IDatabaseContext ── execution intent (ExecutionType) · dialect (ISqlDialect) · topology (DbMode)
+ IExecutionContext ── execution intent (ExecutionType) · dialect (ISqlDialect) · topology (DbMode)
         |
         v
    ISqlContainer ── governor (PoolGovernor) · connection acquisition · command execution
@@ -287,14 +287,14 @@ architecture around it — instead of letting it accrete as undocumented glue co
 
 This holds at the developer-tooling boundary too, not just inside the core library:
 `pengdows.poco.mint`'s schema inspector (`DatabaseInspector.cs`) consumes the same
-`IDatabaseContext`/`ISqlDialect` machinery the core library uses, rather than
+`IExecutionContext`/`ISqlDialect` machinery the core library uses, rather than
 reimplementing schema introspection per database. The tooling doesn't become a new seam.
 
 ## 3. Tenant resolution selects an execution environment, not just rows
 
 pengdows.crud uses context-per-tenant, not query filtering. There is no injected
 `WHERE tenant_id = @tenant`. `ITenantContextRegistry` hands each tenant a distinct
-`IDatabaseContext`; tenants can differ in database product, version, topology, or
+`IExecutionContext`; tenants can differ in database product, version, topology, or
 credentials while the application contract stays identical. The Roslyn analyzer
 **PGC025** (`GatewayMethodContextParameterAnalyzer`) makes context loss a compile error:
 it flags gateway execution/build methods that don't resolve `ctx = contextArg ?? Context`
@@ -318,7 +318,7 @@ discipline, not something an analyzer enforces.
 
 This is additive value on its own, independent of anything else in this document, *when*
 each tenant is configured to resolve to a physically separate database. `TenantContextRegistry`
-itself does not verify this: it builds a distinct `IDatabaseContext` per tenant key from
+itself does not verify this: it builds a distinct `IExecutionContext` per tenant key from
 whatever `ITenantConnectionResolver` returns, with no check that two tenants don't resolve
 to the same database, schema, or server — physical isolation is a capability this model
 enables, not an invariant the registry enforces. In the physically-separated deployment,
@@ -410,7 +410,7 @@ imposes, not a pengdows-specific gap.
 
 The public execution boundary does not expose the underlying `DbConnection` either: callers
 execute through governed containers, readers, and transaction leases rather than acquiring
-provider connections directly. The obsolete compatibility-only `IDatabaseContext.DataSource`
+provider connections directly. The obsolete compatibility-only `IExecutionContext.DataSource`
 property hands back the provider data source the context was built with; a connection created from
 it is outside the governed system entirely. `PGC028` rejects application use; use the context
 execution APIs instead.
@@ -584,7 +584,7 @@ Concretely, verified in source: `ExecutionType.Read`/`Write` classifies each ope
 session setup isn't something call sites can skip; a connection is acquired only for the
 operation's duration and released immediately on disposal; and no public API hands out a
 governed connection for code to hold onto instead (the one raw-provider accessor,
-`IDatabaseContext.DataSource`, sits outside the governed path — principle 5). The result: **application concurrency does
+`IExecutionContext.DataSource`, sits outside the governed path — principle 5). The result: **application concurrency does
 not have to map directly onto database concurrency.** A large number of concurrent
 application requests can each be classified, routed, admitted, executed, and released
 without the caller ever managing a connection's lifetime directly — and without one
@@ -593,11 +593,11 @@ front of connection acquisition.
 
 Metrics are emergent for the same reason, not a bolted-on observability layer.
 `PoolGovernor`'s per-role statistics (`PoolStatisticsSnapshot`, read via
-`IDatabaseContext.GetPoolStatisticsSnapshot(PoolLabel)`) are consumed directly by the
+`IExecutionContext.GetPoolStatisticsSnapshot(PoolLabel)`) are consumed directly by the
 OpenTelemetry bridge (`pengdows.crud.opentelemetry`) and tagged `pool.label=reader`/`writer`
 — that split exists only because principle 4's `ExecutionType` classification and principle
 5's `PoolGovernor` already tag every operation and every wait on the way through, not
-because the OTel package added it. `MetricsUpdated` (`IDatabaseContext`) similarly surfaces
+because the OTel package added it. `MetricsUpdated` (`IExecutionContext`) similarly surfaces
 command/connection/transaction counters live, with optional approximate percentile tracking
 (`EnableApproxPercentiles`/`PercentileWindowSize` in `MetricsOptions`) rather than counters
 alone. `DatabaseMetrics` and `DatabaseRoleMetrics` expose explicit command- and
@@ -614,7 +614,7 @@ for the implementation details.
 
 The same sharing applies across principle 3 (context-per-tenant). Because provider
 behavior, session rules, connection governance, and parameter semantics all live inside
-`IDatabaseContext` rather than at call sites, gateway code serving tenant A on Oracle and
+`IExecutionContext` rather than at call sites, gateway code serving tenant A on Oracle and
 tenant B on PostgreSQL does not need to know or care about that difference — the execution
 context carries it. For a SaaS application, that is an unusual property: **database
 infrastructure can vary by tenant without forcing database infrastructure knowledge
@@ -647,7 +647,7 @@ resource a tenant's workload touches.
 | `pengdows.crud.abstractions` | Public interfaces/enums — the coordinated boundary's contract surface |
 | `pengdows.crud.fakeDb` | Fake ADO.NET provider — falsifiability for principle 10 |
 | `pengdows.crud.analyzers` | Roslyn rules PGC001/008/025/026/028/029/030 — compile-time enforcement, principle 9 |
-| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation, built on `IDatabaseContext`/`ISqlDialect` — see principle 1 |
+| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation, built on `IExecutionContext`/`ISqlDialect` — see principle 1 |
 | `pengdows.hangfire` | SQL-first Hangfire job storage — a real downstream consumer, showing the architecture generalizes past CRUD |
 | `pengdows.stormgate` | ADO.NET connection admission control — a sibling package, not wired into `DatabaseContext`'s own governance |
 | `pengdows.threading` | General-purpose concurrency library — no dependency relationship with `pengdows.crud` |

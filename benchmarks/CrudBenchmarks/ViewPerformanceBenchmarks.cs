@@ -53,7 +53,7 @@ public class MaterializedViewPerformanceBenchmarks : IAsyncDisposable
     private string _connStr = string.Empty;
 
     // Singletons — one instance for the lifetime of the benchmark run
-    private IDatabaseContext _pengdowsContext = null!;
+    private IExecutionContext _pengdowsContext = null!;
     private TypeMapRegistry _map = null!;
     private TableGateway<PgCustomerOrderSummary, int> _summaryHelper = null!;
     private MatViewEfContext _efContext = null!;

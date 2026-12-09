@@ -13,5 +13,5 @@ public interface IDatabaseContextProvider
     /// </summary>
     /// <param name="key">Provider key or name.</param>
     /// <returns>The resolved database context.</returns>
-    IDatabaseContext Get(string key);
+    IExecutionContext Get(string key);
 }

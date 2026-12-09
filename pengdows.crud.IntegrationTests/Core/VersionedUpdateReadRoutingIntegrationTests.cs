@@ -37,7 +37,7 @@ public class VersionedUpdateReadRoutingIntegrationTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => new[] { SupportedDatabase.PostgreSql };
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await ExecuteDdlWithTransientRetryAsync(context, "DROP TABLE IF EXISTS routing_versioned");
         await ExecuteDdlWithTransientRetryAsync(context,

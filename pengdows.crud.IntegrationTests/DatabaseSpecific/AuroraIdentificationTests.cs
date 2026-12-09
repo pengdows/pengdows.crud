@@ -24,7 +24,7 @@ public class AuroraIdentificationTests : DatabaseTestBase
         IntegrationTestConfiguration.EnabledProviders.Where(p =>
             p is SupportedDatabase.AuroraMySql or SupportedDatabase.AuroraPostgreSql);
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]
@@ -56,7 +56,7 @@ public class AuroraIdentificationTests : DatabaseTestBase
     }
 
     // The engine's own compatible version: VERSION() on Aurora MySQL, server_version on Aurora PostgreSQL.
-    private static async Task<Version> ServerVersionAsync(SupportedDatabase provider, IDatabaseContext context)
+    private static async Task<Version> ServerVersionAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var sql = provider == SupportedDatabase.AuroraMySql ? "SELECT VERSION()" : "SHOW server_version";
         await using var sc = context.CreateSqlContainer(sql);

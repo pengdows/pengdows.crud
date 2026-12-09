@@ -192,7 +192,7 @@ public class IntegrationTestFixture : IAsyncLifetime
 {
     private readonly IHost _host;
     private readonly Dictionary<SupportedDatabase, ITestContainer> _containers = new();
-    private readonly Dictionary<SupportedDatabase, IDatabaseContext> _contexts = new();
+    private readonly Dictionary<SupportedDatabase, IExecutionContext> _contexts = new();
     private readonly Dictionary<SupportedDatabase, string> _startupFailures = new();
     private readonly object _contextLock = new();
 
@@ -280,7 +280,7 @@ public class IntegrationTestFixture : IAsyncLifetime
         _host.Dispose();
     }
 
-    public Task<IDatabaseContext> CreateDatabaseContextAsync(SupportedDatabase provider)
+    public Task<IExecutionContext> CreateDatabaseContextAsync(SupportedDatabase provider)
     {
         if (!_containers.TryGetValue(provider, out var container))
         {
@@ -304,7 +304,7 @@ public class IntegrationTestFixture : IAsyncLifetime
         return CreateAndCacheContextAsync(provider, container);
     }
 
-    public Task<IDatabaseContext> CreateAdditionalContextAsync(SupportedDatabase provider)
+    public Task<IExecutionContext> CreateAdditionalContextAsync(SupportedDatabase provider)
     {
         if (!_containers.TryGetValue(provider, out var container))
         {
@@ -316,7 +316,7 @@ public class IntegrationTestFixture : IAsyncLifetime
 
     /// <summary>
     /// The real, usable connection string for the running container backing <paramref name="provider"/>
-    /// -- unlike <c>IDatabaseContext.ConnectionString</c> (deliberately redacted for safe
+    /// -- unlike <c>IExecutionContext.ConnectionString</c> (deliberately redacted for safe
     /// logging/display), for test authors who need to build a second, differently-configured
     /// DatabaseContext (e.g. a custom pool size) against the same running container. Only
     /// implemented for containers that expose a real connection string.
@@ -345,7 +345,7 @@ public class IntegrationTestFixture : IAsyncLifetime
         };
     }
 
-    private async Task<IDatabaseContext> CreateAndCacheContextAsync(SupportedDatabase provider,
+    private async Task<IExecutionContext> CreateAndCacheContextAsync(SupportedDatabase provider,
         ITestContainer container)
     {
         var context = await container.GetDatabaseContextAsync(_host.Services);

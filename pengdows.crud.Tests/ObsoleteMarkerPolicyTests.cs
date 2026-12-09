@@ -24,19 +24,7 @@ public class ObsoleteMarkerPolicyTests
         { typeof(IIsolationResolver), nameof(IIsolationResolver.ResolveWithDetail) },
         { typeof(IIsolationResolver), nameof(IIsolationResolver.GetSupportedLevels) },
         { typeof(ISqlDialect), nameof(ISqlDialect.ParameterMarkerAt) },
-        { typeof(pengdows.crud.configuration.DbProviderLoader), nameof(pengdows.crud.configuration.DbProviderLoader.LoadAndRegisterProviders) },
     };
-
-    [Fact]
-    public void DbProviderLoader_IsDeprecated_BecauseItsConstructorIsInternal()
-    {
-        var obsolete = typeof(pengdows.crud.configuration.DbProviderLoader).GetCustomAttribute<ObsoleteAttribute>();
-
-        Assert.NotNull(obsolete);
-        Assert.False(obsolete!.IsError);
-        Assert.Contains("3.0", obsolete.Message, StringComparison.Ordinal);
-        Assert.Contains("AddDbProviderLoading", obsolete.Message, StringComparison.Ordinal);
-    }
 
     [Theory]
     [MemberData(nameof(DeprecatedMembers))]

@@ -30,13 +30,13 @@ public class SqlServerRcsiProfileTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(p => p == SupportedDatabase.SqlServer);
 
-    private static async Task Exec(IDatabaseContext context, string sql)
+    private static async Task Exec(IExecutionContext context, string sql)
     {
         await using var sc = context.CreateSqlContainer(sql);
         await sc.ExecuteNonQueryAsync();
     }
 
-    private static async Task<DatabaseContext> CreateDatabase(IDatabaseContext admin, string name, bool rcsi)
+    private static async Task<DatabaseContext> CreateDatabase(IExecutionContext admin, string name, bool rcsi)
     {
         await Exec(admin, $"CREATE DATABASE [{name}]");
         await Exec(admin, $"ALTER DATABASE [{name}] SET ALLOW_SNAPSHOT_ISOLATION OFF");
@@ -49,7 +49,7 @@ public class SqlServerRcsiProfileTests : DatabaseTestBase
         return new DatabaseContext(builder.ConnectionString, SqlClientFactory.Instance);
     }
 
-    private static async Task DropDatabase(IDatabaseContext admin, string name)
+    private static async Task DropDatabase(IExecutionContext admin, string name)
     {
         try
         {

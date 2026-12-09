@@ -3,6 +3,7 @@ using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Moq;
 using pengdows.crud.enums;
 using pengdows.crud.fakeDb;
 using pengdows.crud.infrastructure;
@@ -17,7 +18,7 @@ namespace pengdows.crud.Tests;
 /// - TransactionContext.CloseAndDisposeConnection with non-matching conn (lines 519-520)
 /// - TransactionContext.SavepointAsync on DuckDB (line 584 — SupportsSavepoints=false early return)
 /// - TransactionContext.RollbackToSavepointAsync on DuckDB (line 610 — same)
-/// - TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null check (line 374)
+/// - TableGateway.Core.CreateAsync(TEntity, IExecutionContext?, CancellationToken) null check (line 374)
 /// - TrackedConnection.DisposeConnectionSync warning log (line 460)
 /// - TrackedConnection.DisposeConnectionAsyncCore warning log (line 501)
 /// </summary>
@@ -39,7 +40,7 @@ public class TransactionContextDelegationAndSavepointTests
         using var txn = ctx.BeginTransaction();
 
         // TransactionContext.Name is init-only; it captures _context.Name at construction time.
-        var txnName = ((IDatabaseContext)txn).Name;
+        var txnName = ((IExecutionContext)txn).Name;
         Assert.NotNull(txnName);
         Assert.Equal(ctx.Name, txnName); // verify value was delegated from underlying context
 
@@ -66,9 +67,10 @@ public class TransactionContextDelegationAndSavepointTests
         using var tracked = new TrackedConnection(separateConn);
 
         // Calling CloseAndDisposeConnection on the TransactionContext with a different connection
-        // must delegate to the parent context (not return early).
-        ((IDatabaseContext)txn).CloseAndDisposeConnection(tracked);
+        // must delegate to the parent context (not return early), which disposes the released connection.
+        ((IExecutionContext)txn).CloseAndDisposeConnection(tracked);
 
+        Assert.Equal(1, separateConn.DisposeCount);
         txn.Rollback();
     }
 
@@ -114,13 +116,13 @@ public class TransactionContextDelegationAndSavepointTests
     }
 
     // =========================================================================
-    // TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null entity (line 374)
+    // TableGateway.Core.CreateAsync(TEntity, IExecutionContext?, CancellationToken) null entity (line 374)
     // =========================================================================
 
     [Fact]
     public async Task CreateAsync_WithCancellationToken_NullEntity_ThrowsArgumentNullException()
     {
-        // The (TEntity, IDatabaseContext?, CancellationToken) overload has its own null check at line 374.
+        // The (TEntity, IExecutionContext?, CancellationToken) overload has its own null check at line 374.
         // No existing test covers this specific overload (existing tests use the (entity, ctx) overload).
         using var ctx = new DatabaseContext(
             "Data Source=test;EmulatedProduct=Sqlite",
@@ -211,13 +213,14 @@ public class TransactionContextDelegationAndSavepointTests
     public async Task TrackedConnection_DisposeAsync_WithDebugLogger_LogsDebug()
     {
         // Covers line 387 (_logger.LogDebug in DisposeManagedAsync()).
-        using var loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace));
-        var logger = loggerFactory.CreateLogger<TrackedConnection>();
+        var logger = new Mock<ILogger<TrackedConnection>>();
+        logger.Setup(l => l.IsEnabled(LogLevel.Debug)).Returns(true);
 
         var conn = new fakeDbConnection();
-        var tracked = new TrackedConnection(conn, "debug-dispose-async", logger);
+        var tracked = new TrackedConnection(conn, "debug-dispose-async", logger.Object);
         await tracked.DisposeAsync();
 
-        // No assertion needed — just verifying no exception and line 387 is covered.
+        logger.Verify(l => l.Log(LogLevel.Debug, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(),
+            It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.AtLeastOnce);
     }
 }

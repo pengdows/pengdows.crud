@@ -17,7 +17,7 @@ public sealed class SqlServerOddTypeRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         [SupportedDatabase.SqlServer];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var table = context.CreateSqlContainer(
             "CREATE TABLE [dbo].[rowversion_roundtrip] ([id] INT NOT NULL PRIMARY KEY, [value] NVARCHAR(100) NOT NULL, [version] ROWVERSION NOT NULL)");

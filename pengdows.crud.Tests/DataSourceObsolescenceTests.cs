@@ -10,15 +10,15 @@ using Xunit;
 namespace pengdows.crud.Tests;
 
 /// <summary>
-/// IDatabaseContext.DataSource hands out a raw DbDataSource, which bypasses connection governance.
+/// IExecutionContext.DataSource hands out a raw DbDataSource, which bypasses connection governance.
 /// Developers must never need it, so it is obsolete on 2.0.x and removed in 3.0.
 /// </summary>
 public class DataSourceObsolescenceTests
 {
     [Fact]
-    public void IDatabaseContext_DataSource_IsObsolete_RemovedIn3_0()
+    public void IExecutionContext_DataSource_IsObsolete_RemovedIn3_0()
     {
-        var property = typeof(IDatabaseContext).GetProperty(nameof(IDatabaseContext.DataSource),
+        var property = typeof(IExecutionContext).GetProperty(nameof(IExecutionContext.DataSource),
             BindingFlags.Public | BindingFlags.Instance);
         Assert.NotNull(property);
 

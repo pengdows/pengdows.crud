@@ -7,7 +7,7 @@ namespace testbed.SqlServer;
 
 public sealed class SqlServerTestProvider : TestProvider
 {
-    public SqlServerTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public SqlServerTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

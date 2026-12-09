@@ -14,7 +14,7 @@
 //   * Isolated :memory: -> SingleConnection mode
 //   * File mode -> SingleWriter mode
 //   * Shared-cache in-memory -> SingleWriter mode with a read sentinel
-// - Detects System.Data.SQLite vs Microsoft.Data.Sqlite provider.
+// - Only Microsoft.Data.Sqlite is supported; System.Data.SQLite is rejected at construction (3.0).
 // - RETURNING clause for getting generated IDs (SQLite 3.35+).
 // - Savepoint support for nested transaction semantics.
 // =============================================================================
@@ -58,13 +58,15 @@ internal class SqliteDialect : SqlDialect
 {
     internal override bool EnforcesReadOnlyTransactions => true;
 
-    private readonly bool _systemDataSqlite;
-
     internal SqliteDialect(DbProviderFactory factory, ILogger logger)
         : base(factory, logger)
     {
         var ns = factory.GetType().Namespace ?? string.Empty;
-        _systemDataSqlite = ns.Contains("System.Data.SQLite", StringComparison.OrdinalIgnoreCase);
+        if (ns.Contains("System.Data.SQLite", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotSupportedException(
+                "System.Data.SQLite is not supported in pengdows.crud 3.0. Use Microsoft.Data.Sqlite, which is the supported SQLite provider.");
+        }
     }
 
     public override SupportedDatabase DatabaseType => SupportedDatabase.Sqlite;
@@ -391,7 +393,7 @@ internal class SqliteDialect : SqlDialect
 
     internal override void ApplyConnectionSettingsCore(
         IDbConnection connection,
-        IDatabaseContext context,
+        IExecutionContext context,
         bool readOnly,
         string? connectionStringOverride)
     {
@@ -730,12 +732,11 @@ internal class SqliteDialect : SqlDialect
     }
 
     // Connection pooling properties for SQLite (provider-aware)
-    public override bool SupportsExternalPooling =>
-        _systemDataSqlite; // Microsoft.Data.Sqlite: true pooling, but no min/max keywords
+    public override bool SupportsExternalPooling => false; // Microsoft.Data.Sqlite pools internally
 
     public override string? PoolingSettingName => "Pooling"; // set only if absent; harmless for M.D.Sqlite
-    public override string? MinPoolSizeSettingName => null; // no min keyword for either
-    public override string? MaxPoolSizeSettingName => _systemDataSqlite ? "Max Pool Size" : null;
+    public override string? MinPoolSizeSettingName => null; // no min keyword
+    public override string? MaxPoolSizeSettingName => null; // no max keyword
     internal override int DefaultMaxPoolSize => int.MaxValue;
 
     public override string UpsertIncomingColumn(string columnName)

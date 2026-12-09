@@ -21,7 +21,7 @@ namespace pengdows.crud.Tests.dialects;
 /// </summary>
 public class SnowflakeConstraintViolationTests
 {
-    private static IDatabaseContext CreateContext() =>
+    private static IExecutionContext CreateContext() =>
         new DatabaseContext("Data Source=test;EmulatedProduct=Snowflake",
             new fakeDbFactory(SupportedDatabase.Snowflake));
 

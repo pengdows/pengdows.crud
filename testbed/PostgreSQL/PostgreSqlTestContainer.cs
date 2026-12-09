@@ -31,7 +31,7 @@ public class PostgreSqlTestContainer : TestContainer
 
     /// <summary>
     /// The real, usable connection string for this running container (host, dynamically mapped
-    /// port, real credentials). Unlike <c>IDatabaseContext.ConnectionString</c> (which is
+    /// port, real credentials). Unlike <c>IExecutionContext.ConnectionString</c> (which is
     /// deliberately redacted for safe logging/display), this is for test authors who need to
     /// build a second, differently-configured DatabaseContext against the SAME running
     /// container -- e.g. a custom pool size for connection-pooling/backpressure tests.
@@ -107,14 +107,14 @@ public class PostgreSqlTestContainer : TestContainer
             $@"Host=localhost;Port={hostPort};Username={_username};Password={_password};Database={_database};Pooling=true;Minimum Pool Size=1;Maximum Pool Size=100;Timeout=15;CommandTimeout=30;";
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
             throw new InvalidOperationException("Container not started yet.");
         }
 
-        return Task.FromResult<IDatabaseContext>(
+        return Task.FromResult<IExecutionContext>(
             new DatabaseContext(_connectionString, NpgsqlFactory.Instance, new TypeMapRegistry()));
     }
 

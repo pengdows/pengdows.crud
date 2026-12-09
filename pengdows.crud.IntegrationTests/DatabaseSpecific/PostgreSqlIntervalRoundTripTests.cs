@@ -30,7 +30,7 @@ public class PostgreSqlIntervalRoundTripTests : DatabaseTestBase
         return base.GetSupportedProviders().Where(IntervalProviders.Contains).ToArray();
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<IntervalEntity>();
         await DropTableIfExistsAsync(context, "interval_entity");

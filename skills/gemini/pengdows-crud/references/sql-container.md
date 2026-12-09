@@ -14,7 +14,7 @@ SqlContainer is responsible for:
 
 ## Construction
 
-Instances of SqlContainer are constructed internally by `DatabaseContext` or `TransactionContext`, both implement `IDatabaseContext`.
+Instances of SqlContainer are constructed internally by `DatabaseContext` or `TransactionContext`, both implement `IExecutionContext`.
 
 ```csharp
 await using var sc = context.CreateSqlContainer();
@@ -220,7 +220,7 @@ mapped (unquoted) name, so renaming the property or the column can't leave custo
 // Inside a gateway subclass: this gateway's entity
 sc.Query.Append(sc.WrapObjectName("o." + ColumnName(nameof(Order.CustomerId))));   // "o"."customer_id"
 
-// Any entity, e.g. a joined table: an IDatabaseContext (or transaction) extension
+// Any entity, e.g. a joined table: an IExecutionContext (or transaction) extension
 sc.Query.Append(sc.WrapObjectName("c." + ctx.ColumnName<Customer>(nameof(Customer.Name))));
 ```
 

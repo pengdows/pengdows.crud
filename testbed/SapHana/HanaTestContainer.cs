@@ -60,14 +60,14 @@ public class HanaTestContainer : TestContainer
         await WaitForDbToStart(HanaFactory.Instance, _connectionString, _container, 1200);
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
             throw new InvalidOperationException("Container not started yet.");
         }
 
-        return Task.FromResult<IDatabaseContext>(new DatabaseContext(_connectionString, HanaFactory.Instance));
+        return Task.FromResult<IExecutionContext>(new DatabaseContext(_connectionString, HanaFactory.Instance));
     }
 
     /// <summary>

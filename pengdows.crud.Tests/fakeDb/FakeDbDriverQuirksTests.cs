@@ -69,11 +69,14 @@ public class FakeDbDriverQuirksTests
     {
         var factory = Factory(new fakeDbDriverQuirks { PrepareWithoutOpenConnection = true });
         using var closed = factory.CreateConnection();
-        using var command = Command(closed);
+        using var command = (fakeDbCommand)Command(closed);
 
         command.Prepare();
-        using var detached = factory.CreateCommand();
+        using var detached = (fakeDbCommand)factory.CreateCommand();
         detached.Prepare();
+
+        Assert.Equal(1, command.PrepareCount);
+        Assert.Equal(1, detached.PrepareCount);
     }
 
     [Fact]
@@ -162,10 +165,12 @@ public class FakeDbDriverQuirksTests
     [Fact]
     public void EnlistTransaction_accepts_a_transaction()
     {
-        using var connection = Open(Factory(new fakeDbDriverQuirks()));
+        using var connection = (fakeDbConnection)Open(Factory(new fakeDbDriverQuirks()));
         using var transaction = new System.Transactions.CommittableTransaction();
 
         connection.EnlistTransaction(transaction);
+
+        Assert.Same(transaction, connection.EnlistedTransaction);
     }
 
     [Fact]
@@ -299,11 +304,14 @@ public class FakeDbDriverQuirksTests
     public void TransactionCompletesAgain_lets_a_second_Commit_or_Rollback_return()
     {
         using var connection = Open(Factory(new fakeDbDriverQuirks { TransactionCompletesAgain = true }));
-        using var transaction = connection.BeginTransaction();
+        using var transaction = (fakeDbTransaction)connection.BeginTransaction();
 
         transaction.Commit();
         transaction.Commit();
         transaction.Rollback();
+
+        Assert.Equal(2, transaction.CommitCallCount);
+        Assert.Equal(1, transaction.RollbackCallCount);
     }
 
     [Fact]

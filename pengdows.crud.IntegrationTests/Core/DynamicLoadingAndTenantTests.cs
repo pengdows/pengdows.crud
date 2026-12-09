@@ -84,13 +84,13 @@ public sealed class DynamicLoadingAndTenantTests : IAsyncLifetime
         return _provider.GetRequiredService<ITenantContextRegistry>();
     }
 
-    private static async Task<long> ScalarAsync(IDatabaseContext ctx, string sql)
+    private static async Task<long> ScalarAsync(IExecutionContext ctx, string sql)
     {
         await using var sc = ctx.CreateSqlContainer(sql);
         return Convert.ToInt64(await sc.ExecuteScalarRequiredAsync<long>());
     }
 
-    private static async Task ExecAsync(IDatabaseContext ctx, string sql)
+    private static async Task ExecAsync(IExecutionContext ctx, string sql)
     {
         await using var sc = ctx.CreateSqlContainer(sql);
         await sc.ExecuteNonQueryAsync();
@@ -136,7 +136,7 @@ public sealed class DynamicLoadingAndTenantTests : IAsyncLifetime
     public async Task ConcurrentCallers_GetExactlyOneContextPerTenant()
     {
         var registry = Build(null, TwoEngines);
-        var created = new ConcurrentBag<IDatabaseContext>();
+        var created = new ConcurrentBag<IExecutionContext>();
         ((TenantContextRegistry)registry).ContextCreated += created.Add;
         var tenants = new[] { "sq-a", "sq-b", "dk-a" };
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

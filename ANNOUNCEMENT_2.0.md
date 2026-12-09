@@ -103,7 +103,7 @@ Why it matters:
 - **Universal fallback**: providers that don't implement `CreateDataSource` get a `GenericDbDataSource`
   wrapper — the rest of the framework always uses the data-source code path uniformly, with no
   special-casing per provider
-- `IDatabaseContext.DataSource` exposes the resolved data source for diagnostics or advanced use. It is `[Obsolete]` in 2.0 (it bypasses pengdows.crud connection governance) and is removed in 3.0; use the context execution APIs instead
+- `IExecutionContext.DataSource` exposes the resolved data source for diagnostics or advanced use. It is `[Obsolete]` in 2.0 (it bypasses pengdows.crud connection governance) and is removed in 3.0; use the context execution APIs instead
 - Separate read and write data sources are created when read/write connection strings differ
 
 ### 6) PrimaryKeyTableGateway — first-class natural-key entities
@@ -228,7 +228,7 @@ See `docs/read-only-enforcement.md`.
 
 ### 15) Real-time metrics (36 fields)
 
-`IDatabaseContext.Metrics` returns a `DatabaseMetrics` sealed record with full observability.
+`IExecutionContext.Metrics` returns a `DatabaseMetrics` sealed record with full observability.
 Metrics are collected inside the execution pipeline rather than inferred externally — because
 the pool governor owns admission and execution, every connection open, slot acquisition, and
 command dispatch is a measured event.
@@ -336,20 +336,20 @@ Update all references. The `IEntityHelper<,>` interface is replaced by `ITableGa
 ### `ITrackedConnection` is now internal
 `ITrackedConnection` has been moved from the public API to `internal`. Any code that referenced
 it by name (variable declarations, casts, method signatures) must be updated to use `IDbConnection`
-or `IDatabaseContext` instead. Internal test infrastructure can use `InternalsVisibleTo` to retain
+or `IExecutionContext` instead. Internal test infrastructure can use `InternalsVisibleTo` to retain
 direct access.
 
-### `SessionSettingsPreamble` removed from `IDatabaseContext`
+### `SessionSettingsPreamble` removed from `IExecutionContext`
 The `SessionSettingsPreamble` property has been removed. Session settings are now pre-computed at
 context construction time and applied automatically per connection open. There is no equivalent
 public property; use `context.Dialect.GetFinalSessionSettings(readOnly: false)` if you need the
 raw SQL for diagnostics (cast to `ISqlDialect` implementation type).
 
-### Several `IDatabaseContext` properties renamed or added
+### Several `IExecutionContext` properties renamed or added
 - `MaxNumberOfConnections` → `PeakOpenConnections`
 - `Name`, `RootId`, `ReadWriteMode`, `ModeLockTimeout`, `Metrics`, `MetricsUpdated` added
 - `Dialect` property added (was previously accessible only via `ISqlDialectProvider`)
-- `AssertIsReadConnection()` and `AssertIsWriteConnection()` removed from `IDatabaseContext` (internal-only checks)
+- `AssertIsReadConnection()` and `AssertIsWriteConnection()` removed from `IExecutionContext` (internal-only checks)
 
 ### `IColumnInfo` property rename
 - `IsIdIsWritable` → `IsIdWritable`
@@ -399,7 +399,7 @@ for `Dialect`, `DataSource`, `AppendPaging`, metrics members, and the exception 
 
 If you referenced any of these directly, the migration path is noted for each group.
 
-#### `IDatabaseContext` methods removed
+#### `IExecutionContext` methods removed
 
 | Removed | Why / Migration |
 |---------|-----------------|
@@ -417,11 +417,11 @@ details of the dialect initialization pipeline.
 
 | Removed | Why / Migration |
 |---------|-----------------|
-| `ApplyConnectionSettings(IDbConnection, IDatabaseContext, bool)` | Applied automatically at connection checkout; not a consumer concern |
+| `ApplyConnectionSettings(IDbConnection, IExecutionContext, bool)` | Applied automatically at connection checkout; not a consumer concern |
 | `DetectDatabaseInfo(ITrackedConnection)` | Triggered automatically during `DatabaseContext` construction |
 | `DetectDatabaseInfoAsync(ITrackedConnection)` | Same as above |
-| `GetDataSourceInformationSchema(ITrackedConnection)` | Internal schema probe; use `IDatabaseContext.DataSourceInfo` for metadata |
-| `GetDatabaseVersion(ITrackedConnection)` | Internal probe; version accessible via `IDatabaseContext.DataSourceInfo` |
+| `GetDataSourceInformationSchema(ITrackedConnection)` | Internal schema probe; use `IExecutionContext.DataSourceInfo` for metadata |
+| `GetDatabaseVersion(ITrackedConnection)` | Internal probe; version accessible via `IExecutionContext.DataSourceInfo` |
 | `GetMajorVersion(string)` | Internal version parsing helper |
 | `ParseVersion(string)` | Internal version parsing helper |
 | `InitializeUnknownProductInfo()` | Internal fallback path for unrecognized database products |

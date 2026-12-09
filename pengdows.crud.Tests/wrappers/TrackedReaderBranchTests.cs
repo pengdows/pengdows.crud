@@ -131,6 +131,8 @@ public class TrackedReaderBranchTests
         var tracked = new TrackedReader(reader, Mock.Of<ITrackedConnection>(), null!, false);
 
         tracked.Dispose();
+
+        Assert.True(reader.IsClosed);
     }
 
     [Fact]

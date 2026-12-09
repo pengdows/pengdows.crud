@@ -92,10 +92,10 @@ public class SnowflakeTestContainer : TestContainer
         }
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         var context = new DatabaseContext(_config.TestConnectionString, SnowflakeDbFactory.Instance);
-        return Task.FromResult<IDatabaseContext>(context);
+        return Task.FromResult<IExecutionContext>(context);
     }
 
     protected override async ValueTask DisposeAsyncCore()

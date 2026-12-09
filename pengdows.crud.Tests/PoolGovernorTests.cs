@@ -144,9 +144,10 @@ public sealed class PoolGovernorTests
         var governor = new PoolGovernor(PoolLabel.Reader, "reader-key", 1, TimeSpan.FromSeconds(5));
 
         governor.Dispose();
-        var ex = Record.Exception(() => governor.Dispose());
+        governor.Dispose();
 
-        Assert.Null(ex);
+        Assert.True(governor.IsClosed);
+        Assert.Throws<ObjectDisposedException>(() => governor.Acquire());
     }
 
     [Fact]
@@ -314,6 +315,8 @@ public sealed class PoolGovernorTests
 
         // If ObjectDisposedException propagated, this will rethrow it.
         await disposeTask;
+        Assert.Equal(TaskStatus.RanToCompletion, disposeTask.Status);
+        Assert.True(governor.IsClosed);
     }
 
     // Regression: today, waiters beyond maxSlots pile up on the semaphore unbounded —

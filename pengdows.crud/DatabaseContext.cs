@@ -111,7 +111,7 @@ namespace pengdows.crud;
 /// </para>
 ///
 /// </remarks>
-public partial class DatabaseContext : ContextBase, IDatabaseContext, IContextIdentity, ISqlDialectProvider,
+public partial class DatabaseContext : ContextBase, IExecutionContext, IContextIdentity, ISqlDialectProvider,
     IMetricsCollectorAccessor, IInternalConnectionProvider, ITypeMapAccessor
 {
     private DbProviderFactory _factory = null!;
@@ -119,7 +119,7 @@ public partial class DatabaseContext : ContextBase, IDatabaseContext, IContextId
     private DbDataSource? _readerDataSource;
     private bool _dataSourceProvided;
     private ILoggerFactory _loggerFactory = null!;
-    private ILogger<IDatabaseContext> _logger = null!;
+    private ILogger<IExecutionContext> _logger = null!;
 
     /// <summary>Exposes the context's logger to connection strategies in the same assembly.</summary>
     internal ILogger Logger => _logger;
@@ -411,7 +411,7 @@ public partial class DatabaseContext : ContextBase, IDatabaseContext, IContextId
     /// Write-once, set from the detected dialect's real ProcWrappingStyle after DB detection
     /// completes (DatabaseContext.Initialization.cs assigns the backing field directly at both
     /// of its detection sites - the inline Standard-mode detection and the main constructor).
-    /// IDatabaseContext.ProcWrappingStyle is get-only. The public setter shipped in 2.0.5 and is
+    /// IExecutionContext.ProcWrappingStyle is get-only. The public setter shipped in 2.0.5 and is
     /// retained only for binary compatibility: it does nothing once the value has been set at
     /// construction. Test fixtures that need to force a style without real detection use
     /// <see cref="OverrideProcWrappingStyle"/>.

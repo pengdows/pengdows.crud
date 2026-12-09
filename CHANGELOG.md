@@ -73,7 +73,7 @@ and `pengdows.crud.fakeDb`). Full detail: [docs/release-notes-2.0.6.md](docs/rel
   public image to verify against).
 - `AuditCreationPolicy` (settable, but set once at construction by convention; `set` rather than `init` so 2.0.5 implementers stay binary compatible) to choose how a gateway treats audit fields on create; see
   [docs/audit-fields.md](docs/audit-fields.md).
-- `ColumnName(...)` on the gateways and as an `IDatabaseContext` extension, for the mapped column name in custom SQL.
+- `ColumnName(...)` on the gateways and as an `IExecutionContext` extension, for the mapped column name in custom SQL.
 - `ClampPoolsToServerConnectionLimit` and `ResourceConnectionHeadroom` on `DatabaseContextConfiguration` (opt-in).
 - `services.AddDbProviderLoading(configuration)`.
 - Aurora PostgreSQL and Aurora MySQL in the integration process, with their own AWS resources created and deleted by
@@ -128,7 +128,7 @@ and `pengdows.crud.fakeDb`). Full detail: [docs/release-notes-2.0.6.md](docs/rel
 ### Added
 - `pengdows.crud.analyzers`, a new NuGet package of Roslyn analyzers for gateway code: `PGC008` (raw value injection
   into SQL predicates), `PGC025` (public gateway methods that call execution methods without forwarding an
-  `IDatabaseContext`), a `DatabaseContext` singleton analyzer with a code fix, and a `WrapObjectName` composite
+  `IExecutionContext`), a `DatabaseContext` singleton analyzer with a code fix, and a `WrapObjectName` composite
   identifier analyzer with a code fix.
 - `pengdows.crud.opentelemetry`: 35 new instruments (about 42 in all): delta counters, observable gauges, pool
   counters, and the `PengdowsMetricsObserver.MeterName` constant for `AddMeter()`.
@@ -159,7 +159,7 @@ and `pengdows.crud.fakeDb`). Full detail: [docs/release-notes-2.0.6.md](docs/rel
 - Typed exception translation for every database: Firebird, DuckDB and Oracle translators; `ReadOnlyViolationException`
   for SQLite and DuckDB writes against a read-only connection or database; more SQLite and SQL Server error codes.
 - OpenTelemetry pool gauges, separate success and failure command latency histograms, and pool computed averages.
-- `IDatabaseContext.GetSupportedIsolationLevels()`; `ContextCreated` and `ContextRemoved` events on
+- `IExecutionContext.GetSupportedIsolationLevels()`; `ContextCreated` and `ContextRemoved` events on
   `ITenantContextRegistry`.
 - TiDB in the always-on integration suite.
 

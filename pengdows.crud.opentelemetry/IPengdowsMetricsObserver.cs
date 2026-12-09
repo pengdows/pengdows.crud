@@ -10,7 +10,7 @@ public interface IPengdowsMetricsObserver : IDisposable
     /// Idempotent — tracking the same context twice has no effect.
     /// </summary>
     /// <param name="context">The context to track.</param>
-    void Track(IDatabaseContext context);
+    void Track(IExecutionContext context);
 
     /// <summary>
     /// Stops tracking metrics for the provided context, removes it from all
@@ -19,5 +19,5 @@ public interface IPengdowsMetricsObserver : IDisposable
     /// untracked) is safe and has no effect.
     /// </summary>
     /// <param name="context">The context to stop tracking.</param>
-    void Untrack(IDatabaseContext context);
+    void Untrack(IExecutionContext context);
 }

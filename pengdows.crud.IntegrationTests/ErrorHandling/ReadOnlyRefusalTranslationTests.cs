@@ -24,10 +24,10 @@ public class ReadOnlyRefusalTranslationTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
-    private static async Task<string> CreateTableAsync(IDatabaseContext context, SupportedDatabase provider)
+    private static async Task<string> CreateTableAsync(IExecutionContext context, SupportedDatabase provider)
     {
         await DropTableIfExistsAsync(context, TableName);
         var table = IntegrationObjectNameHelper.Table(context, TableName);
@@ -37,7 +37,7 @@ public class ReadOnlyRefusalTranslationTests : DatabaseTestBase
         return table;
     }
 
-    private static string Insert(IDatabaseContext context, string table, int id) =>
+    private static string Insert(IExecutionContext context, string table, int id) =>
         $"INSERT INTO {table} ({context.WrapObjectName("id")}) VALUES ({id})";
 
     [SkippableFact]
@@ -156,7 +156,7 @@ public class ReadOnlyRefusalTranslationTests : DatabaseTestBase
         });
     }
 
-    private static async Task ExecuteAsync(IDatabaseContext context, string sql)
+    private static async Task ExecuteAsync(IExecutionContext context, string sql)
     {
         await using var sc = context.CreateSqlContainer(sql);
         await sc.ExecuteNonQueryAsync();

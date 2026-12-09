@@ -19,10 +19,10 @@ public class QuotingTortureTests : DatabaseTestBase
 
     // Capability: the torture identifiers contain spaces ("Default Order", "Group By"), which a
     // dialect with SupportsSpacesInIdentifiers = false (Spanner) rejects even when quoted.
-    private static bool SupportsSpacesInIdentifiers(IDatabaseContext context) =>
+    private static bool SupportsSpacesInIdentifiers(IExecutionContext context) =>
         pengdows.crud.dialects.InternalSqlDialectExtensions.SupportsSpacesInIdentifiers(context.GetDialect());
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         if (!SupportsSpacesInIdentifiers(context))
         {

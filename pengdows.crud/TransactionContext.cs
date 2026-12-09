@@ -6,7 +6,7 @@
 // AI SUMMARY:
 // - Created via DatabaseContext.BeginTransaction() - not directly instantiated.
 // - Holds a pinned connection for the duration of the transaction.
-// - Implements IDatabaseContext so it can be used with TableGateway/SqlContainer.
+// - Implements IExecutionContext so it can be used with TableGateway/SqlContainer.
 // - Key features:
 //   * Commit() / Rollback() for explicit transaction control
 //   * SavepointAsync() / RollbackToSavepointAsync() for partial rollbacks
@@ -44,7 +44,7 @@ namespace pengdows.crud;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>Creation:</strong> Always create via <see cref="IDatabaseContext.BeginTransaction"/>
+/// <strong>Creation:</strong> Always create via <see cref="IExecutionContext.BeginTransaction"/>
 /// rather than direct instantiation.
 /// </para>
 /// <para>
@@ -77,14 +77,14 @@ namespace pengdows.crud;
 /// </code>
 /// </example>
 /// <seealso cref="ITransactionContext"/>
-/// <seealso cref="IDatabaseContext.BeginTransaction"/>
+/// <seealso cref="IExecutionContext.BeginTransaction"/>
 public class TransactionContext : ContextBase, ITransactionContext, IContextIdentity, ISqlDialectProvider,
     IMetricsCollectorAccessor, IInternalConnectionProvider, ITypeMapAccessor
 {
     private readonly ITrackedConnection _connection;
-    private readonly IDatabaseContext _context;
+    private readonly IExecutionContext _context;
 
-    internal IDatabaseContext OwningContext => _context;
+    internal IExecutionContext OwningContext => _context;
     private readonly ISqlDialect _dialect;
     private readonly ILogger<TransactionContext> _logger;
     private readonly SemaphoreSlim _userLock;
@@ -113,7 +113,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
     /// </summary>
     private static (ExecutionType executionType, IsolationLevel isolationLevel, IInternalConnectionProvider provider)
         ResolveCreationParameters(
-            IDatabaseContext context,
+            IExecutionContext context,
             IsolationLevel isolationLevel,
             ExecutionType? executionType)
     {
@@ -125,7 +125,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
         }
         if (context is not IInternalConnectionProvider connectionProvider)
         {
-            throw new InvalidOperationException("IDatabaseContext must provide internal connection access.");
+            throw new InvalidOperationException("IExecutionContext must provide internal connection access.");
         }
 
         return (executionType.Value, isolationLevel, connectionProvider);
@@ -135,7 +135,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
     /// Initializes fields common to both sync and async creation.
     /// </summary>
     private TransactionContext(
-        IDatabaseContext context,
+        IExecutionContext context,
         ITrackedConnection connection,
         IDbTransaction transaction,
         IsolationLevel isolationLevel,
@@ -171,7 +171,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
     }
 
     private TransactionContext(
-        IDatabaseContext context,
+        IExecutionContext context,
         IsolationLevel isolationLevel = IsolationLevel.Unspecified,
         ExecutionType? executionType = null,
         ILogger<TransactionContext>? logger = null)
@@ -207,7 +207,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
     /// opens it, and begins the transaction. Returns the connection; outputs the transaction.
     /// </summary>
     private static ITrackedConnection CreateConnectionAndTransaction(
-        IDatabaseContext context,
+        IExecutionContext context,
         ref IsolationLevel isolationLevel,
         ref ExecutionType? executionType,
         out IDbTransaction transaction,
@@ -284,7 +284,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
     /// transaction attempt, or an ordinary non-transactional command) correctly waits its turn.
     /// Bounded by <c>ModeLockTimeout</c>; a no-op for every other mode.
     /// </summary>
-    private static ILockerAsync AcquireSingleConnectionTransactionGate(IDatabaseContext context)
+    private static ILockerAsync AcquireSingleConnectionTransactionGate(IExecutionContext context)
     {
         if (context is not DatabaseContext dbContext)
         {
@@ -297,7 +297,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
     }
 
     private static async ValueTask<ILockerAsync> AcquireSingleConnectionTransactionGateAsync(
-        IDatabaseContext context, CancellationToken cancellationToken)
+        IExecutionContext context, CancellationToken cancellationToken)
     {
         if (context is not DatabaseContext dbContext)
         {
@@ -309,7 +309,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
         return gate;
     }
 
-    private static void OpenConnectionWithOptionalLock(IDatabaseContext context, ITrackedConnection connection) =>
+    private static void OpenConnectionWithOptionalLock(IExecutionContext context, ITrackedConnection connection) =>
         DatabaseContext.OpenConnection(context, connection);
 
     /// <inheritdoc/>
@@ -380,7 +380,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
 
     ITypeMapRegistry ITypeMapAccessor.TypeMapRegistry =>
         (_context as ITypeMapAccessor)?.TypeMapRegistry ??
-        throw new InvalidOperationException("IDatabaseContext must expose a TypeMapRegistry.");
+        throw new InvalidOperationException("IExecutionContext must expose a TypeMapRegistry.");
 
     /// <inheritdoc/>
     public IDataSourceInformation DataSourceInfo => _context.DataSourceInfo;
@@ -563,27 +563,27 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
     /// <inheritdoc/>
     public ProcWrappingStyle ProcWrappingStyle => _context.ProcWrappingStyle;
 
-    ProcWrappingStyle IDatabaseContext.ProcWrappingStyle => _context.ProcWrappingStyle;
+    ProcWrappingStyle IExecutionContext.ProcWrappingStyle => _context.ProcWrappingStyle;
 
-    ITransactionContext IDatabaseContext.BeginTransaction(IsolationProfile isolationProfile,
+    ITransactionContext IExecutionContext.BeginTransaction(IsolationProfile isolationProfile,
         ExecutionType executionType)
     {
         throw new InvalidOperationException("Cannot begin a nested transaction from TransactionContext.");
     }
 
-    ITransactionContext IDatabaseContext.BeginTransaction(IsolationLevel? isolationLevel, ExecutionType executionType)
+    ITransactionContext IExecutionContext.BeginTransaction(IsolationLevel? isolationLevel, ExecutionType executionType)
     {
         throw new InvalidOperationException("Cannot begin a nested transaction from TransactionContext.");
     }
 
-    ValueTask<ITransactionContext> IDatabaseContext.BeginTransactionAsync(IsolationLevel? isolationLevel,
+    ValueTask<ITransactionContext> IExecutionContext.BeginTransactionAsync(IsolationLevel? isolationLevel,
         ExecutionType executionType, CancellationToken cancellationToken)
     {
         return ValueTask.FromException<ITransactionContext>(
             new InvalidOperationException("Cannot begin a nested transaction from TransactionContext."));
     }
 
-    ValueTask<ITransactionContext> IDatabaseContext.BeginTransactionAsync(IsolationProfile isolationProfile,
+    ValueTask<ITransactionContext> IExecutionContext.BeginTransactionAsync(IsolationProfile isolationProfile,
         ExecutionType executionType, CancellationToken cancellationToken)
     {
         return ValueTask.FromException<ITransactionContext>(
@@ -1201,7 +1201,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
 
     // Internal factory used by DatabaseContext
     internal static TransactionContext Create(
-        IDatabaseContext context,
+        IExecutionContext context,
         IsolationLevel isolationLevel = IsolationLevel.Unspecified,
         ExecutionType? executionType = null,
         ILogger<TransactionContext>? logger = null)
@@ -1211,7 +1211,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
 
     // Internal async factory used by DatabaseContext
     internal static async ValueTask<TransactionContext> CreateAsync(
-        IDatabaseContext context,
+        IExecutionContext context,
         IsolationLevel isolationLevel = IsolationLevel.Unspecified,
         ExecutionType? executionType = null,
         ILogger<TransactionContext>? logger = null,
@@ -1292,7 +1292,7 @@ public class TransactionContext : ContextBase, ITransactionContext, IContextIden
         return tx;
     }
 
-    private static ValueTask OpenConnectionWithOptionalLockAsync(IDatabaseContext context,
+    private static ValueTask OpenConnectionWithOptionalLockAsync(IExecutionContext context,
         ITrackedConnection connection,
         CancellationToken cancellationToken) =>
         DatabaseContext.OpenConnectionAsync(context, connection, cancellationToken);

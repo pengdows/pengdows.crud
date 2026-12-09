@@ -5,7 +5,7 @@
 //
 // AI SUMMARY:
 // - This is the primary class for building and executing SQL statements.
-// - Created via IDatabaseContext.CreateSqlContainer() - not directly instantiated.
+// - Created via IExecutionContext.CreateSqlContainer() - not directly instantiated.
 // - Key features:
 //   * Query property (SqlQueryBuilder) for building SQL dynamically
 //   * AddParameterWithValue/CreateDbParameter for safe parameterization
@@ -60,7 +60,7 @@ namespace pengdows.crud;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>Creation:</strong> Always create instances via <see cref="IDatabaseContext.CreateSqlContainer"/>
+/// <strong>Creation:</strong> Always create instances via <see cref="IExecutionContext.CreateSqlContainer"/>
 /// rather than direct instantiation.
 /// </para>
 /// <para>
@@ -103,7 +103,7 @@ namespace pengdows.crud;
 /// </code>
 /// </example>
 /// <seealso cref="ISqlContainer"/>
-/// <seealso cref="IDatabaseContext.CreateSqlContainer"/>
+/// <seealso cref="IExecutionContext.CreateSqlContainer"/>
 /// <seealso cref="TableGateway{TEntity,TRowID}"/>
 public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectProvider, IReaderLifetimeListener
 {
@@ -113,7 +113,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
         ProviderSpecificCopiers = new();
     private static readonly IDbExceptionTranslatorRegistry ExceptionTranslatorRegistry = new DbExceptionTranslatorRegistry();
 
-    private readonly IDatabaseContext _context;
+    private readonly IExecutionContext _context;
     private readonly ISqlDialect _dialect;
 
     /// <summary>
@@ -235,7 +235,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
     ISqlDialect ISqlDialectProvider.Dialect => _dialect;
 
     // Primary private constructor (enforces creation via factory methods)
-    private SqlContainer(IDatabaseContext context, ISqlDialect dialect, string? query, ILogger<ISqlContainer>? logger)
+    private SqlContainer(IExecutionContext context, ISqlDialect dialect, string? query, ILogger<ISqlContainer>? logger)
     {
         _context = context;
         _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
@@ -245,7 +245,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
 
 
     // Internal factory used by DatabaseContext/TransactionContext
-    internal static SqlContainer Create(IDatabaseContext context, string? query = "",
+    internal static SqlContainer Create(IExecutionContext context, string? query = "",
         ILogger<ISqlContainer>? logger = null)
     {
         var dialect = context.GetDialect();
@@ -253,7 +253,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
     }
 
     // Test support: allow explicit dialect for specialized scenarios
-    internal static SqlContainer CreateForDialect(IDatabaseContext context, ISqlDialect dialect, string? query = "",
+    internal static SqlContainer CreateForDialect(IExecutionContext context, ISqlDialect dialect, string? query = "",
         ILogger<ISqlContainer>? logger = null)
     {
         return new SqlContainer(context, dialect, query, logger);
@@ -2351,7 +2351,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
                trimmed.StartsWith("TRUNCATE", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool ShouldUseSharedConnection(IDatabaseContext context, ExecutionType executionType,
+    private static bool ShouldUseSharedConnection(IExecutionContext context, ExecutionType executionType,
         bool isTransaction)
     {
         if (isTransaction)
@@ -2514,7 +2514,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
 
         if (_context is not IInternalConnectionProvider provider)
         {
-            throw new InvalidOperationException("IDatabaseContext must provide internal connection access.");
+            throw new InvalidOperationException("IExecutionContext must provide internal connection access.");
         }
 
         return provider.GetConnection(executionType, isShared);
@@ -2542,7 +2542,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
 
         if (_context is not IInternalConnectionProvider provider)
         {
-            throw new InvalidOperationException("IDatabaseContext must provide internal connection access.");
+            throw new InvalidOperationException("IExecutionContext must provide internal connection access.");
         }
 
         return provider.GetConnectionAsync(executionType, isShared, cancellationToken);
@@ -2602,7 +2602,7 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
         return Clone(null);
     }
 
-    public ISqlContainer Clone(IDatabaseContext? context)
+    public ISqlContainer Clone(IExecutionContext? context)
     {
         // Use the provided context or fallback to the original context
         var targetContext = context ?? _context;
@@ -2694,11 +2694,11 @@ public class SqlContainer : SafeAsyncDisposableBase, ISqlContainer, ISqlDialectP
     internal bool IsCommandTextRendered => _cachedCommandText != null && _cachedCommandTextVersion == _query.Version;
 
     /// <summary>
-    /// A copy of this container's query with no parameters, as <see cref="Clone(IDatabaseContext?)"/>
+    /// A copy of this container's query with no parameters, as <see cref="Clone(IExecutionContext?)"/>
     /// followed by clearing the parameters would leave it, without building and discarding the
     /// parameter copies (PERF-013: BuildCreate's template path).
     /// </summary>
-    internal SqlContainer CloneQueryOnly(IDatabaseContext? context)
+    internal SqlContainer CloneQueryOnly(IExecutionContext? context)
     {
         var clone = (SqlContainer)(context ?? _context).CreateSqlContainer();
         clone._query.CopyFrom(_query);

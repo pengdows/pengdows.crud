@@ -53,7 +53,7 @@ public class DeadlockConflictTests : DatabaseTestBase
     // Full reset before every test: its setup inserts the rows the deadlock tests lock (SpannerSchemaReuse).
     protected override bool ReusesSchemaAcrossTests => false;
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, TableName);
         var idColumn = context.WrapObjectName("id");
@@ -70,7 +70,7 @@ public class DeadlockConflictTests : DatabaseTestBase
         await seed.ExecuteNonQueryAsync();
     }
 
-    protected override Task CleanupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override Task CleanupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         return DropTableIfExistsAsync(context, TableName);
     }
@@ -108,7 +108,7 @@ public class DeadlockConflictTests : DatabaseTestBase
     /// (exactly one side threw <see cref="DeadlockException"/>, the other committed), or a
     /// diagnostic string describing why the attempt didn't produce that outcome.
     /// </summary>
-    private async Task<string?> TryRunOneDeadlockAttemptAsync(IDatabaseContext context)
+    private async Task<string?> TryRunOneDeadlockAttemptAsync(IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, TableName);
         var idColumn = context.WrapObjectName("id");
@@ -127,7 +127,7 @@ public class DeadlockConflictTests : DatabaseTestBase
         var side1HoldsFirstLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var side2HoldsFirstLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        async Task<Exception?> RunSideAsync(IDatabaseContext ctx, int firstId, int secondId,
+        async Task<Exception?> RunSideAsync(IExecutionContext ctx, int firstId, int secondId,
             TaskCompletionSource ownSignal, TaskCompletionSource otherSignal)
         {
             using var tx = ctx.BeginTransaction();
@@ -192,7 +192,7 @@ public class DeadlockConflictTests : DatabaseTestBase
         return null;
     }
 
-    private static async Task LockRowAsync(IDatabaseContext tx, string table, string idColumn, string valColumn, int id)
+    private static async Task LockRowAsync(IExecutionContext tx, string table, string idColumn, string valColumn, int id)
     {
         await using var container = tx.CreateSqlContainer();
         container.Query.Append("UPDATE ").Append(table)

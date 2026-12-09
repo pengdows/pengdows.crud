@@ -139,6 +139,9 @@ public sealed class PoolGovernorConcurrencyGateBehaviorTests
 
         gate.Dispose();
         gate.Dispose();
+
+        // The second Dispose left the gate disposed, not half-torn-down: it still refuses new work.
+        Assert.Throws<ObjectDisposedException>(() => gate.Acquire());
     }
 
     // ── timeouts and cancellation ──

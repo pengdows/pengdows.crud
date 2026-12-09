@@ -20,7 +20,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -73,7 +73,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    public async ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)
@@ -106,7 +106,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
 
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -175,7 +175,7 @@ public partial class PrimaryKeyTableGateway<TEntity>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null,
+    public async ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)

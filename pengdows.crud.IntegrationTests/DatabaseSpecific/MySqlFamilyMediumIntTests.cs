@@ -31,7 +31,7 @@ public sealed class MySqlFamilyMediumIntTests : DatabaseTestBase
         [Column("u", DbType.Int32)] public int Unsigned { get; set; }
     }
 
-    private static async Task<TableGateway<MediumRow, int>> CreateAsync(IDatabaseContext context)
+    private static async Task<TableGateway<MediumRow, int>> CreateAsync(IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, Name);
         await using (var create = context.CreateSqlContainer(

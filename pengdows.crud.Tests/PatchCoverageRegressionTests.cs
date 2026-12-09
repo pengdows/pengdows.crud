@@ -57,7 +57,7 @@ public sealed class PatchCoverageRegressionTests
     {
         await using var context = CreateContext();
         ForceSessionSettings(context, "SET rw", "SET ro");
-        SetField(context, "_logger", new ThrowOnceLogger<IDatabaseContext>());
+        SetField(context, "_logger", new ThrowOnceLogger<IExecutionContext>());
 
         using var tracked = new TrackedConnection(new AsyncBehaviorConnection(new InvalidOperationException("boom")));
         var handler = (Func<ITrackedConnection, CancellationToken, Task>)GetField(context, "_firstOpenHandlerAsyncRw")!;
@@ -72,7 +72,7 @@ public sealed class PatchCoverageRegressionTests
     {
         await using var context = CreateContext();
         ForceSessionSettings(context, "SET rw", "SET ro");
-        SetField(context, "_logger", new ThrowOnceLogger<IDatabaseContext>());
+        SetField(context, "_logger", new ThrowOnceLogger<IExecutionContext>());
 
         using var tracked = new TrackedConnection(new AsyncBehaviorConnection(new InvalidOperationException("boom")));
         var handler = (Func<ITrackedConnection, CancellationToken, Task>)GetField(context, "_firstOpenHandlerAsyncRo")!;
@@ -132,7 +132,7 @@ public sealed class PatchCoverageRegressionTests
             null,
             new[]
             {
-                typeof(IDatabaseContext),
+                typeof(IExecutionContext),
                 typeof(ITrackedConnection),
                 typeof(IDbTransaction),
                 typeof(IsolationLevel),

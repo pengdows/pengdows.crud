@@ -11,7 +11,7 @@ namespace testbed.DuckDb;
 
 public class DuckDbTestProvider : TestProvider
 {
-    public DuckDbTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public DuckDbTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

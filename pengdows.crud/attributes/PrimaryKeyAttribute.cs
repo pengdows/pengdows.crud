@@ -42,7 +42,7 @@ namespace pengdows.crud.attributes;
 /// </para>
 /// <list type="bullet">
 /// <item><description>UPSERT uses these columns for conflict detection</description></item>
-/// <item><description><see cref="ITableGateway{TEntity,TRowID}.RetrieveOneAsync(TEntity,IDatabaseContext,CancellationToken)"/> uses these for lookup</description></item>
+/// <item><description><see cref="ITableGateway{TEntity,TRowID}.RetrieveOneAsync(TEntity,IExecutionContext,CancellationToken)"/> uses these for lookup</description></item>
 /// </list>
 /// </remarks>
 /// <seealso cref="IdAttribute"/>

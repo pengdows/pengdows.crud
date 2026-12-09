@@ -20,7 +20,7 @@ public sealed class DuckDbWideAndListTypeRoundTripTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => [SupportedDatabase.DuckDB];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var table = context.CreateSqlContainer("""
             CREATE TABLE "duckdb_wide_types" (

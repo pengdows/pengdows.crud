@@ -51,16 +51,16 @@ public abstract partial class BaseTableGateway<TEntity>
         {
             var target = Nullable.GetUnderlyingType(_versionColumn.PropertyInfo.PropertyType) ??
                          _versionColumn.PropertyInfo.PropertyType;
-            SetColumnValue(_versionColumn, entity, pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(1, target));
+            SetColumnValue(_versionColumn, entity, pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(1, target));
         }
     }
 
     /// <summary>A write that matched no row of a versioned entity: a stale version or a deleted row.</summary>
-    private protected static ConcurrencyConflictException VersionConflict(IDatabaseContext ctx) =>
+    private protected static ConcurrencyConflictException VersionConflict(IExecutionContext ctx) =>
         new($"Concurrency conflict on {typeof(TEntity).Name}: version mismatch or row deleted.", ctx.Product);
 
     /// <summary>A batch container that affected fewer rows than it carried entities.</summary>
-    private protected ConcurrencyConflictException BatchVersionConflict(IDatabaseContext ctx,
+    private protected ConcurrencyConflictException BatchVersionConflict(IExecutionContext ctx,
         IReadOnlyList<TEntity> chunkEntities, int affected) =>
         new(chunkEntities.Count == 1
                 ? $"Concurrency conflict on {typeof(TEntity).Name} " +
@@ -128,7 +128,7 @@ public abstract partial class BaseTableGateway<TEntity>
 
         var target = Nullable.GetUnderlyingType(_versionColumn.PropertyInfo.PropertyType) ??
                      _versionColumn.PropertyInfo.PropertyType;
-        var next = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(currentNumeric + 1, target);
+        var next = pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(currentNumeric + 1, target);
         SetColumnValue(_versionColumn, entity, next);
     }
 }

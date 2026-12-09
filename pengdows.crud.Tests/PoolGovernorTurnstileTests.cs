@@ -391,7 +391,10 @@ public sealed class PoolGovernorTurnstileTests
         using var governor = new PoolGovernor(PoolLabel.Reader, "drain-dis", 1,
             TimeSpan.FromMilliseconds(10), disabled: true);
 
-        await governor.WaitForDrainAsync(); // must return without blocking
+        var drain = governor.WaitForDrainAsync(); // must return without blocking
+
+        Assert.True(drain.IsCompletedSuccessfully);
+        await drain;
     }
 
     [Fact]
@@ -401,7 +404,10 @@ public sealed class PoolGovernorTurnstileTests
             TimeSpan.FromMilliseconds(10));
 
         // Never acquired anything — inUse == 0 fast path
-        await governor.WaitForDrainAsync();
+        var drain = governor.WaitForDrainAsync();
+
+        Assert.True(drain.IsCompletedSuccessfully);
+        await drain;
     }
 
     // ── Turnstile ownership on dispose ─────────────────────────────────────

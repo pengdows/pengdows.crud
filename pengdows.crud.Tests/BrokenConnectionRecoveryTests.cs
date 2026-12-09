@@ -43,7 +43,7 @@ public class BrokenConnectionRecoveryTests
     private static int PermitsHeldBetweenOperations(DatabaseContext context) =>
         context.ConnectionMode == DbMode.PreventDatabaseUnload ? 1 : 0;
 
-    private static async Task<int> WriteAsync(IDatabaseContext context, string sql)
+    private static async Task<int> WriteAsync(IExecutionContext context, string sql)
     {
         await using var container = context.CreateSqlContainer(sql);
         return await container.ExecuteNonQueryAsync();

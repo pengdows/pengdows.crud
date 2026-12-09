@@ -30,7 +30,7 @@ namespace testbed.Access;
 /// </summary>
 public class AccessTestProvider : TestProvider
 {
-    public AccessTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public AccessTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

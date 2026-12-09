@@ -39,7 +39,7 @@ public class ConcurrentUpsertTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<ConcurrentUpsertRow>();
         return Task.CompletedTask;
@@ -217,7 +217,7 @@ public class ConcurrentUpsertTests : DatabaseTestBase
     private static string Detail(Exception failure) =>
         failure is DatabaseException db ? $" [code {db.ErrorCode}, sqlstate {db.SqlState}, transient {db.IsTransient}]" : "";
 
-    private static async Task<int> CountRowsAsync(IDatabaseContext context, long key)
+    private static async Task<int> CountRowsAsync(IExecutionContext context, long key)
     {
         var table = IntegrationObjectNameHelper.Table(context, TableName);
         await using var sc = context.CreateSqlContainer($"SELECT COUNT(*) FROM {table} WHERE {context.WrapObjectName("id")} = ");
@@ -225,7 +225,7 @@ public class ConcurrentUpsertTests : DatabaseTestBase
         return Convert.ToInt32(await sc.ExecuteScalarRequiredAsync<long>());
     }
 
-    private static async Task RecreateTableAsync(SupportedDatabase provider, IDatabaseContext context)
+    private static async Task RecreateTableAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, TableName);
         var table = IntegrationObjectNameHelper.Table(context, TableName);

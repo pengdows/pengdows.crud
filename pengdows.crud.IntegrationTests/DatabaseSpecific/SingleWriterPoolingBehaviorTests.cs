@@ -24,6 +24,7 @@ namespace pengdows.crud.IntegrationTests.DatabaseSpecific;
 /// uses /proc/self/fd, the only reliable black-box signal that doesn't depend on
 /// Microsoft.Data.Sqlite internals outside its public contract -- Linux-only, skipped elsewhere.
 /// </summary>
+[Collection(ProcessWideSqlitePoolCollection.Name)]
 public class SingleWriterPoolingBehaviorTests
 {
     [SkippableFact]

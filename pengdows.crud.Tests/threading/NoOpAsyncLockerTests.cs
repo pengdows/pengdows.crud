@@ -26,11 +26,14 @@ public class NoOpAsyncLockerTests
     }
 
     [Fact]
-    public async Task LockAsync_CancelledToken_CompletesSuccessfully()
+    public void LockAsync_CancelledToken_CompletesSuccessfully()
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await NoOpAsyncLocker.Instance.LockAsync(cts.Token);
+
+        var pending = NoOpAsyncLocker.Instance.LockAsync(cts.Token);
+
+        Assert.True(pending.IsCompletedSuccessfully);
     }
 
     [Fact]
@@ -38,7 +41,11 @@ public class NoOpAsyncLockerTests
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await NoOpAsyncLocker.Instance.DisposeAsync();
-        await NoOpAsyncLocker.Instance.LockAsync(cts.Token);
+
+        var pending = NoOpAsyncLocker.Instance.LockAsync(cts.Token);
+
+        Assert.True(pending.IsCompletedSuccessfully);
+        Assert.True(await NoOpAsyncLocker.Instance.TryLockAsync(TimeSpan.Zero));
     }
 
     [Fact]

@@ -16,7 +16,7 @@ namespace CrudBenchmarks.Internal;
 [SimpleJob(warmupCount: 3, iterationCount: 5)]
 public class CloningPerformanceTest
 {
-    private IDatabaseContext _ctx = null!;
+    private IExecutionContext _ctx = null!;
     private TypeMapRegistry _map = null!;
     private TableGateway<Film, int> _filmHelper = null!;
 

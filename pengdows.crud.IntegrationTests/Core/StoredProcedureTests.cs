@@ -22,7 +22,7 @@ public class StoredProcedureTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         return Task.CompletedTask;
     }

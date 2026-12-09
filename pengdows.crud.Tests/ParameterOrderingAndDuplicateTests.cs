@@ -68,8 +68,8 @@ public class ParameterOrderingAndDuplicateTests
 
         await using var context = new DatabaseContext(config, factory);
 
-        Assert.True(((IDatabaseContext)context).SupportsNamedParameters);
-        Assert.True(((IDatabaseContext)context).SupportsRepeatedNamedParameters);
+        Assert.True(((IExecutionContext)context).SupportsNamedParameters);
+        Assert.True(((IExecutionContext)context).SupportsRepeatedNamedParameters);
     }
 
     /// <summary>

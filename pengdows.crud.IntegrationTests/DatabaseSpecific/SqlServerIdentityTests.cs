@@ -23,7 +23,7 @@ public class SqlServerIdentityTests : DatabaseTestBase
         return new[] { SupportedDatabase.SqlServer };
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var sql = @"
 IF OBJECT_ID(N'[dbo].[user_info_temp]', 'U') IS NOT NULL

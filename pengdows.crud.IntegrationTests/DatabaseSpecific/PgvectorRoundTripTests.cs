@@ -26,7 +26,7 @@ public sealed class PgvectorRoundTripTests : DatabaseTestBase
     // Full reset before every test: its setup inserts rows (SpannerSchemaReuse).
     protected override bool ReusesSchemaAcrossTests => false;
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]

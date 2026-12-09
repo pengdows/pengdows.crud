@@ -76,14 +76,14 @@ public class TiDBTestContainer : TestContainer
             $@"Server=localhost;Port={hostPort};User={_username};Database={_database};Pooling=true;MinimumPoolSize=1;MaximumPoolSize=100;ConnectionTimeout=15;";
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
             throw new InvalidOperationException("Container not started yet.");
         }
 
-        return Task.FromResult<IDatabaseContext>(
+        return Task.FromResult<IExecutionContext>(
             new DatabaseContext(_connectionString, MySqlConnectorFactory.Instance, new TypeMapRegistry()));
     }
 

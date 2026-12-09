@@ -531,7 +531,7 @@ public interface ISqlDialect
     /// <param name="context">The database context requesting settings.</param>
     /// <param name="readOnly">True when the session should be read-only.</param>
     /// <returns>Command text configuring session options.</returns>
-    string GetConnectionSessionSettings(IDatabaseContext context, bool readOnly);
+    string GetConnectionSessionSettings(IExecutionContext context, bool readOnly);
 
 
     /// <summary>

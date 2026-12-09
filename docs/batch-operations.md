@@ -61,16 +61,16 @@ Notes:
 
 ### `TableGateway<TEntity, TRowID>`
 
-- `BuildBatchCreate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchCreateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpdate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpdateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpsert(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpsertAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchDelete(IEnumerable<TRowID>, IDatabaseContext? context = null)`
-- `BatchDeleteAsync(IEnumerable<TRowID>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null)`
-- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
+- `BuildBatchCreate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchCreateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpdate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpdateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpsert(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpsertAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchDelete(IEnumerable<TRowID>, IExecutionContext? context = null)`
+- `BatchDeleteAsync(IEnumerable<TRowID>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IExecutionContext? context = null)`
+- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
 
 Convenience overloads delegate to these batch methods:
 
@@ -82,14 +82,14 @@ Convenience overloads delegate to these batch methods:
 
 ### `PrimaryKeyTableGateway<TEntity>`
 
-- `BuildBatchCreate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchCreateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpdate(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpdateAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchUpsert(IReadOnlyList<TEntity>, IDatabaseContext? context = null)`
-- `BatchUpsertAsync(IReadOnlyList<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
-- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null)`
-- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IDatabaseContext? context = null, CancellationToken = default)`
+- `BuildBatchCreate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchCreateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpdate(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpdateAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchUpsert(IReadOnlyList<TEntity>, IExecutionContext? context = null)`
+- `BatchUpsertAsync(IReadOnlyList<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
+- `BuildBatchDelete(IReadOnlyCollection<TEntity>, IExecutionContext? context = null)`
+- `BatchDeleteAsync(IReadOnlyCollection<TEntity>, IExecutionContext? context = null, CancellationToken = default)`
 
 ## Runtime Behavior
 
@@ -178,7 +178,7 @@ There is no separate batch coordinator type. The gateway itself owns validation,
 ### Execution Flow
 
 1. Validate input and short-circuit empty collections.
-2. Resolve the effective `IDatabaseContext`.
+2. Resolve the effective `IExecutionContext`.
 3. Detect the dialect and capability flags from the context.
 4. Prepare entities for the batch:
    - assign writable IDs when needed
@@ -194,7 +194,7 @@ There is no separate batch coordinator type. The gateway itself owns validation,
 Chunking is based on:
 
 - columns/parameters consumed per row
-- `IDatabaseContext.MaxParameterLimit`
+- `IExecutionContext.MaxParameterLimit`
 - dialect-specific `MaxRowsPerBatch`
 
 This keeps generated statements within provider limits without exposing a user-configurable batching API.

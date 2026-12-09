@@ -39,7 +39,7 @@ public partial class TableGateway<TEntity, TRowID>
 {
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchCreate(
-        IReadOnlyList<TEntity> entities, IDatabaseContext? context = null)
+        IReadOnlyList<TEntity> entities, IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -109,7 +109,7 @@ public partial class TableGateway<TEntity, TRowID>
 
     /// <inheritdoc/>
     public async ValueTask<int> BatchCreateAsync(
-        IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+        IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)
@@ -139,23 +139,23 @@ public partial class TableGateway<TEntity, TRowID>
     }
 
     /// <inheritdoc/>
-    public ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    public ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchCreateAsync(entities, context, cancellationToken);
 
     /// <inheritdoc/>
-    public ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    public ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchUpdateAsync(entities, context, cancellationToken);
 
     /// <inheritdoc/>
-    public ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    public ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchUpsertAsync(entities, context, cancellationToken);
 
     /// <inheritdoc/>
     public async ValueTask<int> BatchUpdateAsync(
-        IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+        IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)
@@ -199,7 +199,7 @@ public partial class TableGateway<TEntity, TRowID>
 
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchUpdate(
-        IReadOnlyList<TEntity> entities, IDatabaseContext? context = null)
+        IReadOnlyList<TEntity> entities, IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -328,7 +328,7 @@ public partial class TableGateway<TEntity, TRowID>
 
     /// <inheritdoc/>
     public IReadOnlyList<ISqlContainer> BuildBatchUpsert(
-        IReadOnlyList<TEntity> entities, IDatabaseContext? context = null)
+        IReadOnlyList<TEntity> entities, IExecutionContext? context = null)
     {
         if (entities == null)
         {
@@ -381,7 +381,7 @@ public partial class TableGateway<TEntity, TRowID>
 
     /// <inheritdoc/>
     public async ValueTask<int> BatchUpsertAsync(
-        IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+        IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entities == null)
@@ -446,7 +446,7 @@ public partial class TableGateway<TEntity, TRowID>
     private ISqlContainer BuildArrayBoundInsertContainer(
         IReadOnlyList<TEntity> chunk,
         IReadOnlyList<IColumnInfo> insertableColumns,
-        IDatabaseContext ctx,
+        IExecutionContext ctx,
         ISqlDialect dialect)
     {
         var sc = ctx.CreateSqlContainer();

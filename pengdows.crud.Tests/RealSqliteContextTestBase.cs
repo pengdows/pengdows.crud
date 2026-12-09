@@ -20,7 +20,7 @@ public class RealSqliteContextTestBase : IAsyncLifetime
     }
 
     internal ITypeMapRegistry TypeMap { get; }
-    public IDatabaseContext Context { get; }
+    public IExecutionContext Context { get; }
     public IAuditValueResolver AuditValueResolver { get; }
 
     public Task InitializeAsync()

@@ -10,12 +10,12 @@
 
 ## What it does
 
-Bridges `IDatabaseContext.Metrics`/`MetricsUpdated` into `System.Diagnostics.Metrics`
+Bridges `IExecutionContext.Metrics`/`MetricsUpdated` into `System.Diagnostics.Metrics`
 under `Meter` name `pengdows.crud` (`PengdowsMetricsObserver.MeterName`), without adding
 an OpenTelemetry dependency to the core `pengdows.crud` package. It auto-discovers both
 DI-registered contexts and per-tenant contexts via `ITenantContextRegistry`'s
 `ContextCreated`/`ContextRemoved` events, and supports manually tracking contexts created
-outside DI via `IDatabaseContext.TrackPengdowsMetrics(IServiceProvider)`. `Track`/`Untrack`
+outside DI via `IExecutionContext.TrackPengdowsMetrics(IServiceProvider)`. `Track`/`Untrack`
 are both idempotent.
 
 ## Setup
@@ -97,7 +97,7 @@ What's actually applied, per `PengdowsMetricsObserver.cs`:
   (`pengdows.db.client.pool.*`); command/connection/transaction counters are **not** split
   by read/write role, only by context. This is a real, still-open gap (the OTel bridge
   doesn't yet expose the `DatabaseMetrics.Read`/`.Write` per-role split that
-  `IDatabaseContext.GetPoolStatisticsSnapshot(PoolLabel)` already has internally).
+  `IExecutionContext.GetPoolStatisticsSnapshot(PoolLabel)` already has internally).
 - `error.type` — on trace-derived spans/exceptions only.
 - The `db.client.*` semantic-convention instruments use the OpenTelemetry tag names instead:
   `db.client.operation.duration` is tagged `db.system.name`, `db.namespace`, `db.operation.name`

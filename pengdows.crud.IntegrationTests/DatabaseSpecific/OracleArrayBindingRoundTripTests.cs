@@ -24,7 +24,7 @@ public sealed class OracleArrayBindingRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         [SupportedDatabase.Oracle];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using var table = context.CreateSqlContainer("""
             CREATE TABLE "array_bind_roundtrip" (

@@ -10,7 +10,7 @@ No LINQ. No tracking. No hidden unit of work.
 
 ## What The Code Exposes
 
-- `DatabaseContext` / `IDatabaseContext` for connection lifecycle, dialect behavior, quoting, parameter creation, metrics, and transactions
+- `DatabaseContext` / `IExecutionContext` for connection lifecycle, dialect behavior, quoting, parameter creation, metrics, and transactions
 - `TableGateway<TEntity, TRowID>` / `ITableGateway<TEntity, TRowID>` for row-id CRUD, business-key retrieval, batch operations, and async streaming
 - `PrimaryKeyTableGateway<TEntity>` / `IPrimaryKeyTableGateway<TEntity>` for tables keyed only by `[PrimaryKey]` columns
 - `ISqlContainer` for build-first SQL composition plus direct execution helpers
@@ -26,7 +26,7 @@ No LINQ. No tracking. No hidden unit of work.
 - Optimistic concurrency via `[Version]`
 - Audit field population via `IAuditValueResolver`
 - JSON, enum, GUID, binary, UTC date/time, and advanced provider-specific type mappings
-- Metrics snapshots via `IDatabaseContext.Metrics` and live updates via `MetricsUpdated`
+- Metrics snapshots via `IExecutionContext.Metrics` and live updates via `MetricsUpdated`
 - `DbMode` strategies: `Standard`, `PreventDatabaseUnload`, `SingleWriter`, `SingleConnection`, and `Best`
 - Typed exception hierarchy: provider `DbException` is translated to structured subtypes (`ConcurrencyConflictException`, `UniqueConstraintViolationException`, `DeadlockException`, etc.)
 

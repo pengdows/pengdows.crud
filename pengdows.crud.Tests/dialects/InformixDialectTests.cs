@@ -36,7 +36,7 @@ public class InformixDialectTests
         return new InformixDialect(new fakeDbFactory(SupportedDatabase.Informix), NullLogger.Instance);
     }
 
-    private static IDatabaseContext CreateContext()
+    private static IExecutionContext CreateContext()
     {
         return new DatabaseContext("Data Source=test;EmulatedProduct=Informix", new fakeDbFactory(SupportedDatabase.Informix));
     }

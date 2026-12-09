@@ -26,7 +26,7 @@ namespace CrudBenchmarks.Internal;
 [SimpleJob(warmupCount: 3, iterationCount: 10)]
 public class PerformanceOptimizationBenchmarks
 {
-    private IDatabaseContext _ctx = null!;
+    private IExecutionContext _ctx = null!;
     private TableGateway<TestEntity, long> _helper = null!;
     private ISqlDialect _dialect = null!;
 

@@ -15,13 +15,13 @@ namespace pengdows.crud.IntegrationTests.Core;
 public class BasicCrudTests : DatabaseTestBase
 {
     private static long _nextId;
-    private readonly ConditionalWeakTable<IDatabaseContext, TableGateway<TestTable, long>> _gatewayCache = new();
+    private readonly ConditionalWeakTable<IExecutionContext, TableGateway<TestTable, long>> _gatewayCache = new();
 
     public BasicCrudTests(ITestOutputHelper output, IntegrationTestFixture fixture) : base(output, fixture)
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         // Create test table for each provider
         var tableCreator = new TestTableCreator(context);
@@ -283,7 +283,7 @@ public class BasicCrudTests : DatabaseTestBase
         });
     }
 
-    private TableGateway<TestTable, long> CreateTableGateway(IDatabaseContext context)
+    private TableGateway<TestTable, long> CreateTableGateway(IExecutionContext context)
     {
         return _gatewayCache.GetValue(context, ctx =>
         {

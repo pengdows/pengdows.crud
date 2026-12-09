@@ -21,7 +21,7 @@ public class PostgreSqlInetPrefixRoundTripTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         if (!Family.Contains(provider))
         {

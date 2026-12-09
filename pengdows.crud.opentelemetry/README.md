@@ -78,7 +78,7 @@ percentile tracking is enabled and samples exist.
 ### Tags
 
 The `pengdows.db.client.*` instruments carry:
-* `db.name`: The value of `IDatabaseContext.Name`.
+* `db.name`: The value of `IExecutionContext.Name`.
 * `db.system`: The database product (e.g., `postgresql`, `sqlite`).
 * `pool.label`: Present on the `pool.*` instruments only, with the value `reader` or `writer`.
 
@@ -88,7 +88,7 @@ The `db.client.*` semantic-convention instruments use the OpenTelemetry tag name
 
 ## Multi-Tenancy
 
-The instrumentation automatically discovers all `IDatabaseContext` instances registered in DI. For dynamic or late-bound tenant contexts, you can manually register them:
+The instrumentation automatically discovers all `IExecutionContext` instances registered in DI. For dynamic or late-bound tenant contexts, you can manually register them:
 
 ```csharp
 // Inside your tenant resolver or factory
@@ -97,7 +97,7 @@ context.TrackPengdowsMetrics(serviceProvider);
 
 ## Resource Protection
 
-This library is designed to avoid adding instrumentation work to the query hot path. Metrics are exported from `IDatabaseContext` metric snapshots and update events rather than by wrapping every call site with additional telemetry code.
+This library is designed to avoid adding instrumentation work to the query hot path. Metrics are exported from `IExecutionContext` metric snapshots and update events rather than by wrapping every call site with additional telemetry code.
 
 ## Support
 

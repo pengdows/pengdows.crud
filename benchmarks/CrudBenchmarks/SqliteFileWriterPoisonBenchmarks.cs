@@ -233,7 +233,7 @@ public class SqliteFileWriterPoisonBenchmarks : IDisposable
         }
     }
 
-    private static async Task UpdateAsync(IDatabaseContext context, int value, int id)
+    private static async Task UpdateAsync(IExecutionContext context, int value, int id)
     {
         await using var container = context.CreateSqlContainer();
         container.Query.Append("UPDATE stress_test SET value = ");

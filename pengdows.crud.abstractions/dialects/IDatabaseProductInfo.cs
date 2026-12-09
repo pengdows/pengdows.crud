@@ -15,7 +15,7 @@ public interface IDatabaseProductInfo
     /// <summary>
     /// Friendly name of the database product.
     /// </summary>
-    [Obsolete("Undocumented and not supported application API; removed in 3.0. Use IDatabaseContext.Product.", false)]
+    [Obsolete("Undocumented and not supported application API; removed in 3.0. Use IExecutionContext.Product.", false)]
     string ProductName { get; set; }
 
     /// <summary>

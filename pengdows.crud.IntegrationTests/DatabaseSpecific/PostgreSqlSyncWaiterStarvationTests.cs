@@ -33,7 +33,7 @@ public class PostgreSqlSyncWaiterStarvationTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(p => p == SupportedDatabase.PostgreSql);
 
-    private static DatabaseContext OneSlotContext(IDatabaseContext admin) =>
+    private static DatabaseContext OneSlotContext(IExecutionContext admin) =>
         new(new DatabaseContextConfiguration
         {
             ConnectionString = ((DatabaseContext)admin).RawConnectionString,

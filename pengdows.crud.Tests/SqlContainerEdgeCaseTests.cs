@@ -69,7 +69,7 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
     [Fact]
     public async Task Clone_AfterExecution_WithContext_SharesCachedCommandText()
     {
-        // Clone(IDatabaseContext) overload with cached command text.
+        // Clone(IExecutionContext) overload with cached command text.
         await using var sc = Context.CreateSqlContainer("SELECT 42");
         await sc.ExecuteNonQueryAsync();
 

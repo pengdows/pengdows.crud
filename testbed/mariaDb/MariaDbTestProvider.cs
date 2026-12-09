@@ -6,7 +6,7 @@ namespace testbed.mariaDb;
 
 public sealed class MariaDbTestProvider : TestProvider
 {
-    public MariaDbTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public MariaDbTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

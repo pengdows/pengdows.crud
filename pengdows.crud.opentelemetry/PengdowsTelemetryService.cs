@@ -5,7 +5,7 @@ using pengdows.crud.tenant;
 namespace pengdows.crud.opentelemetry;
 
 /// <summary>
-/// Background service that auto-discovers IDatabaseContext instances and registers them with the observer.
+/// Background service that auto-discovers IExecutionContext instances and registers them with the observer.
 /// </summary>
 public sealed class PengdowsTelemetryService(
     IServiceProvider services,
@@ -16,8 +16,8 @@ public sealed class PengdowsTelemetryService(
         // Subscribe to registry lifecycle events so tenant contexts are tracked and
         // untracked immediately — without waiting for the next poll interval.
         var registry = services.GetService<ITenantContextRegistry>();
-        Action<IDatabaseContext>? onCreated = null;
-        Action<IDatabaseContext>? onRemoved = null;
+        Action<IExecutionContext>? onCreated = null;
+        Action<IExecutionContext>? onRemoved = null;
 
         if (registry != null)
         {
@@ -61,7 +61,7 @@ public sealed class PengdowsTelemetryService(
 
     private void Discover(IServiceProvider sp)
     {
-        foreach (var context in sp.GetServices<IDatabaseContext>())
+        foreach (var context in sp.GetServices<IExecutionContext>())
         {
             observer.Track(context);
         }

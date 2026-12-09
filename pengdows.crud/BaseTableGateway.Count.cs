@@ -18,7 +18,7 @@ public abstract partial class BaseTableGateway<TEntity>
     where TEntity : class, new()
 {
     /// <summary>Returns a COUNT(*) of all rows in this table.</summary>
-    public async ValueTask<long> CountAllAsync(IDatabaseContext? context = null)
+    public async ValueTask<long> CountAllAsync(IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -34,7 +34,7 @@ public abstract partial class BaseTableGateway<TEntity>
         string column,
         string value,
         bool isLike = false,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -50,7 +50,7 @@ public abstract partial class BaseTableGateway<TEntity>
     /// <summary>Returns a COUNT(*) of rows where <paramref name="column"/> IS NULL.</summary>
     public async ValueTask<long> CountWhereNullAsync(
         string column,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         var ctx = context ?? _context;
         var dialect = GetDialect(ctx);
@@ -73,7 +73,7 @@ public abstract partial class BaseTableGateway<TEntity>
         string value,
         string? andWhereNull = null,
         string? andWhereNotNull = null,
-        IDatabaseContext? context = null)
+        IExecutionContext? context = null)
     {
         if (andWhereNull != null && andWhereNotNull != null)
         {

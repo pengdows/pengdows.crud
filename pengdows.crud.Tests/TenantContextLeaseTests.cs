@@ -12,7 +12,7 @@ using Xunit;
 
 namespace pengdows.crud.Tests;
 
-// CORE-010: a caller holding a bare IDatabaseContext from GetContext/GetContextAsync has no
+// CORE-010: a caller holding a bare IExecutionContext from GetContext/GetContextAsync has no
 // protection against a concurrent Invalidate/InvalidateAll disposing it. These tests drive the
 // additive ITenantContextRegistry.AcquireLease/AcquireLeaseAsync API, which closes that gap for
 // callers who opt into it: a leased context is guaranteed not to be disposed by Invalidate until
@@ -31,7 +31,7 @@ public class TenantContextLeaseTests
         private int _createCount;
         public int CreateCount => Volatile.Read(ref _createCount);
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             Interlocked.Increment(ref _createCount);
@@ -61,7 +61,7 @@ public class TenantContextLeaseTests
             provider.GetRequiredService<ILoggerFactory>());
     }
 
-    private static async Task<bool> IsUsableAsync(IDatabaseContext context)
+    private static async Task<bool> IsUsableAsync(IExecutionContext context)
     {
         try
         {
@@ -97,7 +97,7 @@ public class TenantContextLeaseTests
         var cfg = MakeConfig();
         await using var registry = BuildRegistry(provider, cfg, new RealContextFactory());
 
-        var removedContexts = new List<IDatabaseContext>();
+        var removedContexts = new List<IExecutionContext>();
         registry.ContextRemoved += ctx => removedContexts.Add(ctx);
 
         var lease = registry.AcquireLease("tenant-a");
@@ -180,7 +180,7 @@ public class TenantContextLeaseTests
         // injection heuristic eventually breaking the cycle) while LongRunning resolves in
         // milliseconds. That starvation risk is a property of blocking-call-under-Task.Run at high
         // fan-out in general, not specific to this registry — the pre-existing synchronous
-        // GetContext/Lazy<IDatabaseContext> path has the identical characteristic.
+        // GetContext/Lazy<IExecutionContext> path has the identical characteristic.
         using var provider = (ServiceProvider)BuildProvider();
         var cfg = MakeConfig();
         var factory = new RealContextFactory();

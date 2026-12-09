@@ -89,7 +89,7 @@ public class DatabaseFeatureBenchmarks : IAsyncDisposable
     private IContainer? _container;
     private string _baseConnStr = string.Empty;
 
-    private IDatabaseContext _pengdowsContext = null!;
+    private IExecutionContext _pengdowsContext = null!;
     private TypeMapRegistry _map = null!;
     private NpgsqlDataSource _pengdowsDataSource = null!;
     private NpgsqlDataSource _dapperDataSource = null!;

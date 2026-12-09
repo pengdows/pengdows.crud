@@ -32,7 +32,7 @@ public class TypeReadNarrowingIntegrationTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]
@@ -87,9 +87,9 @@ public class TypeReadNarrowingIntegrationTests : DatabaseTestBase
 
     // ---- one cell per conversion: its own table, its writer row, and its reader row ----
 
-    private sealed record Cell(string Name, string Semantic, Func<IDatabaseContext, string, Task<string>> Run)
+    private sealed record Cell(string Name, string Semantic, Func<IExecutionContext, string, Task<string>> Run)
     {
-        public Task<string> RunAsync(IDatabaseContext context, string declaration) => Run(context, declaration);
+        public Task<string> RunAsync(IExecutionContext context, string declaration) => Run(context, declaration);
     }
 
     private static readonly Cell[] Cells =
@@ -101,7 +101,7 @@ public class TypeReadNarrowingIntegrationTests : DatabaseTestBase
     };
 
     // A cell's table: an id and the declared column (v), created fresh under the cell's own name.
-    private static async Task CreateCellTableAsync(IDatabaseContext context, string table, string declaration)
+    private static async Task CreateCellTableAsync(IExecutionContext context, string table, string declaration)
     {
         await DropTableIfExistsAsync(context, table);
         var qualified = IntegrationObjectNameHelper.Table(context, table);
@@ -114,7 +114,7 @@ public class TypeReadNarrowingIntegrationTests : DatabaseTestBase
         await create.ExecuteNonQueryAsync();
     }
 
-    private static async Task<string> IntoShortAsync(IDatabaseContext context, string declaration)
+    private static async Task<string> IntoShortAsync(IExecutionContext context, string declaration)
     {
         try
         {
@@ -146,7 +146,7 @@ public class TypeReadNarrowingIntegrationTests : DatabaseTestBase
         }
     }
 
-    private static async Task<string> DoubleIntoDecimalAsync(IDatabaseContext context, string declaration)
+    private static async Task<string> DoubleIntoDecimalAsync(IExecutionContext context, string declaration)
     {
         try
         {
@@ -169,7 +169,7 @@ public class TypeReadNarrowingIntegrationTests : DatabaseTestBase
         }
     }
 
-    private static async Task<string> DecimalIntoDoubleAsync(IDatabaseContext context, string declaration)
+    private static async Task<string> DecimalIntoDoubleAsync(IExecutionContext context, string declaration)
     {
         try
         {
@@ -191,7 +191,7 @@ public class TypeReadNarrowingIntegrationTests : DatabaseTestBase
         }
     }
 
-    private static async Task<string> JsonIntoPocoAsync(IDatabaseContext context, string declaration)
+    private static async Task<string> JsonIntoPocoAsync(IExecutionContext context, string declaration)
     {
         try
         {

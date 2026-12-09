@@ -418,7 +418,7 @@ public partial class DatabaseContext
     /// Opens <paramref name="connection"/> unless it is open, under the connection-open gate where the
     /// provider needs opens serialized (DuckDB). One copy for commands and transactions (DRY-017).
     /// </summary>
-    internal static void OpenConnection(IDatabaseContext context, ITrackedConnection connection)
+    internal static void OpenConnection(IExecutionContext context, ITrackedConnection connection)
     {
         if (connection.State == ConnectionState.Open)
         {
@@ -441,7 +441,7 @@ public partial class DatabaseContext
     }
 
     /// <inheritdoc cref="OpenConnection"/>
-    internal static async ValueTask OpenConnectionAsync(IDatabaseContext context, ITrackedConnection connection,
+    internal static async ValueTask OpenConnectionAsync(IExecutionContext context, ITrackedConnection connection,
         CancellationToken cancellationToken)
     {
         if (connection.State == ConnectionState.Open)

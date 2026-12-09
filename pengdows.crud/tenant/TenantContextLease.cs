@@ -14,9 +14,9 @@ internal sealed class TenantContextLease : SafeAsyncDisposableBase, ITenantConte
     private readonly TenantContextRegistry _registry;
     private readonly string _tenant;
 
-    public IDatabaseContext Context { get; }
+    public IExecutionContext Context { get; }
 
-    internal TenantContextLease(IDatabaseContext context, TenantContextRegistry.TenantContextEntry entry,
+    internal TenantContextLease(IExecutionContext context, TenantContextRegistry.TenantContextEntry entry,
         TenantContextRegistry registry, string tenant)
     {
         Context = context;

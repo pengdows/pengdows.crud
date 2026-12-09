@@ -24,7 +24,7 @@ public class OracleReadOnlyTransactionTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         IntegrationTestConfiguration.EnabledProviders.Where(p => p == SupportedDatabase.Oracle);
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, TableName);
         await using var create = context.CreateSqlContainer(

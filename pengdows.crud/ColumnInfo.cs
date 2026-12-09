@@ -372,7 +372,7 @@ internal class ColumnInfo : IColumnInfo
                 {
                     // Use cached underlying type (set during TypeMapRegistry initialization)
                     // EnumUnderlyingType is guaranteed non-null when EnumType is non-null
-                    value = pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(current, EnumUnderlyingType!);
+                    value = pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(current, EnumUnderlyingType!);
                 }
             }
 

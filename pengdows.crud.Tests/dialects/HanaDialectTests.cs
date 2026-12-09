@@ -31,7 +31,7 @@ public class HanaDialectTests
         return new HanaDialect(new fakeDbFactory(SupportedDatabase.SapHana), NullLogger<HanaDialect>.Instance);
     }
 
-    private static IDatabaseContext CreateContext()
+    private static IExecutionContext CreateContext()
     {
         return new DatabaseContext("Data Source=test;EmulatedProduct=SapHana", new fakeDbFactory(SupportedDatabase.SapHana));
     }

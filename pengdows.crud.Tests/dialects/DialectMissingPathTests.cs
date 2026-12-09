@@ -220,7 +220,9 @@ public class DialectMissingPathTests
         // Line 369: returns ExecuteReadOnlySqlAsync(transaction, SetSessionReadOnlySql, ...)
         await ctx.GetDialect().TryEnterReadOnlyTransactionAsync(txn, CancellationToken.None);
 
-        // Success: no exception thrown
+        // The read-only statement was sent on the transaction's connection.
+        Assert.Contains(factory.CreatedConnections,
+            c => c.ExecutedNonQueryTexts.Contains("SET SESSION transaction_read_only = 1;"));
         txn.Rollback();
     }
 

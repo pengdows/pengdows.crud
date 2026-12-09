@@ -32,7 +32,7 @@ namespace pengdows.crud.Tests;
 
 public class TransactionContextTests
 {
-    private IDatabaseContext CreateContext(SupportedDatabase supportedDatabase)
+    private IExecutionContext CreateContext(SupportedDatabase supportedDatabase)
     {
         var factory = new fakeDbFactory(supportedDatabase);
         var config = new DatabaseContextConfiguration
@@ -95,16 +95,19 @@ public class TransactionContextTests
         var context = CreateContext(SupportedDatabase.Sqlite);
         using var tx = context.BeginTransaction();
 
+        ILockerAsync first;
         // First use
         await using (var locker = tx.GetLock())
         {
+            first = locker;
             await locker.LockAsync();
         }
 
-        // Second use — same instance, must still work
+        // Second use — same instance, and the dispose above released it, so it can be taken again
         await using (var locker = tx.GetLock())
         {
-            await locker.LockAsync();
+            Assert.Same(first, locker);
+            Assert.True(await locker.TryLockAsync(TimeSpan.Zero));
         }
     }
 
@@ -320,7 +323,7 @@ public class TransactionContextTests
         return new TestDatabaseContext(connection, dialect, isReadOnlyContext, metricsCollector);
     }
 
-    private sealed class TestDatabaseContext : IDatabaseContext, IInternalConnectionProvider,
+    private sealed class TestDatabaseContext : IExecutionContext, IInternalConnectionProvider,
         ISqlDialectProvider, IMetricsCollectorAccessor, ITypeMapAccessor, IContextIdentity
     {
         private readonly ITrackedConnection _connection;
@@ -863,6 +866,9 @@ public class TransactionContextTests
         var context = CreateContext(SupportedDatabase.Sqlite);
         using var tx = context.BeginTransaction();
         tx.CloseAndDisposeConnection(null);
+
+        // Nothing was closed: the transaction is still live.
+        Assert.False(tx.IsCompleted);
     }
 
     [Fact]
@@ -871,6 +877,9 @@ public class TransactionContextTests
         var context = CreateContext(SupportedDatabase.Sqlite);
         await using var tx = context.BeginTransaction();
         await tx.CloseAndDisposeConnectionAsync(null);
+
+        // Nothing was closed: the transaction is still live.
+        Assert.False(tx.IsCompleted);
     }
 
     [Fact]

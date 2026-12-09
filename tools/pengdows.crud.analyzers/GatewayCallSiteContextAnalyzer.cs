@@ -48,7 +48,7 @@ public sealed class GatewayCallSiteContextAnalyzer : DiagnosticAnalyzer
     internal static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         "Gateway call sites must supply an execution context under multitenancy enforcement",
-        "This call to a gateway execution method must supply a non-null IDatabaseContext/" +
+        "This call to a gateway execution method must supply a non-null IExecutionContext/" +
         "ITransactionContext argument — relying on the gateway's default context is not valid " +
         "once multitenancy enforcement (PengdowsMultiTenancy=true) is enabled",
         "Usage",
@@ -56,7 +56,7 @@ public sealed class GatewayCallSiteContextAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description:
         "Under opt-in multitenancy enforcement, every call to a gateway execution/build method " +
-        "must explicitly select which tenant's IDatabaseContext (or ITransactionContext) to run " +
+        "must explicitly select which tenant's IExecutionContext (or ITransactionContext) to run " +
         "against. Omitting the argument, or passing a literal null/default, silently falls back " +
         "to the gateway's own constructor-time default context — valid for a single-tenant " +
         "application, but a cross-tenant correctness bug once multitenancy is in play.");

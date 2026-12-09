@@ -144,7 +144,7 @@ public sealed class SqlControlPlaneTenantResolver : ITenantConnectionResolver
 /// </summary>
 public sealed class ExampleDatabaseContextFactory : IDatabaseContextFactory
 {
-    public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+    public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
         ILoggerFactory loggerFactory) =>
         new DatabaseContext(configuration, factory, loggerFactory);
 }
@@ -185,4 +185,4 @@ public sealed class ExampleDatabaseContextFactory : IDatabaseContextFactory
 // //        maxTenantCount: 500)
 //
 // // 4. Use it exactly like the AddMultiTenancy path — inject ITenantContextRegistry at request
-// //    time and pass the resolved IDatabaseContext into your (singleton) TableGateway calls.
+// //    time and pass the resolved IExecutionContext into your (singleton) TableGateway calls.

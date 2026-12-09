@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Reflection;
 using System.Text.Json;
+using Moq;
 using pengdows.crud.attributes;
 using pengdows.crud.enums;
 using pengdows.crud.fakeDb;
@@ -109,10 +110,13 @@ public sealed class TableGatewayAuditUpsertEdgeCaseTests
     public void SetAuditFields_NullEntity_ReturnsEarly()
     {
         using var context = CreateContext(SupportedDatabase.Sqlite);
-        var gateway = new TableGateway<AuditEntity, int>(context);
+        var resolver = new Mock<IAuditValueResolver>();
+        var gateway = new TableGateway<AuditEntity, int>(context, resolver.Object);
 
         SetAuditFieldsMethod.Invoke(gateway, new object?[] { null, false });
         SetAuditFieldsWithValuesMethod.Invoke(gateway, new object?[] { null, false, null });
+
+        resolver.Verify(r => r.Resolve(), Times.Never);
     }
 
     [Fact]

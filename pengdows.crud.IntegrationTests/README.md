@@ -265,7 +265,7 @@ docker pull mariadb:11.4.12
 
 Most integration tests inherit from `DatabaseTestBase` and join the `"IntegrationTests"` collection, whose
 `IntegrationTestFixture` starts the database containers once (via testbed's `ParallelTestOrchestrator`) and
-hands out cached `IDatabaseContext` instances. `DatabaseTestBase` provides:
+hands out cached `IExecutionContext` instances. `DatabaseTestBase` provides:
 
 - **Shared container management** through `IntegrationTestFixture`
 - **Per-provider execution** of each test (providers run one after another; failures are aggregated)

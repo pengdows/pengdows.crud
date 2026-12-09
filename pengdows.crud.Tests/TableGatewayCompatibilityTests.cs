@@ -40,24 +40,24 @@ public class TableGatewayCompatibilityTests
     public void TableGateway_ThrowsWhenContextDialectIsNull()
     {
         var typeMap = new TypeMapRegistry();
-        var context = new Mock<IDatabaseContext>(MockBehavior.Strict);
+        var context = new Mock<IExecutionContext>(MockBehavior.Strict);
         context.As<ITypeMapAccessor>().SetupGet(a => a.TypeMapRegistry).Returns(typeMap);
         context.SetupGet(c => c.Dialect).Returns((ISqlDialect?)null!);
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             new TableGateway<TestEntity, int>(context.Object));
 
-        Assert.Contains("IDatabaseContext must expose a non-null Dialect", exception.Message);
+        Assert.Contains("IExecutionContext must expose a non-null Dialect", exception.Message);
     }
 
     [Fact]
-    public void TableGateway_UsesPublicIDatabaseContextDialectProperty()
+    public void TableGateway_UsesPublicIExecutionContextDialectProperty()
     {
         var typeMap = new TypeMapRegistry();
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         using var realContext = new DatabaseContext("Data Source=test;EmulatedProduct=Sqlite", factory, typeMap);
 
-        var context = new Mock<IDatabaseContext>(MockBehavior.Strict);
+        var context = new Mock<IExecutionContext>(MockBehavior.Strict);
         context.As<ITypeMapAccessor>().SetupGet(a => a.TypeMapRegistry).Returns(typeMap);
         context.SetupGet(c => c.Dialect).Returns(realContext.Dialect);
         context.SetupGet(c => c.ReaderPlanCacheSize).Returns(realContext.ReaderPlanCacheSize);

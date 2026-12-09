@@ -29,7 +29,7 @@ public class InterBaseDialectTests
         return new InterBaseDialect(new fakeDbFactory(SupportedDatabase.InterBase), NullLogger<InterBaseDialect>.Instance);
     }
 
-    private static IDatabaseContext CreateContext()
+    private static IExecutionContext CreateContext()
     {
         return new DatabaseContext("Data Source=test;EmulatedProduct=InterBase", new fakeDbFactory(SupportedDatabase.InterBase));
     }

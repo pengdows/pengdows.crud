@@ -56,7 +56,7 @@ pengdows.crud 2.0 is a SQL-first, strongly-typed, testable data access layer for
 The library follows an interface-first, layered architecture:
 
 ### Main Entry Points
-- **DatabaseContext** (`IDatabaseContext`): Primary connection management class wrapping ADO.NET DbProviderFactory
+- **DatabaseContext** (`IExecutionContext`): Primary connection management class wrapping ADO.NET DbProviderFactory
 - **TableGateway<TEntity, TRowID>** (`ITableGateway<TEntity, TRowID>`): Generic CRUD operations for entities with strongly-typed row IDs
 - **SqlContainer** (`ISqlContainer`): SQL query builder with parameterization support
 
@@ -240,7 +240,7 @@ dotnet pack pengdows.crud.fakeDb/pengdows.crud.fakeDb.csproj -c Release
 
 - Program to interfaces whenever possible; concrete types exist only to satisfy the interface contracts.
 - Consumers should depend on abstractions in `pengdows.crud.abstractions`.
-- `ITableGateway`, `IDatabaseContext`, `ISqlContainer`, `ISqlDialect` etc. are the official surface area.
+- `ITableGateway`, `IExecutionContext`, `ISqlContainer`, `ISqlDialect` etc. are the official surface area.
 - Hide implementation details as `internal` by default.
 - **Expose only what needs exposing.** Public is permanent: adding API later costs a minor version, removing it costs a major one. A new public or protected member needs a consumer that cannot do without it and a recorded reason (REVIEW_POLICY.md §4D).
 - **Raw ADO.NET objects (`DbConnection`, `DbCommand`, `DbDataReader`, `DbTransaction`, `DbDataSource`) never appear in public outputs, and no public type inherits one.** Pool governance depends on callers never holding one. The sanctioned form is a governed wrapper that holds the lease and releases it on disposal (today only `ITrackedReader`, an `IDataReader` lease); `PublicSurfaceGuardTests` lists the exceptions.
@@ -349,7 +349,7 @@ pengdows.crud uses **context-per-tenant** (not query filtering):
 - **No "WHERE tenant_id = X" injection** — tenants are physically separated
 - Each tenant can use a different database type (SQL Server, PostgreSQL, MySQL, etc.)
 - Use `ITenantContextRegistry` as a singleton to manage per-tenant `DatabaseContext` instances
-- `TenantContextRegistry` exposes `ContextCreated` and `ContextRemoved` events (`Action<IDatabaseContext>`) — fired when a context is created or disposed/invalidated
+- `TenantContextRegistry` exposes `ContextCreated` and `ContextRemoved` events (`Action<IExecutionContext>`) — fired when a context is created or disposed/invalidated
 
 ```csharp
 // Pass tenant context to CRUD methods to route to tenant's database
@@ -423,7 +423,7 @@ Use `RetrieveOneAsync(TRowID id)` for lookup by pseudo key instead.
 - `HasWhereAppended` - Indicates if WHERE clause already exists
 - `WrapObjectName(string name)` - Quote identifiers safely (handles schema and alias prefixes)
 - `MakeParameterName(DbParameter dbParameter)` - Format parameter name per dialect
-- `Clone()` / `Clone(IDatabaseContext)` - Reuse SQL structure with different params or context
+- `Clone()` / `Clone(IExecutionContext)` - Reuse SQL structure with different params or context
 
 **Parameter Naming Convention:**
 
@@ -456,7 +456,7 @@ See `docs/parameter-naming-convention.md` for full per-operation detail.
 **SQL Container Creation:**
 - `CreateSqlContainer(string? query = null)` - Create new SQL builder
 
-**Key Properties on IDatabaseContext:**
+**Key Properties on IExecutionContext:**
 - `Dialect` - The `ISqlDialect` in use for this context
 - `ModeLockTimeout` - Timeout for mode/transaction completion locks; `null` = wait indefinitely
 - `ReaderPlanCacheSize` - Plan cache size for reader connections
@@ -612,17 +612,17 @@ if (info.ConstraintKind == DbConstraintKind.ForeignKey) { /* 409 response */ }
 ```csharp
 public interface IOrderGateway : ITableGateway<Order, long>
 {
-    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
-    public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver) { }
+    public OrderGateway(IExecutionContext context, IAuditValueResolver resolver) : base(context, resolver) { }
 
     // Accept an optional context and resolve ctx = context ?? Context so the method works inside
     // transactions and per-tenant contexts (enforced by analyzer rule PGC025, severity Error).
-    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context;
@@ -644,15 +644,15 @@ Same inheritance pattern as `TableGateway` — inherit to add custom query metho
 ```csharp
 public interface IOrderItemGateway : IPrimaryKeyTableGateway<OrderItem>
 {
-    Task<List<OrderItem>> GetByOrderAsync(int orderId, IDatabaseContext? context = null,
+    Task<List<OrderItem>> GetByOrderAsync(int orderId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderItemGateway : PrimaryKeyTableGateway<OrderItem>, IOrderItemGateway
 {
-    public OrderItemGateway(IDatabaseContext context) : base(context) { }
+    public OrderItemGateway(IExecutionContext context) : base(context) { }
 
-    public async Task<List<OrderItem>> GetByOrderAsync(int orderId, IDatabaseContext? context = null,
+    public async Task<List<OrderItem>> GetByOrderAsync(int orderId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context; // PGC025
@@ -824,7 +824,7 @@ those are neither created nor deleted. The clusters are billed while they exist 
 - Automatic parameterization prevents SQL injection
 - Provider-specific UPSERT: MERGE where supported and the dialect does not prefer ON CONFLICT (SQL Server/Oracle/DuckDB 1.4+), else ON CONFLICT (PostgreSQL at every version, SQLite), else ON DUPLICATE KEY (MySQL/MariaDB)
 - Schema-aware operations with proper object name quoting
-- Dialect is accessible via `context.Dialect` (`ISqlDialect`) from any `IDatabaseContext`
+- Dialect is accessible via `context.Dialect` (`ISqlDialect`) from any `IExecutionContext`
 
 ### Advanced Features
 - **Intelligent Dialect System**: Portable upsert, optimized prepared statements per database, proc wrapping per vendor
@@ -836,11 +836,11 @@ those are neither created nor deleted. The clusters are billed while they exist 
 
 **Key Principles:**
 - All async hot-path operations return `ValueTask` or `ValueTask<T>`; `await` immediately, never store
-- `IDatabaseContext` parameter is often optional (defaults to instance context)
+- `IExecutionContext` parameter is often optional (defaults to instance context)
 - Use `ISqlContainer` for composable SQL building
 - Always dispose contexts and containers (preferably with `using`/`await using`)
 - Entity classes need proper attributes: `[Table]`, `[Id]`, `[Column]`, etc.
-- Program to interfaces (`IDatabaseContext`, `ITableGateway`, `ISqlContainer`)
+- Program to interfaces (`IExecutionContext`, `ITableGateway`, `ISqlContainer`)
 
 **Common Mistakes to Avoid:**
 - Don't add new public constructors unless there is a clear SDK-use reason; prefer interface-first APIs and DI/factories

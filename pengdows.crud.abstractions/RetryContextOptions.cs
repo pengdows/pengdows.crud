@@ -4,7 +4,7 @@ namespace pengdows.crud;
 
 /// <summary>
 /// Per-context retry policy for a <see cref="RetryContext"/>, supplied once at
-/// <c>IDatabaseContext.CreateRetryContext(RetryContextType, RetryContextOptions)</c> call time
+/// <c>IExecutionContext.CreateRetryContext(RetryContextType, RetryContextOptions)</c> call time
 /// and never mutated afterward — consistent with everything else about this design being fixed
 /// before <c>StartAsync()</c> runs.
 /// </summary>

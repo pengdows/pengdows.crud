@@ -31,7 +31,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     /// <summary>
@@ -81,7 +81,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
         });
     }
 
-    private static async Task<bool> OracleSpatialInstalledAsync(IDatabaseContext context)
+    private static async Task<bool> OracleSpatialInstalledAsync(IExecutionContext context)
     {
         await using var probe = context.CreateSqlContainer(
             "SELECT COUNT(*) FROM ALL_TYPES WHERE OWNER = 'MDSYS' AND TYPE_NAME = 'SDO_GEOMETRY'");
@@ -213,7 +213,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
         _ => null
     };
 
-    private async Task<string?> EdgeRoundTripAsync(SupportedDatabase provider, IDatabaseContext context,
+    private async Task<string?> EdgeRoundTripAsync(SupportedDatabase provider, IExecutionContext context,
         ColumnTypeDescriptor entry)
     {
         if (await ClearTableAsync(context) is { } clearFailure)
@@ -228,7 +228,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
         return await (Task<string?>)method.Invoke(null, new object[] { context, entry })!;
     }
 
-    private static async Task<string?> EdgeRowAsync<TRow>(IDatabaseContext context, ColumnTypeDescriptor entry)
+    private static async Task<string?> EdgeRowAsync<TRow>(IExecutionContext context, ColumnTypeDescriptor entry)
         where TRow : class, new()
     {
         var idProperty = typeof(TRow).GetProperty("Id")!;
@@ -254,7 +254,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
 
     // Each round starts from an empty table. The rows use fixed ids, so the previous round's row is deleted: a DELETE
     // per round, where a DROP and CREATE per round made Spanner, YugabyteDB and CockroachDB pay for schema changes.
-    private static async Task<string?> ClearTableAsync(IDatabaseContext context)
+    private static async Task<string?> ClearTableAsync(IExecutionContext context)
     {
         try
         {
@@ -269,7 +269,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
         }
     }
 
-    private static async Task<string?> DeclareAsync(SupportedDatabase provider, IDatabaseContext context,
+    private static async Task<string?> DeclareAsync(SupportedDatabase provider, IExecutionContext context,
         ColumnTypeDescriptor entry)
     {
         try
@@ -306,7 +306,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
             }
             : null;
 
-    private async Task<string?> RoundTripAsync(SupportedDatabase provider, IDatabaseContext context,
+    private async Task<string?> RoundTripAsync(SupportedDatabase provider, IExecutionContext context,
         ColumnTypeDescriptor entry)
     {
         if (await ClearTableAsync(context) is { } clearFailure)
@@ -321,7 +321,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
         return await (Task<string?>)method.Invoke(this, new object[] { context, entry })!;
     }
 
-    private async Task<string?> RoundTripRowAsync<TRow, T>(IDatabaseContext context, ColumnTypeDescriptor entry)
+    private async Task<string?> RoundTripRowAsync<TRow, T>(IExecutionContext context, ColumnTypeDescriptor entry)
         where TRow : class, new()
     {
         var idProperty = typeof(TRow).GetProperty("Id")!;
@@ -401,7 +401,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
         return await WritePathsAsync<TRow>(context, entry, gateway, idProperty, valueProperty);
     }
 
-    private static async Task<string?> WhereMatchesAsync(IDatabaseContext context, ColumnTypeDescriptor entry)
+    private static async Task<string?> WhereMatchesAsync(IExecutionContext context, ColumnTypeDescriptor entry)
     {
         try
         {
@@ -428,7 +428,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
     // changes nothing can't pass. A column declared NOT NULL (ASE BIT) skips the NULL steps; a
     // value-type property can't hold NULL, so only reference types read and write it.
     // Each step sets up the rows it needs, so a failed step can't fail the ones after it.
-    private async Task<string?> WritePathsAsync<TRow>(IDatabaseContext context, ColumnTypeDescriptor entry,
+    private async Task<string?> WritePathsAsync<TRow>(IExecutionContext context, ColumnTypeDescriptor entry,
         TableGateway<TRow, int> gateway, PropertyInfo idProperty, PropertyInfo valueProperty)
         where TRow : class, new()
     {
@@ -452,7 +452,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
             return row;
         }
 
-        async Task SetNull(IDatabaseContext ctx, params int[] ids)
+        async Task SetNull(IExecutionContext ctx, params int[] ids)
         {
             if (!canHoldNull)
             {
@@ -470,7 +470,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
             }
         }
 
-        async Task<string?> Expect(IDatabaseContext ctx, string phase, object? expected, params int[] ids)
+        async Task<string?> Expect(IExecutionContext ctx, string phase, object? expected, params int[] ids)
         {
             foreach (var id in ids)
             {
@@ -490,7 +490,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
             return null;
         }
 
-        async Task<string?> Phase(string phase, Func<IDatabaseContext, Task<string?>> body)
+        async Task<string?> Phase(string phase, Func<IExecutionContext, Task<string?>> body)
         {
             try
             {
@@ -502,7 +502,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
             }
         }
 
-        var steps = new (string Name, bool Applies, Func<IDatabaseContext, Task<string?>> Body)[]
+        var steps = new (string Name, bool Applies, Func<IExecutionContext, Task<string?>> Body)[]
         {
             ("null read", canHoldNull && nullableProperty, async ctx =>
             {
@@ -588,7 +588,7 @@ public class TypeRoundTripMatrixTests : DatabaseTestBase
         _ => string.Empty
     };
 
-    private static SupportedDatabase Provider(IDatabaseContext context) => context.Product;
+    private static SupportedDatabase Provider(IExecutionContext context) => context.Product;
 
     // A column that keeps a DateTimeOffset's offset reads back with it, not only at the same instant.
     private static bool SameStoredValue(ColumnTypeDescriptor entry, object? expected, object? actual, SupportedDatabase provider) =>

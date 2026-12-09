@@ -306,13 +306,15 @@ public class IdGenerationAndDialectEdgeCaseTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var config = new DatabaseContextConfiguration
         {
-            ConnectionString = "Data Source=:memory:"
+            ConnectionString = "Data Source=test;EmulatedProduct=Sqlite"
         };
         await using var ctx = new DatabaseContext(config, factory);
 
         // GetConnection then close triggers DisposeConnectionAsyncCore
         var conn = ctx.GetConnection(ExecutionType.Write, isShared: false);
+        Assert.Equal(1, ctx.NumberOfOpenConnections);
         await ctx.CloseAndDisposeConnectionAsync(conn);
+        Assert.Equal(0, ctx.NumberOfOpenConnections);
     }
 
     [Fact]

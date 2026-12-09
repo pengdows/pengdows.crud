@@ -170,7 +170,7 @@ public class SybaseTestContainer : TestContainer, ITestContainer
                    e.Message.Contains("model database is unavailable", StringComparison.OrdinalIgnoreCase));
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
@@ -181,7 +181,7 @@ public class SybaseTestContainer : TestContainer, ITestContainer
         // rejects anything higher) and drops logins beyond it, which AseClient reports as "Pool timed
         // out trying to reserve a connection". Size each pool (reader and writer) so a context, plus a
         // second one some tests open, stays below that; the governor queues the rest.
-        return Task.FromResult<IDatabaseContext>(
+        return Task.FromResult<IExecutionContext>(
             new DatabaseContext(
                 new pengdows.crud.configuration.DatabaseContextConfiguration
                 {

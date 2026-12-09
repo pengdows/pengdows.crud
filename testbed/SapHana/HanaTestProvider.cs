@@ -9,7 +9,7 @@ namespace testbed.SapHana;
 /// </summary>
 public class HanaTestProvider : TestProvider
 {
-    public HanaTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public HanaTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

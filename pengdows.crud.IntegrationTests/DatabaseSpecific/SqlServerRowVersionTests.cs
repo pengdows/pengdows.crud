@@ -27,7 +27,7 @@ public class SqlServerRowVersionTests : DatabaseTestBase
         return base.GetSupportedProviders().Where(p => p == SupportedDatabase.SqlServer).ToArray();
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<RowVersionedEntity>();
         await using var container = context.CreateSqlContainer(@"

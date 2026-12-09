@@ -83,7 +83,7 @@ public sealed class TransactionAndDistributedLockerEdgeCaseTests
     [Fact]
     public void TransactionContext_ResolveCreationParameters_RequiresInternalConnectionProvider()
     {
-        var context = new Mock<IDatabaseContext>();
+        var context = new Mock<IExecutionContext>();
         context.SetupGet(c => c.IsReadOnlyConnection).Returns(false);
         context.SetupGet(c => c.Product).Returns(SupportedDatabase.Sqlite);
 

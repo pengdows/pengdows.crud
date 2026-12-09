@@ -31,13 +31,13 @@ public partial class TableGateway<TEntity, TRowID>
 
     /// <inheritdoc/>
     public ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds,
-        string alias, IDatabaseContext? context = null)
+        string alias, IExecutionContext? context = null)
     {
         return BuildRetrieveInternal(listOfIds, alias, context, true);
     }
 
     internal ISqlContainer BuildRetrieveInternal(IReadOnlyCollection<TRowID>? listOfIds,
-        string alias, IDatabaseContext? context, bool deduplicate)
+        string alias, IExecutionContext? context, bool deduplicate)
     {
         var ctx = context ?? _context;
         if (_idColumn == null)
@@ -71,7 +71,7 @@ public partial class TableGateway<TEntity, TRowID>
     }
 
     /// <inheritdoc/>
-    public ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds, IDatabaseContext? context = null)
+    public ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds, IExecutionContext? context = null)
     {
         return BuildRetrieve(listOfIds, "", context);
     }

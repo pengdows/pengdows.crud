@@ -9,9 +9,9 @@ namespace testbed.Oracle;
 public class OracleTestProvider
     : TestProvider
 {
-    private readonly IDatabaseContext context;
+    private readonly IExecutionContext context;
 
-    public OracleTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public OracleTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
         this.context = context;

@@ -162,7 +162,7 @@ public class TableGatewayUpdateBranchTests : SqlLiteContextTestBase
     {
         var gateway = new TableGateway<TestEntity, int>(Context, AuditValueResolver);
         var method = typeof(TableGateway<TestEntity, int>).GetMethod("LoadOriginalAsync",
-            BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(TestEntity), typeof(IDatabaseContext) },
+            BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(TestEntity), typeof(IExecutionContext) },
             null)!;
 
         var entity = new TestEntity

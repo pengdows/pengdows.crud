@@ -25,7 +25,7 @@ internal static class SpannerSchemaReuse
     /// True when <paramref name="testClass"/> set this database up for its previous test and the
     /// schema is unchanged, after emptying every table; the caller then skips cleanup and setup.
     /// </summary>
-    public static async Task<bool> TryReuseAsync(IDatabaseContext context, Type testClass)
+    public static async Task<bool> TryReuseAsync(IExecutionContext context, Type testClass)
     {
         if (context.Product != SupportedDatabase.Spanner ||
             !Owners.TryGetValue(context.ConnectionString, out var owner) || owner.TestClass != testClass)
@@ -51,7 +51,7 @@ internal static class SpannerSchemaReuse
     }
 
     /// <summary>Records the schema <paramref name="testClass"/>'s setup just left.</summary>
-    public static async Task RecordAsync(IDatabaseContext context, Type testClass)
+    public static async Task RecordAsync(IExecutionContext context, Type testClass)
     {
         if (context.Product != SupportedDatabase.Spanner)
         {
@@ -63,11 +63,11 @@ internal static class SpannerSchemaReuse
     }
 
     /// <summary>Forgets the recorded schema: the next test resets in full.</summary>
-    public static void Forget(IDatabaseContext context) => Owners.TryRemove(context.ConnectionString, out _);
+    public static void Forget(IExecutionContext context) => Owners.TryRemove(context.ConnectionString, out _);
 
     // Every user table's columns and indexes, from the catalog (a query, not DDL).
     private static async Task<(string Fingerprint, IReadOnlyList<string> Tables)> ReadCatalogAsync(
-        IDatabaseContext context)
+        IExecutionContext context)
     {
         var text = new StringBuilder();
         var tables = new List<string>();

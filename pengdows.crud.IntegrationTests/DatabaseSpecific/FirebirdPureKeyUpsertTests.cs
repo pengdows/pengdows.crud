@@ -34,7 +34,7 @@ public class FirebirdPureKeyUpsertTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         // Only Firebird runs this test (see RunTestAgainstProvidersAsync below); the table exists there only.
         if (provider != SupportedDatabase.Firebird)
@@ -86,7 +86,7 @@ CREATE TABLE {table} (
         });
     }
 
-    private static async Task<int> CountRowsAsync(IDatabaseContext context)
+    private static async Task<int> CountRowsAsync(IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, TableName);
         await using var container = context.CreateSqlContainer($"SELECT COUNT(*) FROM {table}");

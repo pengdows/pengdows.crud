@@ -7,7 +7,7 @@ using pengdows.crud.metrics;
 namespace pengdows.crud.opentelemetry;
 
 /// <summary>
-/// Observes <see cref="IDatabaseContext"/> instances and exports their metrics via System.Diagnostics.Metrics (OpenTelemetry).
+/// Observes <see cref="IExecutionContext"/> instances and exports their metrics via System.Diagnostics.Metrics (OpenTelemetry).
 /// Wire up with: <c>meterProviderBuilder.AddMeter(PengdowsMetricsObserver.MeterName)</c>
 /// </summary>
 public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
@@ -19,7 +19,7 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
     private readonly bool _ownsMeter;
     private readonly ConcurrentDictionary<Guid, DatabaseMetrics> _lastSnapshots = new();
     private readonly object _snapshotGate = new();
-    private readonly ConcurrentDictionary<Guid, IDatabaseContext> _contexts = new();
+    private readonly ConcurrentDictionary<Guid, IExecutionContext> _contexts = new();
 
     // ── Aggregate delta counters ──────────────────────────────────────────
     private readonly Counter<long> _commandsExecuted;
@@ -381,7 +381,7 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
         return null;
     }
 
-    public void Track(IDatabaseContext context)
+    public void Track(IExecutionContext context)
     {
         if (!_contexts.TryAdd(context.RootId, context))
         {
@@ -392,7 +392,7 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
         context.MetricsUpdated += HandleMetricsUpdated;
     }
 
-    public void Untrack(IDatabaseContext context)
+    public void Untrack(IExecutionContext context)
     {
         if (!_contexts.TryRemove(context.RootId, out _))
         {
@@ -403,12 +403,12 @@ public sealed class PengdowsMetricsObserver : IPengdowsMetricsObserver
         context.MetricsUpdated -= HandleMetricsUpdated;
     }
 
-    internal bool IsTracking(IDatabaseContext context) =>
+    internal bool IsTracking(IExecutionContext context) =>
         _contexts.ContainsKey(context.RootId);
 
     private void HandleMetricsUpdated(object? sender, DatabaseMetrics e)
     {
-        if (sender is not IDatabaseContext context)
+        if (sender is not IExecutionContext context)
         {
             return;
         }

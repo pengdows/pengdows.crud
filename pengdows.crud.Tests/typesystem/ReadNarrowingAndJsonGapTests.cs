@@ -236,7 +236,7 @@ public class ReadNarrowingAndJsonGapTests
     [Fact]
     public void DecimalFromDouble_KeepsTheDigitsTheDoubleCarries()
     {
-        var result = ConverterResolution.ConvertWithCache(1.2345678901234567d, typeof(decimal));
+        var result = CompiledConverters.ConvertWithCache(1.2345678901234567d, typeof(decimal));
 
         Assert.Equal(1.2345678901234567m, result);
     }

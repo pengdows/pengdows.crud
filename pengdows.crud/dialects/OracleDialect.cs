@@ -466,7 +466,7 @@ internal class OracleDialect : SqlDialect
 
     internal override void ApplyConnectionSettingsCore(
         IDbConnection connection,
-        IDatabaseContext context,
+        IExecutionContext context,
         bool readOnly,
         string? connectionStringOverride)
     {

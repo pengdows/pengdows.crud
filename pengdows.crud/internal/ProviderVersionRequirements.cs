@@ -58,17 +58,26 @@ internal static class ProviderVersionRequirements
 
     public static void EnsureSupported(string? assemblyName, string? version)
     {
+        if (Refusal(assemblyName, version) is { } reason)
+        {
+            throw new NotSupportedException(reason);
+        }
+    }
+
+    /// <summary>The reason a driver version is refused, or null when it is accepted.</summary>
+    internal static string? Refusal(string? assemblyName, string? version)
+    {
         foreach (var (name, reason) in Refused)
         {
             if (string.Equals(assemblyName, name, StringComparison.OrdinalIgnoreCase))
             {
-                throw new NotSupportedException($"{name} is not supported by pengdows.crud: {reason}.");
+                return $"{name} is not supported by pengdows.crud: {reason}.";
             }
         }
 
         if (version == null || !SemanticVersion.TryParse(version, out var actual))
         {
-            return;
+            return null;
         }
 
         foreach (var (name, minimum, reason) in Minimums)
@@ -76,10 +85,11 @@ internal static class ProviderVersionRequirements
             if (string.Equals(assemblyName, name, StringComparison.OrdinalIgnoreCase)
                 && SemanticVersion.TryParse(minimum, out var required) && actual.CompareTo(required) < 0)
             {
-                throw new NotSupportedException(
-                    $"{name} {version} is not supported by pengdows.crud; {minimum} or later is required ({reason}).");
+                return $"{name} {version} is not supported by pengdows.crud; {minimum} or later is required ({reason}).";
             }
         }
+
+        return null;
     }
 
     /// <summary>

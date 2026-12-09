@@ -36,7 +36,7 @@ namespace pengdows.crud;
 /// </para>
 /// <para>
 /// <strong>Performance Note:</strong> For best cancellation support and performance,
-/// use containers obtained from <see cref="IDatabaseContext.CreateSqlContainer"/>.
+/// use containers obtained from <see cref="IExecutionContext.CreateSqlContainer"/>.
 /// </para>
 /// </remarks>
 public static class SqlContainerExtensions

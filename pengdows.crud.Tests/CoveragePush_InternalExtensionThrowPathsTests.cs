@@ -35,7 +35,7 @@ public class CoveragePush_InternalExtensionThrowPathsTests
     [Fact]
     public async System.Threading.Tasks.Task CloseAndDisposeConnectionAsync_NonProviderContext_Throws()
     {
-        var mockCtx = new Mock<IDatabaseContext>();
+        var mockCtx = new Mock<IExecutionContext>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await mockCtx.Object.CloseAndDisposeConnectionAsync(null));

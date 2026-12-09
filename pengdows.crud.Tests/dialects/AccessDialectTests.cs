@@ -31,7 +31,7 @@ public class AccessDialectTests
         return new AccessDialect(new fakeDbFactory(SupportedDatabase.Access), NullLogger<AccessDialect>.Instance);
     }
 
-    private static IDatabaseContext CreateContext()
+    private static IExecutionContext CreateContext()
     {
         return new DatabaseContext("Data Source=test;EmulatedProduct=Access", new fakeDbFactory(SupportedDatabase.Access));
     }
@@ -418,7 +418,9 @@ public class AccessDialectTests
     [Fact]
     public async Task ValuesInsideAccessRanges_AreExecuted()
     {
-        await using var context = CreateContext();
+        var factory = new fakeDbFactory(SupportedDatabase.Access);
+        factory.SetDefaultNonQueryResult(1);
+        await using var context = new DatabaseContext("Data Source=test;EmulatedProduct=Access", factory);
         await using var container = context.CreateSqlContainer("INSERT INTO t (a, b, c, d) VALUES (");
         var a = container.AddParameterWithValue("a", DbType.Date, new DateOnly(100, 1, 1));
         var b = container.AddParameterWithValue("b", DbType.Date, DateOnly.MaxValue);
@@ -428,17 +430,22 @@ public class AccessDialectTests
             .Append(", ").Append(container.MakeParameterName(c)).Append(", ").Append(container.MakeParameterName(d))
             .Append(')');
 
-        await container.ExecuteNonQueryAsync();
+        var rows = await container.ExecuteNonQueryAsync();
+
+        Assert.Equal(1, rows);
     }
 
     [Fact]
     public void TemplatePlaceholders_AtTheTypeDefaults_AreAccepted()
     {
         var d = CreateDialect();
-        d.CreateDbParameter("p", DbType.Date, DateOnly.MinValue);
-        d.CreateDbParameter("p", DbType.DateTime, DateTime.MinValue);
-        d.CreateDbParameter("p", DbType.DateTimeOffset, DateTimeOffset.MinValue);
-        d.CreateDbParameter("p", DbType.Time, TimeSpan.Zero);
+
+        // Access binds a date-only value as DateTime; the OleDbType.Date mapping is applied to that parameter.
+        Assert.Equal(DbType.DateTime, d.CreateDbParameter("p", DbType.Date, DateOnly.MinValue).DbType);
+        Assert.Equal(DbType.DateTime, d.CreateDbParameter("p", DbType.DateTime, DateTime.MinValue).DbType);
+        // Access has no DateTimeOffset parameter type; the dialect binds it as a DateTime.
+        Assert.Equal(DbType.DateTime, d.CreateDbParameter("p", DbType.DateTimeOffset, DateTimeOffset.MinValue).DbType);
+        Assert.Equal(DbType.Time, d.CreateDbParameter("p", DbType.Time, TimeSpan.Zero).DbType);
     }
     [Fact]
     public void NullInt64_IsBoundAsANullDouble()

@@ -110,7 +110,7 @@ public class TableGatewayAdditionalBranchTests : RealSqliteContextTestBase
         // Create a context whose commands fail (DbException) to trigger the null path in LoadOriginalAsync
         var dbException = ConnectionFailureHelper.CommonExceptions.CreateDbException("Simulated database error");
         await using var failing = ConnectionFailureHelper.CreateFailOnCommandContext(customException: dbException);
-        var helper = new TableGateway<BranchEntity, int>((IDatabaseContext)failing, AuditValueResolver);
+        var helper = new TableGateway<BranchEntity, int>((IExecutionContext)failing, AuditValueResolver);
         var e = new BranchEntity { Id = 1, Name = "x" };
         var ex = await Record.ExceptionAsync(() => helper.BuildUpdateAsync(e, true).AsTask());
         Assert.NotNull(ex);

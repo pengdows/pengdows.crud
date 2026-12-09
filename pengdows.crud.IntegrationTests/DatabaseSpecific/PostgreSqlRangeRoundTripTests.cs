@@ -32,7 +32,7 @@ public class PostgreSqlRangeRoundTripTests : DatabaseTestBase
         return base.GetSupportedProviders().Where(RangeProviders.Contains).ToArray();
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<RangeEntity>();
         await DropTableIfExistsAsync(context, "range_entity");
@@ -46,7 +46,7 @@ CREATE TABLE {table} (
         await container.ExecuteNonQueryAsync();
     }
 
-    private static async Task<bool> IsEmptyInDatabaseAsync(IDatabaseContext context, long id)
+    private static async Task<bool> IsEmptyInDatabaseAsync(IExecutionContext context, long id)
     {
         var table = IntegrationObjectNameHelper.Table(context, "range_entity");
         await using var sc = context.CreateSqlContainer(

@@ -24,7 +24,7 @@ public class IsolationBenchmarks
 {
     // Use FakeDb to isolate from external dependencies
     private string _connStr = "fake";
-    private IDatabaseContext _ctx = null!;
+    private IExecutionContext _ctx = null!;
     private TypeMapRegistry _map = null!;
     private TableGateway<Film, int> _filmHelper = null!;
 

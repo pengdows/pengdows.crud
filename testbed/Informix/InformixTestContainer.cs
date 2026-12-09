@@ -168,7 +168,7 @@ public class InformixTestContainer : TestContainer
         }
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
@@ -178,7 +178,7 @@ public class InformixTestContainer : TestContainer
         // CONFIRMED live: the developer image accepts about 24 concurrent sessions; the 25th fails
         // with -25571 "Cannot create a user thread". Size each pool (reader and writer) so a context,
         // plus a second one some tests open, stays below that; the governor queues the rest.
-        return Task.FromResult<IDatabaseContext>(new DatabaseContext(
+        return Task.FromResult<IExecutionContext>(new DatabaseContext(
             new pengdows.crud.configuration.DatabaseContextConfiguration
             {
                 ConnectionString = _connectionString,

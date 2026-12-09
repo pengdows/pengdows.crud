@@ -424,7 +424,7 @@ public class DialectAndTenantEdgeCaseTests
 
     private class StubContextFactory : IDatabaseContextFactory
     {
-        public IDatabaseContext Create(
+        public IExecutionContext Create(
             IDatabaseContextConfiguration configuration,
             DbProviderFactory factory,
             ILoggerFactory loggerFactory)
@@ -435,7 +435,7 @@ public class DialectAndTenantEdgeCaseTests
 
     private class ThrowingContextFactory : IDatabaseContextFactory
     {
-        public IDatabaseContext Create(
+        public IExecutionContext Create(
             IDatabaseContextConfiguration configuration,
             DbProviderFactory factory,
             ILoggerFactory loggerFactory)
@@ -811,17 +811,17 @@ public class DialectAndTenantEdgeCaseTests
         Assert.Null(ex);
     }
 
-    // Uses a Moq-backed IDatabaseContext instead of StubContextFactory's real DatabaseContext —
+    // Uses a Moq-backed IExecutionContext instead of StubContextFactory's real DatabaseContext —
     // the race under test is purely in the registry's own ConcurrentDictionary/cap-check logic,
     // not in DatabaseContext construction, so a cheap fake keeps this stress test fast.
     private class FastMockContextFactory : IDatabaseContextFactory
     {
-        public IDatabaseContext Create(
+        public IExecutionContext Create(
             IDatabaseContextConfiguration configuration,
             DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
-            return new Moq.Mock<IDatabaseContext>().Object;
+            return new Moq.Mock<IExecutionContext>().Object;
         }
     }
 
@@ -959,7 +959,7 @@ public class DialectAndTenantEdgeCaseTests
     /// </summary>
     private class ThrowingOnDisposeContextFactory : IDatabaseContextFactory
     {
-        public IDatabaseContext Create(
+        public IExecutionContext Create(
             IDatabaseContextConfiguration configuration,
             DbProviderFactory factory,
             ILoggerFactory loggerFactory)

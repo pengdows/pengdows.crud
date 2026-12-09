@@ -18,7 +18,7 @@ public static class ConnectionFailureHelper
     /// <summary>
     /// Creates a DatabaseContext with a connection that fails on open
     /// </summary>
-    public static IDatabaseContext CreateFailOnOpenContext(SupportedDatabase database = SupportedDatabase.Sqlite,
+    public static IExecutionContext CreateFailOnOpenContext(SupportedDatabase database = SupportedDatabase.Sqlite,
         Exception? customException = null)
     {
         var factory =
@@ -29,7 +29,7 @@ public static class ConnectionFailureHelper
     /// <summary>
     /// Creates a DatabaseContext with a connection that fails on command creation
     /// </summary>
-    public static IDatabaseContext CreateFailOnCommandContext(SupportedDatabase database = SupportedDatabase.Sqlite,
+    public static IExecutionContext CreateFailOnCommandContext(SupportedDatabase database = SupportedDatabase.Sqlite,
         Exception? customException = null)
     {
         var factory =
@@ -40,7 +40,7 @@ public static class ConnectionFailureHelper
     /// <summary>
     /// Creates a DatabaseContext with a connection that fails on transaction begin
     /// </summary>
-    public static IDatabaseContext CreateFailOnTransactionContext(SupportedDatabase database = SupportedDatabase.Sqlite,
+    public static IExecutionContext CreateFailOnTransactionContext(SupportedDatabase database = SupportedDatabase.Sqlite,
         Exception? customException = null)
     {
         var factory =
@@ -52,7 +52,7 @@ public static class ConnectionFailureHelper
     /// <summary>
     /// Creates a DatabaseContext with a connection that fails after N open operations
     /// </summary>
-    public static IDatabaseContext CreateFailAfterCountContext(int failAfterCount,
+    public static IExecutionContext CreateFailAfterCountContext(int failAfterCount,
         SupportedDatabase database = SupportedDatabase.Sqlite, Exception? customException = null)
     {
         var factory = fakeDbFactory.CreateFailingFactoryWithSkip(database, ConnectionFailureMode.FailAfterCount,
@@ -63,7 +63,7 @@ public static class ConnectionFailureHelper
     /// <summary>
     /// Creates a DatabaseContext with a pre-broken connection
     /// </summary>
-    public static IDatabaseContext CreateBrokenConnectionContext(SupportedDatabase database = SupportedDatabase.Sqlite)
+    public static IExecutionContext CreateBrokenConnectionContext(SupportedDatabase database = SupportedDatabase.Sqlite)
     {
         var factory = fakeDbFactory.CreateFailingFactoryWithSkip(database, ConnectionFailureMode.Broken);
         return new DatabaseContext($"Data Source=test;EmulatedProduct={database}", factory);

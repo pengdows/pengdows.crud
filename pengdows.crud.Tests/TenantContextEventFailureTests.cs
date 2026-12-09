@@ -38,7 +38,7 @@ public sealed class TenantContextEventFailureTests
     {
         public List<DatabaseContext> Created { get; } = new();
 
-        public IDatabaseContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
+        public IExecutionContext Create(IDatabaseContextConfiguration configuration, DbProviderFactory factory,
             ILoggerFactory loggerFactory)
         {
             var context = new DatabaseContext(configuration, factory, loggerFactory);
@@ -85,7 +85,7 @@ public sealed class TenantContextEventFailureTests
     }
 
     private static (TenantContextRegistry Registry, ListLoggerProvider Logs, LoggerFactory LoggerFactory)
-        RegistryWithEntry(IDatabaseContext context)
+        RegistryWithEntry(IExecutionContext context)
     {
         var logs = new ListLoggerProvider();
         var loggerFactory = new LoggerFactory(new[] { logs });
@@ -114,7 +114,7 @@ public sealed class TenantContextEventFailureTests
     [Fact]
     public async Task ContextRemovedHandlerThrows_OnInvalidate_IsLoggedNotUnhandled()
     {
-        var (registry, logs, loggerFactory) = RegistryWithEntry(Mock.Of<IDatabaseContext>());
+        var (registry, logs, loggerFactory) = RegistryWithEntry(Mock.Of<IExecutionContext>());
         using var _ = loggerFactory;
         registry.ContextRemoved += _ => throw new InvalidOperationException("removed handler");
 
@@ -129,12 +129,12 @@ public sealed class TenantContextEventFailureTests
     [InlineData(true)]
     public async Task Shutdown_ContextDisposeThrows_ContextRemovedStillRaised(bool viaAsync)
     {
-        var context = new Mock<IDatabaseContext>();
+        var context = new Mock<IExecutionContext>();
         context.Setup(c => c.Dispose()).Throws(new InvalidOperationException("dispose failed"));
         context.Setup(c => c.DisposeAsync()).Throws(new InvalidOperationException("dispose failed"));
         var (registry, logs, loggerFactory) = RegistryWithEntry(context.Object);
         using var _ = loggerFactory;
-        var removed = new ConcurrentBag<IDatabaseContext>();
+        var removed = new ConcurrentBag<IExecutionContext>();
         registry.ContextRemoved += c => removed.Add(c);
 
         if (viaAsync)
@@ -156,7 +156,7 @@ public sealed class TenantContextEventFailureTests
     [InlineData(true)]
     public async Task Shutdown_ContextRemovedHandlerThrows_IsLoggedAsAHandlerFailure(bool viaAsync)
     {
-        var (registry, logs, loggerFactory) = RegistryWithEntry(Mock.Of<IDatabaseContext>());
+        var (registry, logs, loggerFactory) = RegistryWithEntry(Mock.Of<IExecutionContext>());
         using var _ = loggerFactory;
         registry.ContextRemoved += _ => throw new InvalidOperationException("removed handler");
 

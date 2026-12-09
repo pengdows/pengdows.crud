@@ -81,7 +81,7 @@ public partial class PrimaryKeyTableGateway<TEntity> :
     /// Throws <see cref="InvalidOperationException"/> when the entity has no <c>[PrimaryKey]</c>.
     /// </summary>
     public PrimaryKeyTableGateway(
-        IDatabaseContext databaseContext,
+        IExecutionContext databaseContext,
         IAuditValueResolver? auditValueResolver = null,
         EnumParseFailureMode enumParseBehavior = EnumParseFailureMode.Throw,
         ILogger? logger = null)
@@ -288,7 +288,7 @@ public partial class PrimaryKeyTableGateway<TEntity> :
     // =========================================================================
 
     /// <inheritdoc/>
-    public ISqlContainer BuildCreate(TEntity entity, IDatabaseContext? context = null)
+    public ISqlContainer BuildCreate(TEntity entity, IExecutionContext? context = null)
     {
         if (entity == null)
         {
@@ -316,7 +316,7 @@ public partial class PrimaryKeyTableGateway<TEntity> :
     public ValueTask<bool> CreateAsync(TEntity entity) => CreateAsync(entity, null, CancellationToken.None);
 
     /// <inheritdoc/>
-    public async ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null,
+    public async ValueTask<bool> CreateAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (entity == null)
@@ -348,7 +348,7 @@ public partial class PrimaryKeyTableGateway<TEntity> :
     // =========================================================================
 
     /// <inheritdoc/>
-    public async ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IDatabaseContext? context = null,
+    public async ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         if (objectToRetrieve == null)

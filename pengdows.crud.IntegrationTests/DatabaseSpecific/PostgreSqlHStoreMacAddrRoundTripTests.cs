@@ -25,7 +25,7 @@ public sealed class PostgreSqlHStoreMacAddrRoundTripTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(p => p == SupportedDatabase.PostgreSql).ToArray();
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await using (var extension = context.CreateSqlContainer("CREATE EXTENSION IF NOT EXISTS hstore"))
         {

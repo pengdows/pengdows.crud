@@ -69,17 +69,27 @@ public class AuditFieldNumericUserIdTests : SqlLiteContextTestBase
     #endregion
 
     [Fact]
-    public void Register_IntUserAuditEntity_DoesNotThrow()
+    public void Register_IntUserAuditEntity_ClassifiesIntAuditColumns()
     {
-        // Validate that registration accepts int CreatedBy/LastUpdatedBy
+        // Registration accepts int CreatedBy/LastUpdatedBy and marks them as audit columns
         TypeMap.Register<IntUserAuditEntity>();
+        var info = TypeMap.GetTableInfo<IntUserAuditEntity>();
+
+        Assert.True(info.Columns["CreatedBy"].IsCreatedBy);
+        Assert.True(info.Columns["LastUpdatedBy"].IsLastUpdatedBy);
+        Assert.True(info.HasAuditColumns);
     }
 
     [Fact]
-    public void Register_LongUserAuditEntity_DoesNotThrow()
+    public void Register_LongUserAuditEntity_ClassifiesLongAuditColumns()
     {
-        // Validate that registration accepts long CreatedBy/LastUpdatedBy
+        // Registration accepts long CreatedBy/LastUpdatedBy and marks them as audit columns
         TypeMap.Register<LongUserAuditEntity>();
+        var info = TypeMap.GetTableInfo<LongUserAuditEntity>();
+
+        Assert.True(info.Columns["CreatedBy"].IsCreatedBy);
+        Assert.True(info.Columns["LastUpdatedBy"].IsLastUpdatedBy);
+        Assert.True(info.HasAuditColumns);
     }
 
     [Fact]

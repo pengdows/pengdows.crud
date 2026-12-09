@@ -46,12 +46,12 @@ namespace pengdows.crud.Tests;
 [Collection("SqliteSerial")]
 public class TableGatewayBatchTests : IAsyncLifetime
 {
-    private readonly IDatabaseContext _sqliteContext;
-    private readonly IDatabaseContext _pgContext;
-    private readonly IDatabaseContext _mysqlContext;
-    private readonly IDatabaseContext _sqlServerContext;
-    private readonly IDatabaseContext _snowflakeContext;
-    private readonly IDatabaseContext _oracleContext;
+    private readonly IExecutionContext _sqliteContext;
+    private readonly IExecutionContext _pgContext;
+    private readonly IExecutionContext _mysqlContext;
+    private readonly IExecutionContext _sqlServerContext;
+    private readonly IExecutionContext _snowflakeContext;
+    private readonly IExecutionContext _oracleContext;
     private readonly TypeMapRegistry _typeMap;
     private readonly IAuditValueResolver _audit;
 
@@ -1176,7 +1176,7 @@ public class TableGatewayBatchTests : IAsyncLifetime
         public string LastUpdatedBy { get; set; } = string.Empty;
     }
 
-    private sealed class RecordingBatchContext : IDatabaseContext, IInternalConnectionProvider, ITypeMapAccessor
+    private sealed class RecordingBatchContext : IExecutionContext, IInternalConnectionProvider, ITypeMapAccessor
     {
         private readonly DatabaseContext _context;
 
@@ -1423,7 +1423,7 @@ public class TableGatewayBatchTests : IAsyncLifetime
         public void Clear() => _inner.Clear();
         public string WrapForStoredProc(ExecutionType executionType, bool includeParameters = true, bool captureReturn = false) => _inner.WrapForStoredProc(executionType, includeParameters, captureReturn);
         public ISqlContainer Clone() => new TrackingSqlContainer(_inner.Clone());
-        public ISqlContainer Clone(IDatabaseContext? context) => new TrackingSqlContainer(_inner.Clone(context));
+        public ISqlContainer Clone(IExecutionContext? context) => new TrackingSqlContainer(_inner.Clone(context));
 
         public void Dispose()
         {

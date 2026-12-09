@@ -32,7 +32,7 @@ public class SqliteConcurrencyBenchmark
     private string _connectionString = string.Empty;
 
     // pengdows.crud context
-    private IDatabaseContext _pengdowsContext = null!;
+    private IExecutionContext _pengdowsContext = null!;
     private TableGateway<TestEntity, int> _pengdowsGateway = null!;
     private int _pengdowsInsertCounter = 0;
 

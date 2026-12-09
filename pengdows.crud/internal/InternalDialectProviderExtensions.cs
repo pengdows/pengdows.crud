@@ -4,11 +4,11 @@ namespace pengdows.crud;
 
 internal static class InternalDialectProviderExtensions
 {
-    internal static ISqlDialect GetDialect(this IDatabaseContext context)
+    internal static ISqlDialect GetDialect(this IExecutionContext context)
     {
         if (context.Dialect == null)
         {
-            throw new InvalidOperationException("IDatabaseContext must expose a non-null Dialect.");
+            throw new InvalidOperationException("IExecutionContext must expose a non-null Dialect.");
         }
 
         return context.Dialect;

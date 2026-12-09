@@ -165,7 +165,7 @@ public class TableGatewayNegativeTests : SqlLiteContextTestBase
         await container.ExecuteNonQueryAsync();
     }
 
-    private async Task BuildNoAuditTableReal(IDatabaseContext context)
+    private async Task BuildNoAuditTableReal(IExecutionContext context)
     {
         var qp = context.QuotePrefix;
         var qs = context.QuoteSuffix;

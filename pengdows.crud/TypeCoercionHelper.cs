@@ -12,10 +12,10 @@
 //   * Date/time conversions (DateOnly, TimeOnly, DateTimeOffset)
 //   * Guid from byte[] (for providers that return Guid as 16-byte array)
 //   * Numeric type conversions (respecting precision/overflow)
-// - pengdows.crud.types.coercion.ConverterResolution.ResolveCoercer() — plan-build-time factory that returns a single delegate
-//   for a given column.  Dispatches once to the correct path (enum, JSON,
-//   DateTime, DateTimeOffset, registered IDbCoercion, or full Coerce fallback)
-//   so that subsequent per-row calls skip all dispatch logic.
+// - Coerce() and the per-field delegates from ConverterResolution.ResolveCoercer() run the same pipeline, CoerceCore.
+//   ResolveCoercer decides the enum and assignable cases once and looks up the registered IDbCoercion once, so
+//   per-row calls skip that dispatch.
+// - Compiled type-pair converters (the final step) are in types/coercion/CompiledConverters.cs.
 // - GetJsonText() serializes objects to JSON strings for storage.
 // - Handles provider-specific quirks:
 //   * Some return TimeSpan as string
@@ -123,10 +123,18 @@ internal static class TypeCoercionHelper
             return EnumCoercion.CoerceEnum(value!, enumType, EnumParseFailureMode.Throw, targetType);
         }
 
-        return CoerceCore(value!, sourceType, targetType, options);
+        return CoerceCore(value!, sourceType, targetType, options, registered: null, lookUpRegistered: true);
     }
 
-    private static object? CoerceCore(object value, Type sourceType, Type targetType, TypeCoercionOptions options)
+    /// <summary>
+    /// The one conversion pipeline behind <see cref="Coerce"/> and the per-field delegates from
+    /// <c>ConverterResolution.ResolveCoercer</c>. The registered coercion for the target type is either looked up here,
+    /// at the registry step (<paramref name="lookUpRegistered"/>: <see cref="Coerce"/>, so values that never reach that
+    /// step pay no lookup), or passed in already looked up at plan time (<paramref name="registered"/>: a per-field
+    /// delegate).
+    /// </summary>
+    internal static object? CoerceCore(object value, Type sourceType, Type targetType, TypeCoercionOptions options,
+        types.coercion.IDbCoercion? registered, bool lookUpRegistered)
     {
         var underlyingTarget = Nullable.GetUnderlyingType(targetType) ?? targetType;
 
@@ -198,12 +206,18 @@ internal static class TypeCoercionHelper
             return pengdows.crud.types.coercion.BinaryCoercion.GuidBytes(guidSource, options.GuidBytesBigEndian);
         }
 
-        // Primary path: Use unified CoercionRegistry system for other types
-        var dbValue = new types.coercion.DbValue(value, sourceType);
-        if (types.coercion.CoercionRegistry.Shared.TryRead(dbValue, underlyingTarget, out var coercedValue,
-                options.Provider))
+        // Primary path: the coercion registered for this type. A decline falls through to the remaining steps, the same
+        // way for every caller.
+        var coercion = lookUpRegistered
+            ? types.coercion.CoercionRegistry.Shared.GetCoercion(underlyingTarget, options.Provider)
+            : registered;
+        if (coercion != null)
         {
-            return coercedValue;
+            var dbValue = new types.coercion.DbValue(value, sourceType);
+            if (coercion.TryRead(in dbValue, underlyingTarget, out var coercedValue))
+            {
+                return coercedValue;
+            }
         }
 
         // Fallback: char[] to string conversion (not in coercion registry)
@@ -262,7 +276,7 @@ internal static class TypeCoercionHelper
         // Final fallback: Use cached compiled converter for better performance
         try
         {
-            return pengdows.crud.types.coercion.ConverterResolution.ConvertWithCache(value, underlyingTarget);
+            return pengdows.crud.types.coercion.CompiledConverters.ConvertWithCache(value, underlyingTarget);
         }
         catch (InvalidCastException)
         {

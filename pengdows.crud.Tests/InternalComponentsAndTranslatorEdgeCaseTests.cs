@@ -27,7 +27,7 @@ public class InternalComponentsAndTranslatorEdgeCaseTests
     [Fact]
     public void AssertIsReadConnection_WriteOnlyMockContext_Throws()
     {
-        var mockCtx = new Mock<IDatabaseContext>();
+        var mockCtx = new Mock<IExecutionContext>();
         mockCtx.Setup(c => c.ReadWriteMode).Returns(ReadWriteMode.WriteOnly);
         mockCtx.Setup(c => c.IsReadOnlyConnection).Returns(false);
 

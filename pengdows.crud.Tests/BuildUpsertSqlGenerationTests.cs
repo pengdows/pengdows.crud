@@ -275,7 +275,7 @@ public class BuildUpsertSqlGenerationTests : SqlLiteContextTestBase
         Assert.False(sql.EndsWith(";", StringComparison.Ordinal));
     }
 
-    private static string BuildInsertColumns(IDatabaseContext context)
+    private static string BuildInsertColumns(IExecutionContext context)
     {
         return string.Join(", ", new[]
         {
@@ -346,7 +346,7 @@ public class BuildUpsertSqlGenerationTests : SqlLiteContextTestBase
         public int Version { get; set; }
     }
 
-    private static string BuildConflictUpdateSet(IDatabaseContext context, ISqlDialect dialect)
+    private static string BuildConflictUpdateSet(IExecutionContext context, ISqlDialect dialect)
     {
         var wrappedName = context.WrapObjectName("Name");
         var wrappedVersion = context.WrapObjectName("Version");
@@ -361,7 +361,7 @@ public class BuildUpsertSqlGenerationTests : SqlLiteContextTestBase
                $"{wrappedVersion} = {target}{wrappedVersion} + 1";
     }
 
-    private static string BuildMergeUpdateSet(IDatabaseContext context, ISqlDialect dialect)
+    private static string BuildMergeUpdateSet(IExecutionContext context, ISqlDialect dialect)
     {
         var targetPrefix = dialect.MergeUpdateRequiresTargetAlias ? "t." : "";
         var wrappedName = context.WrapObjectName("Name");

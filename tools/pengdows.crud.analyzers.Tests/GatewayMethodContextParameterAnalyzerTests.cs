@@ -13,12 +13,12 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
                 Task<ITransactionContext> BeginTransactionAsync();
             }
 
-            public interface ITransactionContext : IDatabaseContext, IAsyncDisposable
+            public interface ITransactionContext : IExecutionContext, IAsyncDisposable
             {
                 Task CommitAsync();
                 Task RollbackAsync();
@@ -26,7 +26,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
                 protected Task<TEntity?> RetrieveOneAsync(TId id) => throw new System.NotImplementedException();
                 protected Task<int> UpdateAsync(TEntity entity) => throw new System.NotImplementedException();
             }
@@ -67,14 +67,14 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                protected Task<TEntity?> RetrieveOneAsync(TId id, IDatabaseContext context) => throw new System.NotImplementedException();
-                protected Task<int> UpdateAsync(TEntity entity, IDatabaseContext context) => throw new System.NotImplementedException();
+                protected Task<TEntity?> RetrieveOneAsync(TId id, IExecutionContext context) => throw new System.NotImplementedException();
+                protected Task<int> UpdateAsync(TEntity entity, IExecutionContext context) => throw new System.NotImplementedException();
             }
 
             public sealed class Order
@@ -83,7 +83,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task CancelOrderAsync(long orderId, IDatabaseContext? context = null)
+                public async Task CancelOrderAsync(long orderId, IExecutionContext? context = null)
                 {
                     var ctx = context ?? Context;
                     var order = await RetrieveOneAsync(orderId, ctx);
@@ -144,14 +144,14 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
-                protected Task<TEntity?> RetrieveOneAsync(TId id, IDatabaseContext context) => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
+                protected Task<TEntity?> RetrieveOneAsync(TId id, IExecutionContext context) => throw new System.NotImplementedException();
             }
 
             public sealed class Order
@@ -160,7 +160,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task CancelOrderAsync(long orderId, IDatabaseContext? context = null)
+                public async Task CancelOrderAsync(long orderId, IExecutionContext? context = null)
                 {
                     await RetrieveOneAsync(orderId, context!);
                 }
@@ -182,13 +182,13 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
                 protected Task<TEntity?> RetrieveOneAsync(TId id) => throw new System.NotImplementedException();
             }
 
@@ -198,7 +198,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task<Order?> GetOrderAsync(long orderId, IDatabaseContext? context = null)
+                public async Task<Order?> GetOrderAsync(long orderId, IExecutionContext? context = null)
                 {
                     // context is accepted but not forwarded — any transaction is silently ignored
                     return await RetrieveOneAsync(orderId);
@@ -221,7 +221,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
@@ -231,8 +231,8 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
-                protected ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext context) => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
+                protected ISqlContainer BuildBaseRetrieve(string alias, IExecutionContext context) => throw new System.NotImplementedException();
                 protected Task<List<TEntity>> LoadListAsync(ISqlContainer container) => throw new System.NotImplementedException();
             }
 
@@ -242,7 +242,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task<List<Order>> GetActiveOrdersAsync(IDatabaseContext? context = null)
+                public async Task<List<Order>> GetActiveOrdersAsync(IExecutionContext? context = null)
                 {
                     var ctx = context ?? Context;
                     var sc = BuildBaseRetrieve("o", ctx);
@@ -265,14 +265,14 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
-                protected Task<TEntity?> RetrieveOneAsync(TId id, IDatabaseContext context) => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
+                protected Task<TEntity?> RetrieveOneAsync(TId id, IExecutionContext context) => throw new System.NotImplementedException();
             }
 
             public sealed class Order
@@ -281,7 +281,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task CancelOrderAsync(long orderId, IDatabaseContext? context = null)
+                public async Task CancelOrderAsync(long orderId, IExecutionContext? context = null)
                 {
                     var ctx = context ?? Context;
                     await RetrieveOneAsync(orderId, Context);
@@ -304,7 +304,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
@@ -314,8 +314,8 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
-                protected ISqlContainer BuildDelete(TId id, IDatabaseContext context) => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
+                protected ISqlContainer BuildDelete(TId id, IExecutionContext context) => throw new System.NotImplementedException();
                 protected Task<int> ExecuteNonQueryAsync(ISqlContainer container) => throw new System.NotImplementedException();
             }
 
@@ -325,7 +325,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task<int> DeleteOrderAsync(long id, IDatabaseContext? context = null)
+                public async Task<int> DeleteOrderAsync(long id, IExecutionContext? context = null)
                 {
                     var ctx = context ?? Context;
                     var sc = BuildDelete(id, ctx);
@@ -349,14 +349,14 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                private IDatabaseContext _context = null!;
-                protected Task<TEntity?> RetrieveOneAsync(TId id, IDatabaseContext context) => throw new System.NotImplementedException();
+                private IExecutionContext _context = null!;
+                protected Task<TEntity?> RetrieveOneAsync(TId id, IExecutionContext context) => throw new System.NotImplementedException();
             }
 
             public sealed class Order
@@ -365,7 +365,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task<Order?> GetOrderAsync(long id, IDatabaseContext? context = null)
+                public async Task<Order?> GetOrderAsync(long id, IExecutionContext? context = null)
                 {
                     var ctx = context ?? _context;
                     return await RetrieveOneAsync(id, ctx);
@@ -390,14 +390,14 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
-                protected Task<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context, CancellationToken ct)
+                protected IExecutionContext Context => throw new System.NotImplementedException();
+                protected Task<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context, CancellationToken ct)
                     => throw new System.NotImplementedException();
             }
 
@@ -407,7 +407,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public Task<int> CreateAsync(IReadOnlyList<Order> entities, IDatabaseContext? context = null, CancellationToken ct = default)
+                public Task<int> CreateAsync(IReadOnlyList<Order> entities, IExecutionContext? context = null, CancellationToken ct = default)
                     => BatchCreateAsync(entities, context, ct);
             }
             """;
@@ -427,7 +427,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
                 ISqlContainer CreateSqlContainer(string query);
             }
@@ -438,7 +438,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
                 protected Task<T> ExecuteScalarRequiredAsync<T>(ISqlContainer sc) => throw new System.NotImplementedException();
             }
 
@@ -448,7 +448,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task<long> GetNextSequenceAsync(IDatabaseContext? context = null)
+                public async Task<long> GetNextSequenceAsync(IExecutionContext? context = null)
                 {
                     var ctx = context ?? Context;
                     var sc = ctx.CreateSqlContainer("SELECT nextval('seq')");
@@ -471,13 +471,13 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
                 protected Task<long> CountAllAsync() => throw new System.NotImplementedException();
             }
 
@@ -508,14 +508,14 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             namespace Sample;
 
-            public interface IDatabaseContext
+            public interface IExecutionContext
             {
             }
 
             public class TableGateway<TEntity, TId>
             {
-                protected IDatabaseContext Context => throw new System.NotImplementedException();
-                protected Task<long> CountAllAsync(IDatabaseContext context) => throw new System.NotImplementedException();
+                protected IExecutionContext Context => throw new System.NotImplementedException();
+                protected Task<long> CountAllAsync(IExecutionContext context) => throw new System.NotImplementedException();
             }
 
             public sealed class Order
@@ -524,7 +524,7 @@ public sealed class GatewayMethodContextParameterAnalyzerTests
 
             public sealed class OrderGateway : TableGateway<Order, long>
             {
-                public async Task<long> GetTotalAsync(IDatabaseContext? context = null)
+                public async Task<long> GetTotalAsync(IExecutionContext? context = null)
                 {
                     var ctx = context ?? Context;
                     return await CountAllAsync(ctx);

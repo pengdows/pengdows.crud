@@ -24,7 +24,7 @@ namespace pengdows.crud.Tests;
 public class SqlDialectBaseMethodEdgeCaseTests
 {
     // SQLite uses base SqlDialect implementation for BuildBatchInsertSql and BuildBatchUpdateSql.
-    private static IDatabaseContext CreateSqliteContext()
+    private static IExecutionContext CreateSqliteContext()
     {
         return new DatabaseContext(
             "Data Source=:memory:;EmulatedProduct=Sqlite",

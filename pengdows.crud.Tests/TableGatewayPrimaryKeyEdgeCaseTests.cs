@@ -62,7 +62,7 @@ public class TableGatewayPrimaryKeyEdgeCaseTests
     // Helpers
     // -------------------------------------------------------------------------
 
-    private static IDatabaseContext MakeContext(SupportedDatabase db = SupportedDatabase.Sqlite)
+    private static IExecutionContext MakeContext(SupportedDatabase db = SupportedDatabase.Sqlite)
     {
         var factory = new fakeDbFactory(db);
         factory.EnableDataPersistence = true;

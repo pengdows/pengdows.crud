@@ -5,7 +5,7 @@ structure:
 
 ```csharp
 ISqlContainer Clone();                          // rebind against the same context/dialect
-ISqlContainer Clone(IDatabaseContext? context);  // rebind against a different context/dialect
+ISqlContainer Clone(IExecutionContext? context);  // rebind against a different context/dialect
 ```
 
 This is the mechanism behind two patterns the rest of the library depends on: cheap re-execution
@@ -96,7 +96,7 @@ Cloning against a `TransactionContext` works the same way — `context.GetDialec
 transaction's own dialect, and the clone's connection acquisition, once executed, goes through the
 transaction's pinned connection like any other container created against it. `Clone_WithTransactionContext_UsesTransactionDialect`
 covers this. There is nothing transaction-specific about `Clone` itself; the transaction-vs-context
-distinction is handled the same way it is for any other `ISqlContainer` — by which `IDatabaseContext`
+distinction is handled the same way it is for any other `ISqlContainer` — by which `IExecutionContext`
 (ordinary context or `TransactionContext`) you pass in.
 
 ## Disposal

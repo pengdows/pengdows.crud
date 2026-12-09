@@ -9,7 +9,7 @@ DI wiring, request-time usage), see [`multitenancy.md`](./multitenancy.md).
 
 A tenant identifier does not select a row filter, a schema, or a connection-string fragment
 applied on top of shared infrastructure. It selects a complete, independently governed
-`IDatabaseContext` — its own dialect, its own connection pool (`PoolGovernor` instances for
+`IExecutionContext` — its own dialect, its own connection pool (`PoolGovernor` instances for
 reader and writer are per-`DatabaseContext` instance fields, never shared or static across
 contexts), its own admission control, and its own metrics collector. Two tenants can run against
 different database products, different server versions, and different `DbMode`s, because nothing
@@ -21,11 +21,11 @@ This distinction matters for anyone evaluating the isolation guarantee:
 
 | Library-enforced | Deployment/caller responsibility |
 |---|---|
-| Each tenant's `IDatabaseContext` has independent, non-shared `PoolGovernor` instances — one tenant's connection saturation cannot consume another tenant's admission slots. | **Database-per-tenant is a convention the library assumes, not one it verifies.** Nothing in `TenantContextRegistry`/`TenantConnectionResolver` checks that tenant A's and tenant B's connection strings point at physically distinct databases. If two tenant configurations point at the same database, the library isolates the *connections/admission*, not the *data* — that's an operator configuration error, not something the library detects or prevents. |
-| One context per tenant identifier is created and cached (`ConcurrentDictionary<string, TenantContextEntry>`, each entry wrapping a `Lazy<Task<IDatabaseContext>>` with `LazyThreadSafetyMode.ExecutionAndPublication` — the factory runs at most once per key even under concurrent first access, whether the racing callers are `GetContext`, `GetContextAsync`, `AcquireLease`, `AcquireLeaseAsync`, or any mix). | **Tenant identity itself must be trusted before it reaches the registry.** `GetContext(tenant)` does not authenticate anything; it is a lookup key. Resolving `tenant` from validated authentication/authorization state upstream is the caller's job. |
+| Each tenant's `IExecutionContext` has independent, non-shared `PoolGovernor` instances — one tenant's connection saturation cannot consume another tenant's admission slots. | **Database-per-tenant is a convention the library assumes, not one it verifies.** Nothing in `TenantContextRegistry`/`TenantConnectionResolver` checks that tenant A's and tenant B's connection strings point at physically distinct databases. If two tenant configurations point at the same database, the library isolates the *connections/admission*, not the *data* — that's an operator configuration error, not something the library detects or prevents. |
+| One context per tenant identifier is created and cached (`ConcurrentDictionary<string, TenantContextEntry>`, each entry wrapping a `Lazy<Task<IExecutionContext>>` with `LazyThreadSafetyMode.ExecutionAndPublication` — the factory runs at most once per key even under concurrent first access, whether the racing callers are `GetContext`, `GetContextAsync`, `AcquireLease`, `AcquireLeaseAsync`, or any mix). | **Tenant identity itself must be trusted before it reaches the registry.** `GetContext(tenant)` does not authenticate anything; it is a lookup key. Resolving `tenant` from validated authentication/authorization state upstream is the caller's job. |
 | Tenant-ID comparison is case-insensitive (`StringComparer.OrdinalIgnoreCase`) end to end — `TenantConnectionResolver`'s configuration dictionary and `TenantContextRegistry`'s context cache use the same comparer, so `"acme"` and `"ACME"` always resolve to exactly one cached context, never two independently governed ones (fixed as CORE-009; this is not an accidental convenience, it's an invariant relied on to prevent duplicate-context/cardinality-evasion bugs). | No other normalization (trimming, casing conventions beyond ordinal case-insensitivity, Unicode normalization) is applied to the tenant identifier. Two strings that differ only by leading/trailing whitespace, for example, are treated as different tenants. |
 | An optional `maxTenantCount` cap (a `TenantContextRegistry` constructor argument; `AddMultiTenancy` passes `MultiTenantOptions.MaxTenantCount` (`MultiTenant:MaxTenantCount`) to it, `null` meaning unbounded — see [`multitenancy.md`](./multitenancy.md#tenant-cardinality-maxtenantcount)) is enforced atomically against concurrent admission of *different* new tenants — the count-check and dictionary-add happen under one lock, so two threads racing to admit two different new tenants cannot both slip past the check. | Choosing and sizing the cap for the deployment's actual tenant cardinality; the library defaults to unbounded. |
-| Object identity *is* tenant identity for lifecycle events — `ContextCreated`/`ContextRemoved` pass the `IDatabaseContext` instance itself, nothing else (see CORE-011's resolution: this is a deliberate architectural decision, not a missing feature — there is no separate tenant-ID field threaded through the API for a subscriber to correlate against). | A subscriber that needs a human-readable tenant label must derive or capture it itself (e.g. from the same call site that invoked `GetContext(tenantId)`), since the event does not supply one. |
+| Object identity *is* tenant identity for lifecycle events — `ContextCreated`/`ContextRemoved` pass the `IExecutionContext` instance itself, nothing else (see CORE-011's resolution: this is a deliberate architectural decision, not a missing feature — there is no separate tenant-ID field threaded through the API for a subscriber to correlate against). | A subscriber that needs a human-readable tenant label must derive or capture it itself (e.g. from the same call site that invoked `GetContext(tenantId)`), since the event does not supply one. |
 | Each `DatabaseContext`'s own operational logging (connection lifecycle, dialect detection, session settings, etc.) uses the `ILoggerFactory` passed to *that* context's constructor (or `IDatabaseContextFactory.Create`), so per-tenant sinks/scopes work correctly for everything the context itself logs. | **`TypeCoercionHelper`'s diagnostic logging is process-wide, not per-tenant.** It's an `internal static` utility with one static `Logger`, assigned by the first `DatabaseContext` to initialize in the process (`TypeCoercionHelper.SetLoggerIfUnset` adopts a logger only while it is still the default `NullLogger`, via `Interlocked.CompareExchange`, so contexts created at the same instant race but exactly one wins). In a deployment with distinct per-tenant `ILoggerFactory` instances, every tenant *except* the first one to construct has its type-coercion warnings/errors logged through the *first* tenant's logger — misattributed, not lost. If per-tenant attribution of coercion diagnostics specifically matters, don't rely on this logger for it. |
 
 ## Context disposal: application shutdown, or live rotation via leases
@@ -57,7 +57,7 @@ the registry itself:
    leases) — via `TenantContextRegistry.ScheduleDisposeEntry`, which dispatches the actual
    `context.Dispose()` call onto the thread pool rather than running it inline on the invalidating
    caller's thread. This is deliberate, not an incidental implementation detail:
-   `IDatabaseContext.Dispose()` can itself block synchronously (its own pool-governor drain wait,
+   `IExecutionContext.Dispose()` can itself block synchronously (its own pool-governor drain wait,
    bounded by `PoolAcquireTimeout` — see [`ownership-and-shutdown.md`](./ownership-and-shutdown.md)),
    and running that inline would make whichever thread happens to call `Invalidate`/release the
    last lease a synchronous-blocking passenger on it.
@@ -76,7 +76,7 @@ disposal races a concurrent `GetContext`/`AcquireLease` call that is still in th
 *constructing* a new context for that same tenant, the registry does not leak an orphaned,
 untracked context: the entry's own disposal path (`ScheduleDisposeEntry` for `Invalidate`, a
 background shutdown work item for registry disposal) blocks on that same
-`Lazy<Task<IDatabaseContext>>` off the caller's thread and disposes the result once construction
+`Lazy<Task<IExecutionContext>>` off the caller's thread and disposes the result once construction
 completes. What is *not* guaranteed is the racing bare-reference caller's outcome: `GetContext`
 does not re-verify its entry after construction, so it can be handed the context that is about to
 be (or already has been) disposed by that path. Callers that need a usable context across such a
@@ -86,7 +86,7 @@ The registry-disposal variant is covered by `TenantTests.cs`
 
 **Concurrent callers racing to construct the same new tenant (true single-flight).**
 `GetContext` and `AcquireLease` both resolve through the same `TenantContextEntry.LazyContext` — a
-`Lazy<Task<IDatabaseContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`. The factory runs
+`Lazy<Task<IExecutionContext>>` under `LazyThreadSafetyMode.ExecutionAndPublication`. The factory runs
 exactly once per tenant generation, and every racing caller blocks on that one construction and
 receives the same instance — the underlying connection/dialect-detection work is never duplicated
 and there is no "loser" whose redundant context has to be discarded. A faulted construction is
@@ -98,7 +98,7 @@ driving `AcquireLease` at high fan-out).
 
 **Lookup racing invalidation (closed via `AcquireLease`).** The bare-reference method
 (`GetContext`) still carries the original, narrower gap: a caller that hits
-the fast, already-cached path and receives a live `IDatabaseContext` reference has no protection
+the fast, already-cached path and receives a live `IExecutionContext` reference has no protection
 against a concurrent `Invalidate`/`Dispose()` disposing that exact context immediately afterward —
 inherent to handing out a bare object reference with no refcount. **This is now closed for callers
 who need the guarantee**, via a lease: `TenantContextEntry` carries a CAS-based lease refcount
@@ -134,7 +134,7 @@ tenant context the registry created is left undisposed.
 
 **Two callers racing to construct the same new tenant.** Every entry point (`GetContext`,
 `GetContextAsync`, `AcquireLease`, `AcquireLeaseAsync`) goes through one cache entry per tenant that
-holds a `Lazy<Task<IDatabaseContext>>`; the factory runs exactly once, whichever entry point admits
+holds a `Lazy<Task<IExecutionContext>>`; the factory runs exactly once, whichever entry point admits
 the tenant, and every racer observes the same context. Synchronous admission builds synchronously,
 asynchronous admission through `IDatabaseContextFactory.CreateAsync`, so a synchronous caller never
 waits on sync-over-async it started. The shared construction never carries a caller's

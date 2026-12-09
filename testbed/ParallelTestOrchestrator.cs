@@ -172,7 +172,7 @@ public class ParallelTestOrchestrator
             ConfiguredStartupWeightSeconds = config.StartupWeightSeconds
         };
 
-        IDatabaseContext? dbContext = null;
+        IExecutionContext? dbContext = null;
         try
         {
             Console.WriteLine($"[{config.ContainerName}] Starting container...");
@@ -321,7 +321,7 @@ public class ParallelTestOrchestrator
     {
         var configurations = new List<TestConfiguration>();
 
-        void AddLocal(string provider, Func<ITestContainer> container, Func<IDatabaseContext, IServiceProvider, TestProvider> factory, int weight)
+        void AddLocal(string provider, Func<ITestContainer> container, Func<IExecutionContext, IServiceProvider, TestProvider> factory, int weight)
         {
             configurations.Add(new TestConfiguration
             {
@@ -330,13 +330,13 @@ public class ParallelTestOrchestrator
             });
         }
 
-        void AddDocker(string provider, int weight, Func<string, ITestContainer> containerFactory, Func<IDatabaseContext, IServiceProvider, TestProvider> factory)
+        void AddDocker(string provider, int weight, Func<string, ITestContainer> containerFactory, Func<IExecutionContext, IServiceProvider, TestProvider> factory)
             => AddDockerWithContainer(provider, weight, containerFactory, (_, db, sp) => factory(db, sp));
 
         // For a provider that needs its own container (Db2's idle-unload probe creates a dedicated
         // database inside it).
         void AddDockerWithContainer(string provider, int weight, Func<string, ITestContainer> containerFactory,
-            Func<ITestContainer, IDatabaseContext, IServiceProvider, TestProvider> factory)
+            Func<ITestContainer, IExecutionContext, IServiceProvider, TestProvider> factory)
         {
             foreach (var version in TestbedImageMatrix.Get(provider))
             {
@@ -635,7 +635,7 @@ public class TestConfiguration
                               ?? throw new InvalidOperationException($"{ContainerName} has no container or container factory.");
         set => _container = value;
     }
-    public required Func<IDatabaseContext, IServiceProvider, TestProvider> TestProviderFactory { get; set; }
+    public required Func<IExecutionContext, IServiceProvider, TestProvider> TestProviderFactory { get; set; }
 
     /// <summary>
     /// Best-effort relative ranking of how long this database's container takes to become ready
@@ -748,7 +748,7 @@ public class TestResult
 /// <summary>
 /// One row of <see cref="ParallelTestOrchestrator.BuildTimingBreakdown"/>'s output: a database's
 /// measured spinup (container startup), exercise (the test provider's own run), setup overhead
-/// (whatever's left — <see cref="IDatabaseContext"/> creation, test-provider construction — not
+/// (whatever's left — <see cref="IExecutionContext"/> creation, test-provider construction — not
 /// captured by either stopwatch), and total, alongside the configured dispatch-order weight it was
 /// actually sorted by.
 /// </summary>

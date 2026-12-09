@@ -204,7 +204,7 @@ public class SingleWriterFairnessTortureTests
         }
     }
 
-    private static async Task BuildItemsTableAsync(IDatabaseContext context)
+    private static async Task BuildItemsTableAsync(IExecutionContext context)
     {
         var qp = context.QuotePrefix;
         var qs = context.QuoteSuffix;

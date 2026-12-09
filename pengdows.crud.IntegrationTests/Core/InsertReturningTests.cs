@@ -31,7 +31,7 @@ public class InsertReturningTests : DatabaseTestBase
     // Full reset before every test: its setup creates sequences, which TRUNCATE does not reset (SpannerSchemaReuse).
     protected override bool ReusesSchemaAcrossTests => false;
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context).ConfigureAwait(false);
         var createSql = GetCreateTableSql(provider, context);
@@ -175,7 +175,7 @@ public class InsertReturningTests : DatabaseTestBase
         });
     }
 
-    private static string GetCreateTableSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string GetCreateTableSql(SupportedDatabase provider, IExecutionContext context)
     {
         var table = context.WrapObjectName(TableName);
 
@@ -283,10 +283,10 @@ CREATE TABLE {table} (
         };
     }
 
-    private static Task VerifyRowExistsAsync(IDatabaseContext context, string name) =>
+    private static Task VerifyRowExistsAsync(IExecutionContext context, string name) =>
         VerifyRowCountAsync(context, name, 1);
 
-    private static async Task VerifyRowCountAsync(IDatabaseContext context, string name, int expected)
+    private static async Task VerifyRowCountAsync(IExecutionContext context, string name, int expected)
     {
         var table = context.WrapObjectName(TableName);
         var nameColumn = context.Product == SupportedDatabase.Firebird
@@ -306,7 +306,7 @@ WHERE {nameColumn} = ");
         Assert.Equal(expected, count);
     }
 
-    private static async Task DropTableIfExistsAsync(IDatabaseContext context)
+    private static async Task DropTableIfExistsAsync(IExecutionContext context)
     {
         var dropSql = $"DROP TABLE {context.WrapObjectName(TableName)}";
         await using var container = context.CreateSqlContainer(dropSql);

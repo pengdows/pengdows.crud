@@ -183,7 +183,7 @@ public class SemVerCompatibilityDefaultMemberTests
     [Fact]
     public async Task ITenantContextRegistry_AcquireLease_Default_WrapsGetContextWithoutDisposingIt()
     {
-        var context = new Mock<IDatabaseContext>();
+        var context = new Mock<IExecutionContext>();
         var registry = new Mock<ITenantContextRegistry> { CallBase = true };
         registry.Setup(r => r.GetContext("t1")).Returns(context.Object);
 

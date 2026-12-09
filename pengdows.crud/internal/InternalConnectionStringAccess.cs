@@ -4,7 +4,7 @@ namespace pengdows.crud.@internal;
 
 internal static class InternalConnectionStringAccess
 {
-    internal static string GetRawConnectionString(IDatabaseContext context)
+    internal static string GetRawConnectionString(IExecutionContext context)
     {
         return context switch
         {
@@ -14,7 +14,7 @@ internal static class InternalConnectionStringAccess
         };
     }
 
-    internal static string GetRawReaderConnectionString(IDatabaseContext context)
+    internal static string GetRawReaderConnectionString(IExecutionContext context)
     {
         return context switch
         {

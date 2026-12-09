@@ -32,7 +32,7 @@ public sealed class MySqlSpatialRoundTripTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => SpatialProviders;
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, "spatial_roundtrip");
         await using var table = context.CreateSqlContainer($"""

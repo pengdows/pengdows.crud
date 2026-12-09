@@ -17,7 +17,7 @@ namespace pengdows.crud.Tests;
 public class SqlContainerExtensionsTests : IAsyncLifetime
 {
     internal ITypeMapRegistry TypeMap { get; private set; } = null!;
-    public IDatabaseContext Context { get; private set; } = null!;
+    public IExecutionContext Context { get; private set; } = null!;
     public IAuditValueResolver AuditValueResolver { get; private set; } = null!;
 
     public Task InitializeAsync()

@@ -58,7 +58,7 @@ A powerful abstraction layer that makes application code portable across differe
 - **Stored Procedure Wrapping (`ProcWrappingStyle`):** Automatically wraps stored procedure calls in the correct, vendor-specific syntax (`EXEC`, `CALL`, `BEGIN/END`, etc.).
 - **`IsolationProfile`:** Portable transaction isolation profiles that map to the safest and most optimal `System.Data.IsolationLevel` for the target database (e.g., `SafeNonBlockingReads`, `StrictConsistency`, `FastWithRisks`).
 - **Isolation never silently weakens ("fails up"):** an explicit `IsolationLevel` is used as-is if supported, otherwise the weakest supported level at least as strong (e.g. `ReadCommitted` on CockroachDB/DuckDB → `Serializable`); `InvalidOperationException` if nothing at or above it exists (e.g. `Serializable` on TiDB/Snowflake/SingleStore). A profile throws `TransactionModeNotSupportedException` rather than run below its guarantee — `StrictConsistency` on TiDB/Snowflake/SingleStore/Access/FlatFile; `SafeNonBlockingReads` on SQL Server with neither snapshot isolation nor READ_COMMITTED_SNAPSHOT. A `BeginTransaction` with no level/profile asked for nothing, so it never throws and never logs. A concrete level is always resolved (no unset level is sent to the provider): a read uses the `SafeNonBlockingReads` mapping when the engine honors it, otherwise a read or a write takes ReadCommitted, else Serializable, else the first level the product supports.
-- **`ISqlDialect`** is accessible directly via `context.Dialect` on any `IDatabaseContext` — no internal casts required.
+- **`ISqlDialect`** is accessible directly via `context.Dialect` on any `IExecutionContext` — no internal casts required.
 
 ### 3. Advanced Type System
 
@@ -272,17 +272,17 @@ pengdows.crud uses **context-per-tenant** (not query filtering):
 ```csharp
 public interface IOrderGateway : ITableGateway<Order, long>
 {
-    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
-    public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver) { }
+    public OrderGateway(IExecutionContext context, IAuditValueResolver resolver) : base(context, resolver) { }
 
     // Accept an optional context and resolve ctx = context ?? Context so the method works inside
     // transactions and per-tenant contexts (enforced by analyzer rule PGC025).
-    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context;

@@ -17,7 +17,7 @@ namespace pengdows.crud.Tests;
 /// - TransactionContext.CloseAndDisposeConnection with non-matching conn (lines 519-520)
 /// - TransactionContext.SavepointAsync on DuckDB (SupportsSavepoints=false — throws NotSupportedException)
 /// - TransactionContext.RollbackToSavepointAsync on DuckDB (same)
-/// - TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null check (line 374)
+/// - TableGateway.Core.CreateAsync(TEntity, IExecutionContext?, CancellationToken) null check (line 374)
 /// - TrackedConnection.DisposeConnectionSync warning log (line 460)
 /// - TrackedConnection.DisposeConnectionAsyncCore warning log (line 501)
 /// </summary>
@@ -74,7 +74,7 @@ public class CoveragePush_EasyWinsTests
     }
 
     // =========================================================================
-    // TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null entity (line 374)
+    // TableGateway.Core.CreateAsync(TEntity, IExecutionContext?, CancellationToken) null entity (line 374)
     // =========================================================================
 
     // =========================================================================

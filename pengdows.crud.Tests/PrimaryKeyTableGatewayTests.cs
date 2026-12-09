@@ -171,7 +171,7 @@ public class PrimaryKeyTableGatewayTests
         }
     }
 
-    private static IDatabaseContext MakeContext(SupportedDatabase db)
+    private static IExecutionContext MakeContext(SupportedDatabase db)
     {
         var factory = new fakeDbFactory(db);
         factory.EnableDataPersistence = true;
@@ -492,7 +492,7 @@ public class PrimaryKeyTableGatewayTests
     // gateway's own single-row UpsertAsync (BP-201).
     // =========================================================================
 
-    private static async Task CreateVersionedPkTableAsync(IDatabaseContext ctx)
+    private static async Task CreateVersionedPkTableAsync(IExecutionContext ctx)
     {
         var qp = ctx.QuotePrefix;
         var qs = ctx.QuoteSuffix;
@@ -884,7 +884,7 @@ public class PrimaryKeyTableGatewayTests
     // MULTI-TENANT DIALECT CACHE (PK gateway)
     // =========================================================================
 
-    private static IDatabaseContext MakeVersionedPostgresContext(string versionString)
+    private static IExecutionContext MakeVersionedPostgresContext(string versionString)
     {
         var typeMap = new TypeMapRegistry();
         typeMap.Register<Category>();

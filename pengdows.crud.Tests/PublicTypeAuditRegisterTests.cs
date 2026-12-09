@@ -47,7 +47,6 @@ public class PublicTypeAuditRegisterTests
         ["pengdows.crud.Uuid7Options"] = Decision.Keep,
         ["pengdows.crud.Uuid7ClockMode"] = Decision.Keep,
         ["pengdows.crud.Uuid7Optimized"] = Decision.Keep,
-        ["pengdows.crud.EphemeralSecureString"] = Decision.Remove3_0,
 
         // Extension points consumers implement or use.
         ["pengdows.crud.AuditValueResolver"] = Decision.Keep,
@@ -56,13 +55,11 @@ public class PublicTypeAuditRegisterTests
         ["pengdows.crud.tenant.TenantContextRegistry"] = Decision.Keep,
         ["pengdows.crud.tenant.MultiTenantOptions"] = Decision.Keep,
         ["pengdows.crud.tenant.TenantServiceCollectionExtensions"] = Decision.Keep,
-        ["pengdows.crud.tenant.ITenantConfiguration"] = Decision.Remove3_0,
 
         // Configuration and metrics options.
         ["pengdows.crud.configuration.DatabaseContextConfiguration"] = Decision.Keep,
         ["pengdows.crud.configuration.DatabaseProviderConfig"] = Decision.Keep,
         ["pengdows.crud.configuration.DbProviderLoaderServiceCollectionExtensions"] = Decision.Keep,
-        ["pengdows.crud.configuration.DbProviderLoader"] = Decision.Remove3_0,
         ["pengdows.crud.metrics.MetricsOptions"] = Decision.Keep,
         ["pengdows.crud.metrics.ModeContentionSnapshot"] = Decision.Keep,
         ["pengdows.crud.connection.ConnectionLocalState"] = Decision.Remove3_0,
@@ -85,19 +82,6 @@ public class PublicTypeAuditRegisterTests
         ["pengdows.crud.attributes.EnumLiteralAttribute"] = Decision.Keep,
 
         // Inert attributes: no effect, deprecated in 2.0.6, removed in 3.0.
-        ["pengdows.crud.types.attributes.AllowZeroDateAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.AsStringAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.CaseFoldOnReadAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.CaseInsensitiveAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.ComputedAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.ConcurrencyTokenAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.CurrencyAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.DbEnumAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.EnumStorage"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.JsonContractAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.MaxLengthForInlineAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.RangeTypeAttribute"] = Decision.Remove3_0,
-        ["pengdows.crud.types.attributes.SpatialTypeAttribute"] = Decision.Remove3_0,
 
         // Value types the type matrix documents, and the coercion type a shipped public interface takes.
         ["pengdows.crud.types.valueobjects.Geography"] = Decision.Keep,

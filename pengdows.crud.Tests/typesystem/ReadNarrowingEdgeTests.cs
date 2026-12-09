@@ -83,13 +83,13 @@ public class ReadNarrowingEdgeTests
     [Fact]
     public void DoubleToDecimal_NaN_IsRefused()
     {
-        Assert.Throws<InvalidCastException>(() => ConverterResolution.ConvertWithCache(double.NaN, typeof(decimal)));
+        Assert.Throws<InvalidCastException>(() => CompiledConverters.ConvertWithCache(double.NaN, typeof(decimal)));
     }
 
     [Fact]
     public void DoubleToDecimal_BeyondDecimalRange_IsRefusedNamingTheValue()
     {
-        var error = Assert.Throws<InvalidCastException>(() => ConverterResolution.ConvertWithCache(1e30d, typeof(decimal)));
+        var error = Assert.Throws<InvalidCastException>(() => CompiledConverters.ConvertWithCache(1e30d, typeof(decimal)));
 
         Assert.Contains("1E+30", error.Message);
     }

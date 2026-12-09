@@ -192,7 +192,7 @@ internal interface IInternalSqlDialect : ISqlDialect
     }
 
 
-    void ApplyConnectionSettings(IDbConnection connection, IDatabaseContext context, bool readOnly);
+    void ApplyConnectionSettings(IDbConnection connection, IExecutionContext context, bool readOnly);
 
     bool ShouldDisablePrepareOn(Exception ex);
 

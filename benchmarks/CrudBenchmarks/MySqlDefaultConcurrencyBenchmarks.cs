@@ -52,7 +52,7 @@ public class MySqlDefaultConcurrencyBenchmarks : IAsyncDisposable
     private IContainer? _container;
     private DbProviderFactory _providerFactory = null!;
     private string _connectionString = string.Empty;
-    private IDatabaseContext _context = null!;
+    private IExecutionContext _context = null!;
     private TableGateway<MySqlBenchAccessRow, long> _gateway = null!;
 
     private long _maxKnownId;

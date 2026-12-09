@@ -16,12 +16,12 @@ public class ConvertWithCacheWholeNumberTests
     [InlineData(2.7f, typeof(int))]
     public void ConvertWithCache_FractionalNumberIntoInteger_Throws(object value, Type target)
     {
-        Assert.Throws<InvalidCastException>(() => ConverterResolution.ConvertWithCache(value, target));
+        Assert.Throws<InvalidCastException>(() => CompiledConverters.ConvertWithCache(value, target));
     }
 
     [Fact]
     public void ConvertWithCache_WholeNumberIntoInteger_Converts()
     {
-        Assert.Equal(4, ConverterResolution.ConvertWithCache(4.0d, typeof(int)));
+        Assert.Equal(4, CompiledConverters.ConvertWithCache(4.0d, typeof(int)));
     }
 }

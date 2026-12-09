@@ -24,7 +24,7 @@ public sealed class PostgreSqlFamilySetValuedRetrieveTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(Providers.Contains).ToArray();
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, "setvalued_long");
         await DropTableIfExistsAsync(context, "setvalued_guid");

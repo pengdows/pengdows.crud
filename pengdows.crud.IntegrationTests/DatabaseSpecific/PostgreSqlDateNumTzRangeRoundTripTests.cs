@@ -34,7 +34,7 @@ public class PostgreSqlDateNumTzRangeRoundTripTests : DatabaseTestBase
         return base.GetSupportedProviders().Where(RangeProviders.Contains).ToArray();
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<RangeTypesEntity>();
         await DropTableIfExistsAsync(context, "range_types_entity");

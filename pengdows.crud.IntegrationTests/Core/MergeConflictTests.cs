@@ -19,7 +19,7 @@ public class MergeConflictTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<VersionedEntity>();
         context.RegisterEntity<MergeRecord>();
@@ -227,7 +227,7 @@ public class MergeConflictTests : DatabaseTestBase
         });
     }
 
-    private static async Task RecreateTableAsync(IDatabaseContext context, string tableName, string createSql,
+    private static async Task RecreateTableAsync(IExecutionContext context, string tableName, string createSql,
         string? extraSql = null)
     {
         await DropTableIfExistsAsync(context, tableName);
@@ -240,7 +240,7 @@ public class MergeConflictTests : DatabaseTestBase
         await container.ExecuteNonQueryAsync();
     }
 
-    private static string BuildVersionedEntityTableSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string BuildVersionedEntityTableSql(SupportedDatabase provider, IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, "versioned_entities");
         var idColumn = context.WrapObjectName("id");
@@ -268,7 +268,7 @@ CREATE TABLE {table} (
 )";
     }
 
-    private static string BuildMergeRecordTableSql(SupportedDatabase provider, IDatabaseContext context)
+    private static string BuildMergeRecordTableSql(SupportedDatabase provider, IExecutionContext context)
     {
         var table = IntegrationObjectNameHelper.Table(context, "merge_records");
         var idColumn = context.WrapObjectName("id");

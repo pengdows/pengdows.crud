@@ -75,7 +75,7 @@ dotnet pack <project>.csproj -c Release
 ## API Visibility Principles
 
 - Program to interfaces whenever possible; concrete types should primarily exist to satisfy the interface contracts, and consumers should depend on the abstractions located under `pengdows.crud.abstractions`.
-- Expose `ITableGateway`, `IDatabaseContext`, `ISqlContainer`, etc., as the official surface area for `pengdows.crud` and keep implementation types internal unless there is a compelling reason to document them directly.
+- Expose `ITableGateway`, `IExecutionContext`, `ISqlContainer`, etc., as the official surface area for `pengdows.crud` and keep implementation types internal unless there is a compelling reason to document them directly.
 - Hide implementation details as `internal` by default. Prefer factory/DI creation. Public constructors are allowed for core entry points (`DatabaseContext`, `TableGateway<,>`, tenant helpers) and should remain deliberate and documented.
 - Expose only what needs exposing: public is permanent (adding costs a minor version, removing a major), so every new public or protected member needs a consumer that cannot do without it and a recorded reason. Raw ADO.NET objects (`DbConnection`, `DbCommand`, `DbDataReader`, `DbTransaction`, `DbDataSource`) never appear in public outputs and no public type inherits one; the sanctioned form is a governed lease wrapper such as `ITrackedReader`. fakeDb may grow freely, but provider-shaped test doubles stay `internal`. See REVIEW_POLICY.md §4D.
 - **Every public or protected member is declared** in the project's `PublicAPI.Shipped.txt` (the 2.0.5 surface) or `PublicAPI.Unshipped.txt` (additions since, each with a reason). An undeclared one fails the build (RS0016); adding a line there is a deliberate, reviewed act.
@@ -83,12 +83,12 @@ dotnet pack <project>.csproj -c Release
 ## Interface-first Mandate
 
 - Always code against the interface contract; implementation classes exist only to fulfill the abstractions defined in `pengdows.crud.abstractions`.
-- Treat interfaces such as `ITableGateway`, `IDatabaseContext`, `ISqlContainer`, `ISqlDialect`, etc. as the primary SDK surface — new code should depend on those APIs rather than concrete helpers.
+- Treat interfaces such as `ITableGateway`, `IExecutionContext`, `ISqlContainer`, `ISqlDialect`, etc. as the primary SDK surface — new code should depend on those APIs rather than concrete helpers.
 - Keep concrete types internal unless a public contract is required; avoid adding new public constructors unless there is a clear SDK-use reason.
 
 ## Interfaces & Extension Points
 
-- `IDatabaseContext`: entry point. Create via DI or `new DatabaseContext(connStr, DbProviderFactory)`. Builds `ISqlContainer`, formats names/params, and controls connections/transactions.
+- `IExecutionContext`: entry point. Create via DI or `new DatabaseContext(connStr, DbProviderFactory)`. Builds `ISqlContainer`, formats names/params, and controls connections/transactions.
   - `Dialect` property (`ISqlDialect`) — the SQL dialect in use for this context
   - `ModeLockTimeout` property (`TimeSpan?`) — timeout for mode/transaction locks; `null` = wait indefinitely
   - `ReaderPlanCacheSize` property (`int?`) — plan cache size for reader connections
@@ -378,17 +378,17 @@ txn.Commit();
 ```csharp
 public interface IOrderGateway : ITableGateway<Order, long>
 {
-    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 }
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
-    public OrderGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver) { }
+    public OrderGateway(IExecutionContext context, IAuditValueResolver resolver) : base(context, resolver) { }
 
     // Accept an optional context and resolve ctx = context ?? Context so the method works inside
     // transactions and per-tenant contexts (enforced by analyzer rule PGC025).
-    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IDatabaseContext? context = null,
+    public async Task<List<Order>> GetCustomerOrdersAsync(long customerId, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
     {
         var ctx = context ?? Context;

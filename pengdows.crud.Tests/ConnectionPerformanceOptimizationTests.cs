@@ -200,7 +200,7 @@ public sealed class ConnectionPerformanceOptimizationTests
         };
 
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var logger = new TestLogger<IDatabaseContext>(LogLevel.Error);
+        var logger = new TestLogger<IExecutionContext>(LogLevel.Error);
         using var loggerFactory = new TestLoggerFactory(logger);
         using var ctx = new DatabaseContext(config, factory, loggerFactory);
 
@@ -229,7 +229,7 @@ public sealed class ConnectionPerformanceOptimizationTests
         };
 
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var logger = new TestLogger<IDatabaseContext>(LogLevel.Warning);
+        var logger = new TestLogger<IExecutionContext>(LogLevel.Warning);
         using var loggerFactory = new TestLoggerFactory(logger);
         using var ctx = new DatabaseContext(config, factory, loggerFactory);
 

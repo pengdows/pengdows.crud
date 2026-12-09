@@ -11,7 +11,7 @@ namespace testbed.Informix;
 /// </summary>
 public class InformixTestProvider : TestProvider
 {
-    public InformixTestProvider(IDatabaseContext context, IServiceProvider serviceProvider)
+    public InformixTestProvider(IExecutionContext context, IServiceProvider serviceProvider)
         : base(context, serviceProvider)
     {
     }

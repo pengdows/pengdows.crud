@@ -18,7 +18,7 @@ namespace pengdows.crud.Tests;
 [Collection("SqliteSerial")]
 public class TableGatewayDeleteBatchTests : IAsyncLifetime
 {
-    private IDatabaseContext _sqliteContext = null!;
+    private IExecutionContext _sqliteContext = null!;
     private fakeDbFactory _sqliteFactory = null!;
     private readonly TypeMapRegistry _typeMap;
 

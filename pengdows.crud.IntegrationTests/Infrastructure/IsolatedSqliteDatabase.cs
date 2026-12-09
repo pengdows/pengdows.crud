@@ -24,7 +24,7 @@ internal sealed class IsolatedSqliteDatabase : IDisposable
 
     public string FilePath { get; }
 
-    public IDatabaseContext Context { get; }
+    public IExecutionContext Context { get; }
 
     public void Dispose()
     {

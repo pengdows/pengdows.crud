@@ -25,7 +25,7 @@ namespace pengdows.crud.IntegrationTests.Core;
 /// things fakeDb structurally cannot: (a) that live version DETECTION (the real
 /// <c>SELECT VERSION()</c> round-trip + <c>ParseVersion</c>) correctly identifies each real
 /// server's version, and (b) that the per-tenant dialect instances this produces route through
-/// the cache correctly under real, independently-initialized <c>IDatabaseContext</c>s rather than
+/// the cache correctly under real, independently-initialized <c>IExecutionContext</c>s rather than
 /// a single fakeDb-driven context. This test proves (a): each tenant gets correct SQL for its own
 /// real server version from ONE shared gateway instance.
 /// </para>
@@ -156,7 +156,7 @@ public class MultiTenantDialectVersionTests : IAsyncLifetime
         Assert.Equal("new-tenant-row", newRetrieved?.Name);
     }
 
-    private static async Task CreateTableAsync(IDatabaseContext context)
+    private static async Task CreateTableAsync(IExecutionContext context)
     {
         await using var container = context.CreateSqlContainer(@"
 CREATE TABLE IF NOT EXISTS `tenant_entity` (

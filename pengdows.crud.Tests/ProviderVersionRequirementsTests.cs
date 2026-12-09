@@ -35,7 +35,7 @@ public sealed class ProviderVersionRequirementsTests
     [InlineData("3.0.0.0")]
     public void MySqlConnector_AtOrAboveMinimum_IsAccepted(string fileVersion)
     {
-        ProviderVersionRequirements.EnsureSupported("MySqlConnector", Version.Parse(fileVersion));
+        Assert.Null(ProviderVersionRequirements.Refusal("MySqlConnector", fileVersion));
     }
 
     [Theory]
@@ -43,7 +43,7 @@ public sealed class ProviderVersionRequirementsTests
     [InlineData("Microsoft.Data.SqlClient", "5.2.0.0")]
     public void OtherProviders_AreNotAffected(string assemblyName, string fileVersion)
     {
-        ProviderVersionRequirements.EnsureSupported(assemblyName, Version.Parse(fileVersion));
+        Assert.Null(ProviderVersionRequirements.Refusal(assemblyName, fileVersion));
     }
 
     // MySql.Data is allowed again (decision 2026-10-23): connection counts come from pool leases rather than
@@ -56,13 +56,13 @@ public sealed class ProviderVersionRequirementsTests
     [InlineData("26.10.0.0")]
     public void MySqlData_IsAccepted(string fileVersion)
     {
-        ProviderVersionRequirements.EnsureSupported("MySql.Data", Version.Parse(fileVersion));
+        Assert.Null(ProviderVersionRequirements.Refusal("MySql.Data", fileVersion));
     }
 
     [Fact]
     public void MySqlData_WithNoFileVersion_IsAccepted()
     {
-        ProviderVersionRequirements.EnsureSupported("MySql.Data", (Version?)null);
+        Assert.Null(ProviderVersionRequirements.Refusal("MySql.Data", (string?)null));
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class ProviderVersionRequirementsTests
     [InlineData("0.2.1-preview.29.1")]
     public void FlatFile_Preview29OrLater_IsAccepted(string informationalVersion)
     {
-        ProviderVersionRequirements.EnsureSupported("pengdows.flatfile", informationalVersion);
+        Assert.Null(ProviderVersionRequirements.Refusal("pengdows.flatfile", informationalVersion));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class ProviderVersionRequirementsTests
     public void MySqlConnector_WithNoFileVersion_IsAccepted()
     {
         // Nothing to compare against; refusing would block a driver we cannot identify.
-        ProviderVersionRequirements.EnsureSupported("MySqlConnector", (Version?)null);
+        Assert.Null(ProviderVersionRequirements.Refusal("MySqlConnector", (string?)null));
     }
 
     [Fact]

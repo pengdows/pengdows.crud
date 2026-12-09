@@ -29,7 +29,7 @@ public sealed class FlatFileEngineTypeTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => [SupportedDatabase.FlatFile];
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) => Task.CompletedTask;
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) => Task.CompletedTask;
 
     // ---- a database of its own per test ------------------------------------------------------------------------------------------
 
@@ -49,7 +49,7 @@ public sealed class FlatFileEngineTypeTests : DatabaseTestBase
         try { Directory.Delete(directory, recursive: true); } catch { /* best-effort */ }
     }
 
-    private static async Task Exec(IDatabaseContext context, string sql)
+    private static async Task Exec(IExecutionContext context, string sql)
     {
         await using var container = context.CreateSqlContainer(sql);
         await container.ExecuteNonQueryAsync();
@@ -168,7 +168,7 @@ public sealed class FlatFileEngineTypeTests : DatabaseTestBase
     };
 
     /// <summary>Writes each sample as a row and reads it back; returns one line per value that did not come back the same.</summary>
-    private static async Task<List<string>> RoundTripAsync<TRow>(IDatabaseContext context, object?[] values, string label)
+    private static async Task<List<string>> RoundTripAsync<TRow>(IExecutionContext context, object?[] values, string label)
         where TRow : class, IValueRow, new()
     {
         var failures = new List<string>();
@@ -200,7 +200,7 @@ public sealed class FlatFileEngineTypeTests : DatabaseTestBase
         return failures;
     }
 
-    private static Task<List<string>> RoundTripByClrTypeAsync(IDatabaseContext context, Type clr, string label, string? spelling = null)
+    private static Task<List<string>> RoundTripByClrTypeAsync(IExecutionContext context, Type clr, string label, string? spelling = null)
     {
         var values = ValuesFor(clr, spelling);
         return clr switch

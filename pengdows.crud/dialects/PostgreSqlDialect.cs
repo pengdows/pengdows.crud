@@ -974,7 +974,7 @@ internal class PostgreSqlDialect : SqlDialect
         return string.Join(" ", tokens.Select(t => $"-c {t.Key}={t.Value}"));
     }
 
-    public override void ConfigureProviderSpecificSettings(IDbConnection connection, IDatabaseContext context,
+    public override void ConfigureProviderSpecificSettings(IDbConnection connection, IExecutionContext context,
         bool readOnly)
     {
         // Npgsql: all provider-specific settings are baked into the connection string

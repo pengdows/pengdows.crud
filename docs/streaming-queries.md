@@ -5,7 +5,7 @@ Both gateway families expose streaming counterparts to their list-returning meth
 ```csharp
 IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc);
 IAsyncEnumerable<TEntity> LoadStreamAsync(ISqlContainer sc, CancellationToken cancellationToken);
-IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
     CancellationToken cancellationToken = default); // TableGateway<TEntity,TRowID> only
 ```
 

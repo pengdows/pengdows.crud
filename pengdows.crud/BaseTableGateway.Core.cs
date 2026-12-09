@@ -7,7 +7,7 @@
 //
 // AI SUMMARY:
 // - Shared fields: context, dialect, tableInfo, caches, audit setters.
-// - protected constructor: accepts IDatabaseContext + optional audit resolver and
+// - protected constructor: accepts IExecutionContext + optional audit resolver and
 //   sets up all shared state (no [Id]-specific logic).
 // - LoadSingleAsync, LoadListAsync, LoadStreamAsync: execute ISqlContainer + map rows.
 // - BuildWrappedTableName, GetDialect: shared SQL helpers.
@@ -73,7 +73,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     // =========================================================================
 
     protected readonly IAuditValueResolver? _auditValueResolver;
-    protected IDatabaseContext _context = null!;
+    protected IExecutionContext _context = null!;
     private ISqlDialect _dialect = null!;
 
     internal ITableInfo _tableInfo = null!;
@@ -140,7 +140,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     // Read on every create from any thread, set once at construction: volatile so a late write is seen everywhere.
     private volatile AuditCreationPolicy _auditCreationPolicy = AuditCreationPolicy.PreserveExplicitValues;
 
-    protected IDatabaseContext Context => _context;
+    protected IExecutionContext Context => _context;
 
     // =========================================================================
     // Nested types
@@ -179,7 +179,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     /// then resolves the dialect, table metadata, wrapped table name, and audit setters.
     /// </summary>
     protected BaseTableGateway(
-        IDatabaseContext databaseContext,
+        IExecutionContext databaseContext,
         IAuditValueResolver? auditValueResolver = null,
         EnumParseFailureMode enumParseBehavior = EnumParseFailureMode.Throw,
         ILogger? logger = null)
@@ -195,7 +195,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
         if (databaseContext is not ITypeMapAccessor accessor)
         {
             throw new InvalidOperationException(
-                "IDatabaseContext must expose an internal TypeMapRegistry.");
+                "IExecutionContext must expose an internal TypeMapRegistry.");
         }
 
         _dialect = databaseContext.GetDialect();
@@ -412,7 +412,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
         _whereParameterNames.GetValue(dialect,
             static _ => new BoundedCache<string, string[]>(MaxCacheSize));
 
-    private static int ResolveReaderPlanCacheSize(IDatabaseContext context)
+    private static int ResolveReaderPlanCacheSize(IExecutionContext context)
     {
         var configured = context.ReaderPlanCacheSize;
         if (configured is int size && size > 0)
@@ -473,7 +473,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
         });
     }
 
-    protected static ISqlDialect GetDialect(IDatabaseContext ctx)
+    protected static ISqlDialect GetDialect(IExecutionContext ctx)
     {
         return ctx.GetDialect();
     }
@@ -510,7 +510,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     /// table's declared column types and this gateway hasn't applied them yet; the async entry points
     /// then call <see cref="EnsureDeclaredTypesAsync"/> before building SQL.
     /// </summary>
-    private protected bool DeclaredTypesPending(IDatabaseContext ctx, bool forRead = false) =>
+    private protected bool DeclaredTypesPending(IExecutionContext ctx, bool forRead = false) =>
         GetDialect(ctx) is SqlDialect dialect && DeclaredTypeStateFor(dialect) is { Applied: false } state &&
         (forRead ? state.ReadNeeded : state.WriteNeeded);
 
@@ -520,11 +520,11 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     /// for "SELECT cols FROM table WHERE 1 = 0", then rebuilds this gateway's cached SQL for the
     /// dialect. A failed probe (permissions, a write-only context) is logged and changes nothing.
     /// </summary>
-    private protected ValueTask EnsureDeclaredTypesAsync(IDatabaseContext ctx, CancellationToken cancellationToken,
+    private protected ValueTask EnsureDeclaredTypesAsync(IExecutionContext ctx, CancellationToken cancellationToken,
         bool forRead = false) =>
         DeclaredTypesPending(ctx, forRead) ? EnsureDeclaredTypesSlowAsync(ctx, cancellationToken) : default;
 
-    private async ValueTask EnsureDeclaredTypesSlowAsync(IDatabaseContext ctx, CancellationToken cancellationToken)
+    private async ValueTask EnsureDeclaredTypesSlowAsync(IExecutionContext ctx, CancellationToken cancellationToken)
     {
         var dialect = (SqlDialect)GetDialect(ctx);
         var needed = _tableInfo.OrderedColumns
@@ -542,7 +542,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
         DeclaredTypeStateFor(dialect).Applied = true;
     }
 
-    private static async ValueTask<List<(IColumnInfo, string)>> ProbeDeclaredTypesAsync(IDatabaseContext ctx,
+    private static async ValueTask<List<(IColumnInfo, string)>> ProbeDeclaredTypesAsync(IExecutionContext ctx,
         SqlDialect dialect, string table, IReadOnlyList<IColumnInfo> columns, CancellationToken cancellationToken)
     {
         var found = new List<(IColumnInfo, string)>(columns.Count);
@@ -765,7 +765,7 @@ public abstract partial class BaseTableGateway<TEntity> : ITableGatewayInfrastru
     /// affected reveals a skipped row; not Firebird's unguarded UPDATE OR INSERT or Sybase ASE, see
     /// <see cref="IInternalSqlDialect.MergeUpsertReportsSkippedVersionRow"/>).
     /// </summary>
-    private protected bool BatchUpsertCanDetectVersionConflict(IDatabaseContext ctx)
+    private protected bool BatchUpsertCanDetectVersionConflict(IExecutionContext ctx)
     {
         if (_versionColumn == null || _versionColumn.IsOpaqueVersionColumn())
         {

@@ -15,7 +15,7 @@ namespace pengdows.crud.Tests;
 /// </summary>
 public class DbTypeValidationTests
 {
-    private async Task<IDatabaseContext> CreateContext(SupportedDatabase db = SupportedDatabase.Sqlite)
+    private async Task<IExecutionContext> CreateContext(SupportedDatabase db = SupportedDatabase.Sqlite)
     {
         var factory = new fakeDbFactory(db);
         var config = new DatabaseContextConfiguration

@@ -1,7 +1,7 @@
 # RetryContext
 
 `RetryContext` coordinates a FIFO queue of SQL containers and owns the transactions used for each
-execution attempt. It wraps a plain `IDatabaseContext`; it must not be constructed from an active
+execution attempt. It wraps a plain `IExecutionContext`; it must not be constructed from an active
 `ITransactionContext`. It never disposes the wrapped context.
 
 ## Queue and lifetime

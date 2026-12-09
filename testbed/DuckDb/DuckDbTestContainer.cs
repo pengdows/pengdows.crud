@@ -19,7 +19,7 @@ public class DuckDbTestContainer : TestContainer
         return Task.CompletedTask;
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString == null)
         {
@@ -29,7 +29,7 @@ public class DuckDbTestContainer : TestContainer
         var context = new DatabaseContext(
             _connectionString,
             DuckDBClientFactory.Instance);
-        return Task.FromResult<IDatabaseContext>(context);
+        return Task.FromResult<IExecutionContext>(context);
     }
 
     protected override ValueTask DisposeAsyncCore()

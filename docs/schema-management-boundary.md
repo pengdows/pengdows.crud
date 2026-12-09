@@ -22,7 +22,7 @@ Schema *inspection* is a separate, real, shipped capability — but it lives in
 
 - Connects to an existing database and reads its schema (tables, columns, types, keys, foreign
   keys, unique constraints) via `DatabaseInspector` (`core/DatabaseInspector.cs`), which is built on
-  the same `IDatabaseContext`/`ISqlDialect` machinery described in
+  the same `IExecutionContext`/`ISqlDialect` machinery described in
   [`capability-discovery.md`](./capability-discovery.md), not a reimplemented per-database
   introspection layer.
 - Generates C# POCOs annotated with the correct `[Table]`, `[Column]`, `[Id]`, `[PrimaryKey]`,

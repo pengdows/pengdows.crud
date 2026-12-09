@@ -65,7 +65,7 @@ into segments that would otherwise look like one number. A reader's command metr
 
 ## "Which tenant/request does this trace/log line belong to?"
 
-`IDatabaseContext.RootId` (a `Guid`, stable for the context's lifetime) is the correlation key
+`IExecutionContext.RootId` (a `Guid`, stable for the context's lifetime) is the correlation key
 used everywhere:
 
 - Every `ActivitySource("pengdows.crud")` span carries it as the `pengdows.context_id` tag (see
@@ -75,7 +75,7 @@ used everywhere:
   by the same `RootId` (see `docs/opentelemetry-metrics.md`'s Architecture section) — multiple
   concurrently-tracked contexts never interfere with each other's counters/gauges.
 - For multi-tenant deployments specifically: `ITenantContextRegistry.ContextCreated`/
-  `ContextRemoved` fire with the `IDatabaseContext` instance itself (no separate tenant-ID field
+  `ContextRemoved` fire with the `IExecutionContext` instance itself (no separate tenant-ID field
   — see `docs/connection/multitenancy.md`'s Lifecycle Events section). Log `ctx.RootId` and
   `ctx.Name` from these handlers at the point you already know which tenant string produced that
   context, to build your own tenant↔`RootId` correlation table for later log/trace lookups — the
@@ -125,7 +125,7 @@ Two independent, separately-installed pieces — you don't need both:
 - **Metrics**: install `pengdows.crud.opentelemetry`, call `services.AddPengdowsTelemetry()`, and
   add `.AddMeter("pengdows.crud")` to your `WithMetrics(...)` builder (`docs/opentelemetry-metrics.md`).
   It auto-discovers DI-registered and per-tenant (`ITenantContextRegistry`) contexts; call
-  `IDatabaseContext.TrackPengdowsMetrics(serviceProvider)` explicitly for a context you construct
+  `IExecutionContext.TrackPengdowsMetrics(serviceProvider)` explicitly for a context you construct
   outside DI. Known current gap: command/connection/transaction counters aren't yet split by
   read/write role in the OTel bridge (pool-governor instruments are); don't expect a `pool.label`
   tag on those three families yet.

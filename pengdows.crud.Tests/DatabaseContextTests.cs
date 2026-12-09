@@ -184,6 +184,7 @@ public class DatabaseContextTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var context = new DatabaseContext("Data Source=test;EmulatedProduct=Sqlite", factory);
         await context.CloseAndDisposeConnectionAsync(null);
+        Assert.Equal(0, context.NumberOfOpenConnections);
     }
 
     [Fact]
@@ -192,6 +193,7 @@ public class DatabaseContextTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var context = new DatabaseContext("Data Source=test;EmulatedProduct=Sqlite", factory);
         context.CloseAndDisposeConnection(null);
+        Assert.Equal(0, context.NumberOfOpenConnections);
     }
 
     [Theory]

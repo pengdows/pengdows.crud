@@ -22,7 +22,7 @@ public sealed class InterBaseDdlPoolResetTests : DatabaseTestBase
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() =>
         base.GetSupportedProviders().Where(p => p == SupportedDatabase.InterBase).ToArray();
 
-    private static async Task ReadOnceAsync(IDatabaseContext context, string table, string id)
+    private static async Task ReadOnceAsync(IExecutionContext context, string table, string id)
     {
         for (var i = 0; i < 3; i++)
         {

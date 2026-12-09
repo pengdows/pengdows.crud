@@ -26,9 +26,9 @@ namespace pengdows.crud.IntegrationTests.Infrastructure;
 /// </summary>
 public class RoundTripTableCreator
 {
-    private readonly IDatabaseContext _context;
+    private readonly IExecutionContext _context;
 
-    public RoundTripTableCreator(IDatabaseContext context)
+    public RoundTripTableCreator(IExecutionContext context)
     {
         _context = context;
     }

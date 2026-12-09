@@ -8,9 +8,9 @@ namespace pengdows.crud.IntegrationTests.Infrastructure;
 /// </summary>
 public class TestTableCreator
 {
-    private readonly IDatabaseContext _context;
+    private readonly IExecutionContext _context;
 
-    public TestTableCreator(IDatabaseContext context)
+    public TestTableCreator(IExecutionContext context)
     {
         _context = context;
     }

@@ -7,12 +7,12 @@ namespace pengdows.crud.tenant;
 /// </summary>
 internal sealed class UnprotectedTenantContextLease : ITenantContextLease
 {
-    public UnprotectedTenantContextLease(IDatabaseContext context)
+    public UnprotectedTenantContextLease(IExecutionContext context)
     {
         Context = context ?? throw new ArgumentNullException(nameof(context));
     }
 
-    public IDatabaseContext Context { get; }
+    public IExecutionContext Context { get; }
 
     public void Dispose()
     {

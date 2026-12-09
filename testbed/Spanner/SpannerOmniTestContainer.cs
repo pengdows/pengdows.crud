@@ -53,13 +53,13 @@ public sealed class SpannerOmniTestContainer : TestContainer
         await WaitForDbToStart(NpgsqlFactory.Instance, _connectionString, _adapter, 120);
     }
 
-    public override Task<IDatabaseContext> GetDatabaseContextAsync(IServiceProvider services)
+    public override Task<IExecutionContext> GetDatabaseContextAsync(IServiceProvider services)
     {
         if (_connectionString is null)
         {
             throw new InvalidOperationException("Container not started yet.");
         }
-        return Task.FromResult<IDatabaseContext>(new DatabaseContext(_connectionString, NpgsqlFactory.Instance, new TypeMapRegistry()));
+        return Task.FromResult<IExecutionContext>(new DatabaseContext(_connectionString, NpgsqlFactory.Instance, new TypeMapRegistry()));
     }
 
     protected override async ValueTask DisposeAsyncCore()

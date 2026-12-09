@@ -1,7 +1,7 @@
 # Runtime Capability Discovery
 
 `pengdows.crud` normalizes what it knows about the connected database into two objects reachable
-from any `IDatabaseContext`, so application code (and higher-level Pengdows libraries) can branch
+from any `IExecutionContext`, so application code (and higher-level Pengdows libraries) can branch
 on **what the database actually supports** instead of hard-coding `if (database == SupportedDatabase.X)`
 checks. This doc explains how to read that surface correctly — most importantly, that `ISqlDialect`
 mixes two different audiences in one interface, and only one of them is meant for you to call.
@@ -9,14 +9,14 @@ mixes two different audiences in one interface, and only one of them is meant fo
 ## Getting capability information
 
 ```csharp
-IDatabaseContext context = ...;
+IExecutionContext context = ...;
 
 ISqlDialect dialect = context.Dialect;                 // the primary capability/behavior surface
 IDataSourceInformation info = context.DataSourceInfo;   // a narrower metadata-only subset
 ```
 
 Both are populated after the context detects the connected product — by the time you have a
-constructed `IDatabaseContext`, they're ready to read. `context.Dialect.DatabaseType` gives you the
+constructed `IExecutionContext`, they're ready to read. `context.Dialect.DatabaseType` gives you the
 detected `SupportedDatabase` enum value if you ever need it, but the entire point of this surface is
 that you usually shouldn't need to switch on it.
 

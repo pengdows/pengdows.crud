@@ -28,7 +28,7 @@ public class GetOrdinalUnknownColumnTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         var tableCreator = new TestTableCreator(context);
         await tableCreator.CreateTestTableAsync();

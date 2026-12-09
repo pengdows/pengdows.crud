@@ -16,7 +16,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
 {
     protected readonly ITestOutputHelper Output;
     protected readonly IntegrationTestFixture Fixture;
-    protected Dictionary<SupportedDatabase, IDatabaseContext> DatabaseContexts = new();
+    protected Dictionary<SupportedDatabase, IExecutionContext> DatabaseContexts = new();
     private IAuditValueResolver? _cachedAuditResolver;
 
     protected DatabaseTestBase(ITestOutputHelper output, IntegrationTestFixture fixture)
@@ -35,7 +35,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
             $"[{DateTime.UtcNow:HH:mm:ss.fff}] Testing against {requestedProviders.Count} providers: {string.Join(", ", requestedProviders)}");
 
         var enabledProviders = IntegrationTestConfiguration.EnabledProviders;
-        var contexts = new Dictionary<SupportedDatabase, IDatabaseContext>();
+        var contexts = new Dictionary<SupportedDatabase, IExecutionContext>();
         var skipReasons = new List<string>();
         var failureReasons = new List<string>();
 
@@ -244,12 +244,12 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     /// <summary>
     /// Override to perform database-specific setup (create tables, etc.)
     /// </summary>
-    protected virtual Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected virtual Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         return Task.CompletedTask;
     }
 
-    protected virtual Task CleanupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected virtual Task CleanupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         return DatabaseSchemaHelper.DropTablesAsync(context);
     }
@@ -261,7 +261,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     /// Run a test against all configured database providers
     /// </summary>
     protected async Task RunTestAgainstAllProvidersAsync(
-        Func<SupportedDatabase, IDatabaseContext, Task> testAction,
+        Func<SupportedDatabase, IExecutionContext, Task> testAction,
         [CallerMemberName] string? testName = null)
     {
         var failures = new List<(SupportedDatabase Provider, Exception Error)>();
@@ -327,7 +327,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     /// </summary>
     protected async Task RunTestAgainstProvidersAsync(
         IReadOnlyCollection<SupportedDatabase> providers,
-        Func<SupportedDatabase, IDatabaseContext, Task> testAction,
+        Func<SupportedDatabase, IExecutionContext, Task> testAction,
         [CallerMemberName] string? testName = null)
     {
         var selected = SelectTargetedProviders(providers, IntegrationTestConfiguration.EnabledProviders,
@@ -361,7 +361,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     /// </summary>
     protected async Task RunTestAgainstProviderAsync(
         SupportedDatabase provider,
-        Func<IDatabaseContext, Task> testAction,
+        Func<IExecutionContext, Task> testAction,
         [CallerMemberName] string? testName = null)
     {
         var available = DatabaseContexts.TryGetValue(provider, out var context);
@@ -381,7 +381,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
                                          ?? new StringAuditContextProvider());
     }
 
-    protected static async Task DropTableIfExistsAsync(IDatabaseContext context, string tableName)
+    protected static async Task DropTableIfExistsAsync(IExecutionContext context, string tableName)
     {
         // Delegates to DatabaseSchemaHelper.TryDropTableAsync, which already recovers from two
         // known provider-specific failure shapes: Spanner's refusal to drop a table that still
@@ -439,7 +439,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     // eliminate under heavy concurrent load. Originally lived only on CompositeKeyTests; promoted
     // here after MergeConflictTests hit the same Firebird lock conflict with no retry protection
     // at all on its own bare RecreateTableAsync.
-    protected static async Task ExecuteDdlWithTransientRetryAsync(IDatabaseContext context, string sql)
+    protected static async Task ExecuteDdlWithTransientRetryAsync(IExecutionContext context, string sql)
     {
         const int maxAttempts = 5;
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
@@ -488,7 +488,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
                  words[2].Equals("INDEX", StringComparison.OrdinalIgnoreCase)));
     }
 
-    protected Task<IDatabaseContext> CreateAdditionalContextAsync(SupportedDatabase provider)
+    protected Task<IExecutionContext> CreateAdditionalContextAsync(SupportedDatabase provider)
     {
         return Fixture.CreateAdditionalContextAsync(provider);
     }
@@ -508,13 +508,13 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     /// False where the database parses UNIQUE/PRIMARY KEY but does not enforce it (Snowflake standard tables): a test that
     /// asserts "no duplicate row" cannot hold there, so it skips with that reason (a capability, not a silent pass).
     /// </summary>
-    protected static bool EnforcesUniqueConstraints(IDatabaseContext context) => context.Dialect.EnforcesConstraints;
+    protected static bool EnforcesUniqueConstraints(IExecutionContext context) => context.Dialect.EnforcesConstraints;
 
-    protected static bool SupportsUpsert(IDatabaseContext context) =>
+    protected static bool SupportsUpsert(IExecutionContext context) =>
         context.DataSourceInfo.SupportsMerge || context.DataSourceInfo.SupportsInsertOnConflict ||
         context.DataSourceInfo.SupportsOnDuplicateKey;
 
-    protected static bool SupportsReadOnlyTransactions(IDatabaseContext context) =>
+    protected static bool SupportsReadOnlyTransactions(IExecutionContext context) =>
         context.Dialect.SupportsReadOnlyTransactions;
 
     /// <summary>
@@ -524,7 +524,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     /// row (<c>MergeUpsertReportsSkippedVersionRow</c>; false for Firebird and Sybase ASE). MySQL-family
     /// ON DUPLICATE KEY has neither.
     /// </summary>
-    protected static bool UpsertRefusesVersionedEntities(IDatabaseContext context)
+    protected static bool UpsertRefusesVersionedEntities(IExecutionContext context)
     {
         // Capability: a MERGE with no conditional matched clause in any form (Informix) cannot carry
         // the [Version] check, so the gateways refuse a versioned upsert with NotSupportedException
@@ -540,7 +540,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
                && !pengdows.crud.dialects.InternalSqlDialectExtensions.SupportsMergeMatchedCondition(dialect);
     }
 
-    protected static bool UpsertDetectsStaleVersion(IDatabaseContext context)
+    protected static bool UpsertDetectsStaleVersion(IExecutionContext context)
     {
         var dialect = context.GetDialect();
         return dialect.SupportsOnConflictWhere
@@ -573,7 +573,7 @@ public abstract class DatabaseTestBase : IAsyncLifetime
     /// has no dual table: a SELECT with no FROM is a syntax error and an untyped parameter in a
     /// select list crashes the engine, so tests that probe an expression need a table to select from.
     /// </summary>
-    protected static async Task<string> CreateSingleRowTableAsync(IDatabaseContext context)
+    protected static async Task<string> CreateSingleRowTableAsync(IExecutionContext context)
     {
         var table = context.WrapObjectName("dual_one");
         var column = context.WrapObjectName("x");

@@ -47,7 +47,7 @@ public interface IOrderGateway : ITableGateway<Order, long>
 
 public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 {
-    public OrderGateway(IDatabaseContext context) : base(context)
+    public OrderGateway(IExecutionContext context) : base(context)
     {
     }
 
@@ -85,11 +85,11 @@ public class OrderGateway : TableGateway<Order, long>, IOrderGateway
 }
 
 // 3. Register in DI as singletons
-services.AddSingleton<IDatabaseContext>(sp =>
+services.AddSingleton<IExecutionContext>(sp =>
     new DatabaseContext(connectionString, SqlClientFactory.Instance));
 
 services.AddSingleton<IOrderGateway>(sp =>
-    new OrderGateway(sp.GetRequiredService<IDatabaseContext>()));
+    new OrderGateway(sp.GetRequiredService<IExecutionContext>()));
 
 // 4. Inject and use
 public class OrdersController : ControllerBase
@@ -260,12 +260,12 @@ var clone = template.Clone(transactionContext);  // Different context (e.g., tra
 
 ```csharp
 // Correct DI registration
-services.AddSingleton<IDatabaseContext>(sp =>
+services.AddSingleton<IExecutionContext>(sp =>
     new DatabaseContext(connectionString, SqlClientFactory.Instance));
 
 // Extended gateway as singleton
 services.AddSingleton<IOrderGateway>(sp =>
-    new OrderGateway(sp.GetRequiredService<IDatabaseContext>()));
+    new OrderGateway(sp.GetRequiredService<IExecutionContext>()));
 
 // AuditResolver is SINGLETON - must be thread-safe (use IHttpContextAccessor/AsyncLocal internally)
 services.AddSingleton<IAuditValueResolver, OidcAuditContextProvider>();
@@ -289,7 +289,7 @@ public interface ICustomerGateway : ITableGateway<Customer, long>
 
 public class CustomerGateway : TableGateway<Customer, long>, ICustomerGateway
 {
-    public CustomerGateway(IDatabaseContext context, IAuditValueResolver resolver) : base(context, resolver)
+    public CustomerGateway(IExecutionContext context, IAuditValueResolver resolver) : base(context, resolver)
     {
     }
 
@@ -532,13 +532,13 @@ Use lowest number possible:
 
 ```csharp
 // Using IDatabaseContextConfiguration to specify DbMode with a factory
-services.AddSingleton<IDatabaseContext>(sp =>
+services.AddSingleton<IExecutionContext>(sp =>
     new DatabaseContext(
         new DatabaseContextConfiguration { ConnectionString = connStr, DbMode = DbMode.SingleWriter },
         SqlClientFactory.Instance));
 
 // Or using the string-based constructor (also supports DbMode directly)
-services.AddSingleton<IDatabaseContext>(sp =>
+services.AddSingleton<IExecutionContext>(sp =>
     new DatabaseContext(connStr, "Microsoft.Data.SqlClient", DbMode.SingleWriter));
 ```
 
@@ -752,7 +752,7 @@ container.SetParameterValue("s0", newValue);
 public class OrderGatewayTests
 {
     private readonly fakeDbFactory _factory;
-    private readonly IDatabaseContext _context;
+    private readonly IExecutionContext _context;
     private readonly OrderGateway _gateway;
 
     public OrderGatewayTests()

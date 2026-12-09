@@ -241,7 +241,7 @@ public class SingleConnectionConcurrencyTortureTests
         }
     }
 
-    private static async Task BuildTableAsync(IDatabaseContext context)
+    private static async Task BuildTableAsync(IExecutionContext context)
     {
         var qp = context.QuotePrefix;
         var qs = context.QuoteSuffix;

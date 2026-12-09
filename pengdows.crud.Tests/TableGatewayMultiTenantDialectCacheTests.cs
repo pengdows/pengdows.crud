@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: TableGatewayMultiTenantDialectCacheTests.cs
 // PURPOSE: Fast, fakeDb-driven proof that a single shared TableGateway<,> instance
-//          generates version-correct SQL per IDatabaseContext, even when two contexts
+//          generates version-correct SQL per IExecutionContext, even when two contexts
 //          are for the same product at genuinely different server versions.
 //
 // This is the deterministic counterpart to the real-Postgres/MySQL scenario in
@@ -31,7 +31,7 @@ namespace pengdows.crud.Tests;
 
 /// <summary>
 /// Reproduces a real multi-tenancy bug: <see cref="TableGateway{TEntity,TRowID}"/> is a singleton
-/// shared across tenant <see cref="IDatabaseContext"/> instances (per pengdows.crud/CLAUDE.md's
+/// shared across tenant <see cref="IExecutionContext"/> instances (per pengdows.crud/CLAUDE.md's
 /// documented multi-tenancy pattern, <c>gateway.Method(entity, tenantCtx)</c>). Its SQL-template
 /// caches (<c>_templatesByDialect</c>, <c>_upsertBinders</c>, etc.) key on
 /// <see cref="ISqlDialect.DatabaseType"/> — the coarse enum — rather than on the dialect instance.
@@ -53,7 +53,7 @@ public class TableGatewayMultiTenantDialectCacheTests
         public string Name { get; set; } = string.Empty;
     }
 
-    private static IDatabaseContext BuildPostgresContext(string versionString)
+    private static IExecutionContext BuildPostgresContext(string versionString)
     {
         var typeMap = new TypeMapRegistry();
         typeMap.Register<CacheEntity>();
@@ -212,7 +212,7 @@ public class TableGatewayMultiTenantDialectCacheTests
     }
 
     /// <summary>
-    /// Decorates a real, fully-functional <see cref="IDatabaseContext"/> so that everything not
+    /// Decorates a real, fully-functional <see cref="IExecutionContext"/> so that everything not
     /// tied to dialect identity (connection pooling, transactions, parameter creation machinery,
     /// metrics, etc.) behaves normally, while dialect-derived members
     /// (<see cref="Dialect"/>, <see cref="DataSourceInfo"/>, <see cref="Product"/>, quoting,
@@ -220,13 +220,13 @@ public class TableGatewayMultiTenantDialectCacheTests
     /// real per-tenant <c>DatabaseContext</c> would report, without needing a second live
     /// connection/detection round-trip per test.
     /// </summary>
-    private sealed class TenantDialectOverrideContext : IDatabaseContext
+    private sealed class TenantDialectOverrideContext : IExecutionContext
     {
-        private readonly IDatabaseContext _inner;
+        private readonly IExecutionContext _inner;
         private readonly ISqlDialect _dialect;
         private readonly IDataSourceInformation _dataSourceInfo;
 
-        public TenantDialectOverrideContext(IDatabaseContext inner, ISqlDialect dialect)
+        public TenantDialectOverrideContext(IExecutionContext inner, ISqlDialect dialect)
         {
             _inner = inner;
             _dialect = dialect;

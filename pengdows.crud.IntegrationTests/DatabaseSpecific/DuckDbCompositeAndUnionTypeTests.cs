@@ -22,7 +22,7 @@ public sealed class DuckDbCompositeAndUnionTypeTests : DatabaseTestBase
 
     protected override IEnumerable<SupportedDatabase> GetSupportedProviders() => [SupportedDatabase.DuckDB];
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         // Setup runs once per test on the same database.
         await DropTableIfExistsAsync(context, "duckdb_composites");

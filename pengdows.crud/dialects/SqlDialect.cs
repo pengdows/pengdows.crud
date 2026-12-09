@@ -2936,19 +2936,19 @@ internal abstract class SqlDialect : IInternalSqlDialect
             SupportsNamedParameters);
     }
 
-    public virtual string GetConnectionSessionSettings(IDatabaseContext context, bool readOnly)
+    public virtual string GetConnectionSessionSettings(IExecutionContext context, bool readOnly)
     {
         return BuildSessionSettings(GetBaseSessionSettings(null), GetReadOnlySessionSettings(), readOnly);
     }
 
-    public virtual void ApplyConnectionSettings(IDbConnection connection, IDatabaseContext context, bool readOnly)
+    public virtual void ApplyConnectionSettings(IDbConnection connection, IExecutionContext context, bool readOnly)
     {
         ApplyConnectionSettingsCore(connection, context, readOnly, null);
     }
 
     internal virtual void ApplyConnectionSettingsCore(
         IDbConnection connection,
-        IDatabaseContext context,
+        IExecutionContext context,
         bool readOnly,
         string? connectionStringOverride)
     {
@@ -3321,7 +3321,7 @@ internal abstract class SqlDialect : IInternalSqlDialect
             // than asking the same question again. Re-asking is not just redundant: confirmed
             // live, for a real Spanner connection, an unconditional re-inference here (via
             // InferDatabaseTypeFromInfo's version-string text matching) silently overwrote
-            // ProductInfo.DatabaseType (and thus IDatabaseContext.Product) back to PostgreSql —
+            // ProductInfo.DatabaseType (and thus IExecutionContext.Product) back to PostgreSql —
             // Spanner's PGAdapter reports its version as literally "PostgreSQL 15.x" with no
             // distinguishing marker, so InferDatabaseTypeFromInfo's "postgres" text match fires
             // and returns PostgreSql directly, which is DIFFERENT from DatabaseType (Spanner for
@@ -3525,7 +3525,7 @@ internal abstract class SqlDialect : IInternalSqlDialect
     /// <param name="connection">Database connection to configure</param>
     /// <param name="context">Database context</param>
     /// <param name="readOnly">Whether this is a read-only connection</param>
-    public virtual void ConfigureProviderSpecificSettings(IDbConnection connection, IDatabaseContext context,
+    public virtual void ConfigureProviderSpecificSettings(IDbConnection connection, IExecutionContext context,
         bool readOnly)
     {
         // Default implementation does nothing - override in derived classes

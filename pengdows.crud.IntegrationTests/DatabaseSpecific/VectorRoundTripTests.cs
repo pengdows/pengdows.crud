@@ -34,13 +34,13 @@ public sealed class VectorRoundTripTests : DatabaseTestBase
         [SupportedDatabase.SqlServer, SupportedDatabase.Oracle];
 
     // VECTOR exists from SQL Server 2025 and Oracle 23ai.
-    private static bool HasVector(SupportedDatabase provider, IDatabaseContext context) =>
+    private static bool HasVector(SupportedDatabase provider, IExecutionContext context) =>
         DatabaseTypeCatalog.IsAvailableOn(
             DatabaseTypeCatalog.GetColumnTypes(provider).First(t => t.CanonicalName == "VECTOR(n)"),
             provider,
             ((pengdows.crud.dialects.SqlDialect)context.GetDialect()).ProductInfo.ParsedVersion);
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         if (!HasVector(provider, context))
         {

@@ -32,7 +32,7 @@ public class VersionedUpsertConflictTests : DatabaseTestBase
     {
     }
 
-    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context)
+    protected override async Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context)
     {
         context.RegisterEntity<VersionedUpsertEntity>();
         context.RegisterEntity<VersionedPkUpsertEntity>();
@@ -42,7 +42,7 @@ public class VersionedUpsertConflictTests : DatabaseTestBase
     // Capability: MySQL-family ON DUPLICATE KEY UPDATE and Firebird UPDATE OR INSERT have no
     // conditional update, and Sybase ASE's MERGE counts a guard-skipped row as affected, so a stale
     // version on an existing row can't be detected by an upsert there.
-    private static bool UpsertCannotDetectStaleVersion(IDatabaseContext context) =>
+    private static bool UpsertCannotDetectStaleVersion(IExecutionContext context) =>
         !UpsertDetectsStaleVersion(context);
 
     [SkippableFact]
@@ -307,7 +307,7 @@ public class VersionedUpsertConflictTests : DatabaseTestBase
         });
     }
 
-    private static async Task RecreateTablesAsync(SupportedDatabase provider, IDatabaseContext context)
+    private static async Task RecreateTablesAsync(SupportedDatabase provider, IExecutionContext context)
     {
         await DropTableIfExistsAsync(context, TableName);
         await DropTableIfExistsAsync(context, PkTableName);
@@ -324,7 +324,7 @@ public class VersionedUpsertConflictTests : DatabaseTestBase
         }
     }
 
-    private static string BuildTableSql(SupportedDatabase provider, IDatabaseContext context, string tableName,
+    private static string BuildTableSql(SupportedDatabase provider, IExecutionContext context, string tableName,
         string keyName, string keyType)
     {
         var table = IntegrationObjectNameHelper.Table(context, tableName);

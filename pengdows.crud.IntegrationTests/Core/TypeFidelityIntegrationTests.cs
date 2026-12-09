@@ -35,7 +35,7 @@ public class TypeFidelityIntegrationTests : DatabaseTestBase
     {
     }
 
-    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IDatabaseContext context) =>
+    protected override Task SetupDatabaseAsync(SupportedDatabase provider, IExecutionContext context) =>
         Task.CompletedTask;
 
     [SkippableFact]
@@ -169,7 +169,7 @@ public class TypeFidelityIntegrationTests : DatabaseTestBase
 
     // One server-generated cell: the table is created with the declaration, the row is inserted without that column, and the
     // value the server generated is read back through the row type. PASS when the library reads a generated value.
-    private static async Task<string> GeneratedCellAsync<TRow>(IDatabaseContext context, string declaration, string column)
+    private static async Task<string> GeneratedCellAsync<TRow>(IExecutionContext context, string declaration, string column)
         where TRow : class, IFidelityRow<TRow>, new()
     {
         try
@@ -211,7 +211,7 @@ public class TypeFidelityIntegrationTests : DatabaseTestBase
 
     // The CREATE TABLE for a cell's columns: the database's template where it has one (a tablespace, a rowstore table), then
     // any table-level clause the cell needs (a Db2 LBAC policy).
-    private static string CreateTableSql(IDatabaseContext context, string columns, string suffix = "")
+    private static string CreateTableSql(IExecutionContext context, string columns, string suffix = "")
     {
         var table = IntegrationObjectNameHelper.Table(context, TableName);
         return (TypeFidelityDeclarations.TableTemplates.TryGetValue(context.Dialect.DatabaseType, out var template)
@@ -224,7 +224,7 @@ public class TypeFidelityIntegrationTests : DatabaseTestBase
     // the LOW label. A user holds one label per policy for ALL access, so only LOW is granted. Rerunning in the same container
     // finds the policy and labels already present; those statements are skipped.
     // The raw connection string: the context's own is redacted, and would carry no password for lbacadm.
-    private static async Task CreateDb2LbacFixtureAsync(IDatabaseContext context, string rawConnectionString)
+    private static async Task CreateDb2LbacFixtureAsync(IExecutionContext context, string rawConnectionString)
     {
         await TryExecuteAsync(context, "GRANT SECADM ON DATABASE TO USER LBACADM");
 
@@ -239,7 +239,7 @@ public class TypeFidelityIntegrationTests : DatabaseTestBase
         await TryExecuteAsync(admin, "GRANT SECURITY LABEL POL.LOW_LABEL TO USER DB2INST1 FOR ALL ACCESS");
     }
 
-    private static async Task TryExecuteAsync(IDatabaseContext context, string sql)
+    private static async Task TryExecuteAsync(IExecutionContext context, string sql)
     {
         try
         {
@@ -253,7 +253,7 @@ public class TypeFidelityIntegrationTests : DatabaseTestBase
     }
 
     // One cell: create the table with the declaration, write one row, read it back, compare the value.
-    private static async Task<string> RoundTripCellAsync<TRow>(IDatabaseContext context, string declaration, string column,
+    private static async Task<string> RoundTripCellAsync<TRow>(IExecutionContext context, string declaration, string column,
         Func<object?, string>? canonical, SupportedDatabase provider, string semantic)
         where TRow : class, IFidelityRow<TRow>, new()
     {

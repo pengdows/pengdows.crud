@@ -87,7 +87,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await sc.ExecuteNonQueryAsync();
     /// </code>
     /// </example>
-    ISqlContainer BuildCreate(TEntity objectToCreate, IDatabaseContext? context = null);
+    ISqlContainer BuildCreate(TEntity objectToCreate, IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a SQL INSERT for the given object.
@@ -99,7 +99,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// Executes a SQL INSERT for the given object with cancellation support.
     /// Returns true when exactly one row was affected.
     /// </summary>
-    ValueTask<bool> CreateAsync(TEntity entity, IDatabaseContext? context = null,
+    ValueTask<bool> CreateAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -111,7 +111,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Total number of rows inserted.</returns>
-    ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> CreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchCreateAsync(entities, context, cancellationToken);
 
@@ -133,7 +133,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var items = await helper.LoadListAsync(sc);
     /// </code>
     /// </example>
-    ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null);
+    ISqlContainer BuildBaseRetrieve(string alias, IExecutionContext? context = null);
 
     /// <summary>
     /// Returns a SELECT clause with no WHERE clause, including additional projected expressions
@@ -153,7 +153,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// </code>
     /// </example>
     ISqlContainer BuildBaseRetrieve(string alias, IReadOnlyCollection<string> extraSelectExpressions,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Builds a SQL SELECT for a list of row IDs (pseudo keys).
@@ -174,7 +174,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// </code>
     /// </example>
     ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds, string alias,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Builds a SQL SELECT for a list of object identities.
@@ -194,7 +194,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// </code>
     /// </example>
     ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects, string alias,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Overload for retrieving by row IDs (pseudo keys) without alias.
@@ -211,7 +211,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var items = await helper.LoadListAsync(sc);
     /// </code>
     /// </example>
-    ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds, IDatabaseContext? context = null);
+    ISqlContainer BuildRetrieve(IReadOnlyCollection<TRowID>? listOfIds, IExecutionContext? context = null);
 
     /// <summary>
     /// Overload for retrieving by objects without alias.
@@ -230,7 +230,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var list = await helper.LoadListAsync(sc);
     /// </code>
     /// </example>
-    ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects, IDatabaseContext? context = null);
+    ISqlContainer BuildRetrieve(IReadOnlyCollection<TEntity>? listOfObjects, IExecutionContext? context = null);
 
     /// <summary>
     /// Builds an UPDATE statement asynchronously.
@@ -255,7 +255,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await sc.ExecuteNonQueryAsync();
     /// </code>
     /// </example>
-    ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -279,7 +279,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await sc.ExecuteNonQueryAsync();
     /// </code>
     /// </example>
-    ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal, IDatabaseContext? context = null,
+    ValueTask<ISqlContainer> BuildUpdateAsync(TEntity objectToUpdate, bool loadOriginal, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -297,7 +297,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await sc.ExecuteNonQueryAsync();
     /// </code>
     /// </example>
-    ISqlContainer BuildDelete(TRowID id, IDatabaseContext? context = null);
+    ISqlContainer BuildDelete(TRowID id, IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a DELETE for the given row identifier (pseudo key) and returns the number of affected rows.
@@ -313,7 +313,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await helper.DeleteAsync(42);
     /// </code>
     /// </example>
-    ValueTask<int> DeleteAsync(TRowID id, IDatabaseContext? context = null,
+    ValueTask<int> DeleteAsync(TRowID id, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -333,7 +333,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var entities = await helper.RetrieveAsync(new[] { 1, 2 });
     /// </code>
     /// </example>
-    ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+    ValueTask<List<TEntity>> RetrieveAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -367,7 +367,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// }
     /// </code>
     /// </example>
-    IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+    IAsyncEnumerable<TEntity> RetrieveStreamAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -382,12 +382,12 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await helper.BatchDeleteAsync(new[] { 1, 2, 3 });
     /// </code>
     /// </example>
-    ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+    ValueTask<int> BatchDeleteAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a DELETE for all provided row IDs (pseudo keys) and returns the number of affected rows.
-    /// Delegates to <see cref="BatchDeleteAsync(IEnumerable{TRowID}, IDatabaseContext?, CancellationToken)"/>.
+    /// Delegates to <see cref="BatchDeleteAsync(IEnumerable{TRowID}, IExecutionContext?, CancellationToken)"/>.
     /// </summary>
     /// <param name="ids">The row IDs to delete.</param>
     /// <param name="context">Optional context override for transaction scenarios.</param>
@@ -397,7 +397,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await helper.DeleteAsync(new[] { 1, 2, 3 });
     /// </code>
     /// </example>
-    ValueTask<int> DeleteAsync(IEnumerable<TRowID> ids, IDatabaseContext? context = null,
+    ValueTask<int> DeleteAsync(IEnumerable<TRowID> ids, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchDeleteAsync(ids, context, cancellationToken);
 
@@ -408,7 +408,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="ids">The row IDs to delete.</param>
     /// <param name="context">Optional database context override for transaction scenarios.</param>
     /// <returns>One or more SQL containers, each representing a chunk of the batch.</returns>
-    IReadOnlyList<ISqlContainer> BuildBatchDelete(IEnumerable<TRowID> ids, IDatabaseContext? context = null);
+    IReadOnlyList<ISqlContainer> BuildBatchDelete(IEnumerable<TRowID> ids, IExecutionContext? context = null);
 
     /// <summary>
     /// Builds one or more SQL DELETE statements for a list of object identities (primary keys).
@@ -422,7 +422,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <returns>One or more SQL containers, each representing a chunk of the batch.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entities"/> is null.</exception>
     IReadOnlyList<ISqlContainer> BuildBatchDelete(IReadOnlyCollection<TEntity> entities,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a DELETE for all provided object identities (primary keys) and returns the total number of affected rows.
@@ -432,18 +432,18 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Total number of affected rows across all chunks.</returns>
-    ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchDeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes all provided entities (by primary key) and returns the total number of affected rows.
-    /// Delegates to <see cref="BatchDeleteAsync(IReadOnlyCollection{TEntity}, IDatabaseContext?, CancellationToken)"/>.
+    /// Delegates to <see cref="BatchDeleteAsync(IReadOnlyCollection{TEntity}, IExecutionContext?, CancellationToken)"/>.
     /// </summary>
     /// <param name="entities">The entities to delete. Must not be null.</param>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Total number of affected rows across all chunks.</returns>
-    ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> DeleteAsync(IReadOnlyCollection<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchDeleteAsync(entities, context, cancellationToken);
 
@@ -465,7 +465,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await helper.UpdateAsync(entity);
     /// </code>
     /// </example>
-    ValueTask<int> UpdateAsync(TEntity objectToUpdate, IDatabaseContext? context = null,
+    ValueTask<int> UpdateAsync(TEntity objectToUpdate, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -478,7 +478,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Total number of rows affected.</returns>
-    ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> UpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchUpdateAsync(entities, context, cancellationToken);
 
@@ -501,7 +501,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await helper.UpdateAsync(entity, loadOriginal: true);
     /// </code>
     /// </example>
-    ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IDatabaseContext? context = null,
+    ValueTask<int> UpdateAsync(TEntity objectToUpdate, bool loadOriginal, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -519,7 +519,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var rows = await sc.ExecuteNonQueryAsync();
     /// </code>
     /// </example>
-    ISqlContainer BuildUpsert(TEntity entity, IDatabaseContext? context = null);
+    ISqlContainer BuildUpsert(TEntity entity, IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a provider-specific UPSERT for the given entity and returns the affected row count.
@@ -527,7 +527,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="entity">The entity to insert or update.</param>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    ValueTask<int> UpsertAsync(TEntity entity, IDatabaseContext? context = null,
+    ValueTask<int> UpsertAsync(TEntity entity, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -540,7 +540,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Total number of rows affected.</returns>
-    ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> UpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default)
         => BatchUpsertAsync(entities, context, cancellationToken);
 
@@ -562,7 +562,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var found = await helper.RetrieveOneAsync(entity);
     /// </code>
     /// </example>
-    ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IDatabaseContext? context = null,
+    ValueTask<TEntity?> RetrieveOneAsync(TEntity objectToRetrieve, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -582,7 +582,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// var found = await helper.RetrieveOneAsync(42);
     /// </code>
     /// </example>
-    ValueTask<TEntity?> RetrieveOneAsync(TRowID id, IDatabaseContext? context = null,
+    ValueTask<TEntity?> RetrieveOneAsync(TRowID id, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -709,20 +709,20 @@ public interface ITableGateway<TEntity, TRowID>
     /// }
     /// </code>
     /// </example>
-    IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
+    IReadOnlyList<ISqlContainer> BuildBatchCreate(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a batch INSERT for the given entities and returns the total number of affected rows.
     /// </summary>
     /// <remarks>
-    /// Empty lists return 0. Single-entity lists delegate to <see cref="CreateAsync(TEntity, IDatabaseContext?, CancellationToken)"/>.
+    /// Empty lists return 0. Single-entity lists delegate to <see cref="CreateAsync(TEntity, IExecutionContext?, CancellationToken)"/>.
     /// Multiple entities are chunked and executed sequentially.
     /// </remarks>
     /// <param name="entities">The entities to insert. Must not be null.</param>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>Total number of affected rows across all chunks.</returns>
-    ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchCreateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -740,7 +740,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="entities">The entities to update. Must not be null.</param>
     /// <param name="context">Optional database context override for transaction scenarios.</param>
     /// <returns>One or more SQL containers, each representing a chunk of the batch.</returns>
-    IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
+    IReadOnlyList<ISqlContainer> BuildBatchUpdate(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a batch UPDATE for the given entities and returns the total affected rows.
@@ -754,7 +754,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="context">Optional database context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Optional token to cancel the operation.</param>
     /// <returns>A Task representing the total number of rows affected across all chunks.</returns>
-    ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchUpdateAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -778,7 +778,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <returns>One or more SQL containers.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="entities"/> is null.</exception>
     /// <exception cref="NotSupportedException">Thrown when the entity has no suitable conflict key.</exception>
-    IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null);
+    IReadOnlyList<ISqlContainer> BuildBatchUpsert(IReadOnlyList<TEntity> entities, IExecutionContext? context = null);
 
     /// <summary>
     /// Executes a batch UPSERT for the given entities and returns the total number of affected rows.
@@ -797,7 +797,7 @@ public interface ITableGateway<TEntity, TRowID>
     /// <param name="entities">The entities to upsert. Must not be null.</param>
     /// <param name="context">Optional context override for transaction scenarios.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IDatabaseContext? context = null,
+    ValueTask<int> BatchUpsertAsync(IReadOnlyList<TEntity> entities, IExecutionContext? context = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -843,7 +843,7 @@ public interface ITableGateway<TEntity, TRowID>
     // =========================================================================
 
     /// <summary>Returns <c>SELECT COUNT(*)</c> of all rows in this table.</summary>
-    ValueTask<long> CountAllAsync(IDatabaseContext? context = null);
+    ValueTask<long> CountAllAsync(IExecutionContext? context = null);
 
     /// <summary>
     /// Returns <c>SELECT COUNT(*)</c> filtered by a single column equality (or LIKE when
@@ -851,10 +851,10 @@ public interface ITableGateway<TEntity, TRowID>
     /// All identifiers are quoted and values parameterized.
     /// </summary>
     ValueTask<long> CountWhereAsync(string column, string value, bool isLike = false,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 
     /// <summary>Returns <c>SELECT COUNT(*)</c> of rows where <paramref name="column"/> IS NULL.</summary>
-    ValueTask<long> CountWhereNullAsync(string column, IDatabaseContext? context = null);
+    ValueTask<long> CountWhereNullAsync(string column, IExecutionContext? context = null);
 
     /// <summary>
     /// Returns <c>SELECT COUNT(*)</c> where <paramref name="column"/> equals <paramref name="value"/>,
@@ -866,5 +866,5 @@ public interface ITableGateway<TEntity, TRowID>
     /// </summary>
     ValueTask<long> CountWhereEqualsAsync(string column, string value,
         string? andWhereNull = null, string? andWhereNotNull = null,
-        IDatabaseContext? context = null);
+        IExecutionContext? context = null);
 }

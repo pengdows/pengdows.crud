@@ -23,7 +23,7 @@ test-run totals or testbed pass/fail counts; run the suites yourself before quot
 | `pengdows.crud.abstractions` | Public interfaces/enums | The coordinated boundary's contract surface |
 | `pengdows.crud.fakeDb` | Fake ADO.NET provider | Falsifiability for principle 10 |
 | `pengdows.crud.analyzers` | Roslyn rules PGC001/008/025/026/028/029 | Compile-time enforcement, principle 9 |
-| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation | Genuinely reuses `IDatabaseContext`/`ISqlDialect` for schema inspection (verified in `DatabaseInspector.cs`) — see principle 1 |
+| `pengdows.poco.mint.cli` + Dockerized web UI | Schema-first POCO generation | Genuinely reuses `IExecutionContext`/`ISqlDialect` for schema inspection (verified in `DatabaseInspector.cs`) — see principle 1 |
 | `pengdows.hangfire` | SQL-first Hangfire job storage | A real downstream consumer: depends on `pengdows.crud` and `pengdows.crud.analyzers`, showing the architecture generalizes past CRUD to background-job storage |
 | `pengdows.stormgate` | ADO.NET connection admission control (prevents "connection storm" thundering-herd opens) | Ships from the same repository/solution as `pengdows.crud` but is a standalone, separately-adopted package — not wired into `DatabaseContext`'s own connection governance (the `SingleWriter` turnstile governor is a distinct, internal mechanism) |
 | `pengdows.threading` | `ConvergeWait` + adaptive throttling | A separate general-purpose concurrency library from the same author/namespace; no dependency relationship with `pengdows.crud` exists in source as of this writing |
@@ -102,7 +102,7 @@ The `pengdows.crud.analyzers` Roslyn package currently defines seven rules:
 - **PGC030** — an error: application code must not call `WrapForStoredProc` directly (an implementation
   detail); execute the container with `CommandType.StoredProcedure` instead (`DirectStoredProcedureWrapperAnalyzer`).
 - **PGC029** — an error, opt-in (`<PengdowsMultiTenancy>true</PengdowsMultiTenancy>`): every call to a
-  gateway execution/build method must supply a non-null `IDatabaseContext`/`ITransactionContext`
+  gateway execution/build method must supply a non-null `IExecutionContext`/`ITransactionContext`
   instead of relying on the gateway's default context (`GatewayCallSiteContextAnalyzer`).
 
 ## BenchmarkValidation mechanism (principle 10)
@@ -112,10 +112,10 @@ The `pengdows.crud.analyzers` Roslyn package currently defines seven rules:
 doesn't actually use that index — catching the case where a benchmark claims to measure an
 indexed-lookup path but the query planner silently chose a different plan.
 
-## `IDatabaseContext.DataSource` exposure (principle 5)
+## `IExecutionContext.DataSource` exposure (principle 5)
 
-`IDatabaseContext.DataSource` (an obsolete compatibility-only `DbDataSource?`,
-`pengdows.crud.abstractions/IDatabaseContext.cs`)
+`IExecutionContext.DataSource` (an obsolete compatibility-only `DbDataSource?`,
+`pengdows.crud.abstractions/IExecutionContext.cs`)
 was introduced in the 2.0 rewrite (commit `d89b369`) and is still public on this branch;
 `ITransactionContext` forwards its parent context's value. It returns the writer-side data
 source the context was built with — a caller-supplied `DbDataSource` (e.g. `NpgsqlDataSource`)

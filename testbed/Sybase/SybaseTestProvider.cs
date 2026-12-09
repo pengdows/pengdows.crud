@@ -8,9 +8,9 @@ namespace testbed.Sybase;
 
 public class SybaseTestProvider : TestProvider
 {
-    private readonly IDatabaseContext context;
+    private readonly IExecutionContext context;
 
-    public SybaseTestProvider(IDatabaseContext ctx, IServiceProvider svcs)
+    public SybaseTestProvider(IExecutionContext ctx, IServiceProvider svcs)
         : base(ctx, svcs)
     {
         context = ctx;

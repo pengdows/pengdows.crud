@@ -16,7 +16,7 @@ public class Db2TestProvider : TestProvider
 {
     private readonly Db2TestContainer? _container;
 
-    public Db2TestProvider(IDatabaseContext context, IServiceProvider serviceProvider,
+    public Db2TestProvider(IExecutionContext context, IServiceProvider serviceProvider,
         Db2TestContainer? container = null)
         : base(context, serviceProvider)
     {

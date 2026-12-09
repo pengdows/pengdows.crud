@@ -96,7 +96,7 @@ public class DatabaseContextModeBranchTests
         var context = CreateContext("Data Source=file:test.db");
         var logs = new pengdows.crud.Tests.Logging.ListLoggerProvider();
         using var loggerFactory = new LoggerFactory(new[] { logs });
-        SetField(context, "_logger", loggerFactory.CreateLogger<IDatabaseContext>());
+        SetField(context, "_logger", loggerFactory.CreateLogger<IExecutionContext>());
 
         GetInstanceMethod("WarnOnModeMismatch").Invoke(context, new object?[] { mode, product, wasCoerced, isLocalDb });
 
@@ -150,7 +150,7 @@ public class DatabaseContextModeBranchTests
     {
         var context = (DatabaseContext)RuntimeHelpers.GetUninitializedObject(typeof(DatabaseContext));
         SetField(context, "_connectionString", connectionString);
-        SetField(context, "_logger", NullLogger<IDatabaseContext>.Instance);
+        SetField(context, "_logger", NullLogger<IExecutionContext>.Instance);
         SetField(context, "_factory", new fakeDbFactory(SupportedDatabase.Unknown));
         return context;
     }

@@ -33,7 +33,14 @@ public class ReadOnlyTransactionTests
     {
         await using var context = new DatabaseContext("Data Source=:memory:", SqliteFactory.Instance);
         await using var tx = context.BeginTransaction(executionType: ExecutionType.Write);
-        await using var container = tx.CreateSqlContainer("CREATE TABLE t(id INTEGER)");
-        await container.ExecuteNonQueryAsync();
+        await using (var create = tx.CreateSqlContainer("CREATE TABLE t(id INTEGER)"))
+        {
+            await create.ExecuteNonQueryAsync();
+        }
+
+        // The write ran inside the transaction: the table is visible to it.
+        await using var check = tx.CreateSqlContainer(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 't'");
+        Assert.Equal(1, await check.ExecuteScalarRequiredAsync<int>());
     }
 }
