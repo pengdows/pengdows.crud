@@ -12,7 +12,7 @@ namespace pengdows.crud.Tests;
 /// Targeted tests covering uncovered paths in SqlContainer.cs:
 /// - MaxParameterLimit overflow (lines 694-695)
 /// - ClassifyTranslatedException switch cases via reflection (lines 1850-1857)
-/// - TicksToMicroseconds with zero/negative ticks via reflection (line 1930)
+/// - TicksToMicroseconds with zero/negative ticks via reflection
 /// </summary>
 [Collection("SqliteSerial")]
 public class CoveragePush_SqlContainerGap2Tests : SqlLiteContextTestBase
@@ -43,7 +43,7 @@ public class CoveragePush_SqlContainerGap2Tests : SqlLiteContextTestBase
     }
 
     // =========================================================================
-    // TicksToMicroseconds with zero/negative (line 1930)
+    // TicksToMicroseconds with zero/negative
     // =========================================================================
 
     private static double CallSqlContainerTicksToMicroseconds(long ticks)

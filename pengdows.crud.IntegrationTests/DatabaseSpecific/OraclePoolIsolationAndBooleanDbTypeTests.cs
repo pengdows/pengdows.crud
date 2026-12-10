@@ -61,6 +61,11 @@ public class OraclePoolIsolationAndBooleanDbTypeTests : DatabaseTestBase
             {
                 var reader = ctx.GetConnection(ExecutionType.Read);
                 await reader.OpenAsync();
+
+                // The reader opened while the writer still holds the only slot in its pool, so it came from a
+                // separate pool, and both connections are open at once.
+                Assert.Equal(System.Data.ConnectionState.Open, writer.State);
+                Assert.Equal(System.Data.ConnectionState.Open, reader.State);
                 ctx.CloseAndDisposeConnection(reader);
             }
             finally

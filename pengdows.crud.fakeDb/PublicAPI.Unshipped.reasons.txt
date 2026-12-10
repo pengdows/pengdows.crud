@@ -1,0 +1,1 @@
+fakeDbConnection.EnlistedTransaction: lets a test check which transaction EnlistTransaction recorded, instead of only that the call returned.

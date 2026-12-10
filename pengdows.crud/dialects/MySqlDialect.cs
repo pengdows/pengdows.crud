@@ -52,8 +52,8 @@ namespace pengdows.crud.dialects;
 /// </para>
 /// <para>
 /// <strong>Providers:</strong> MySqlConnector 2.6.1 or later (recommended: it prepares statements server-side)
-/// and Oracle's MySql.Data, which <c>DatabaseContext</c> accepts again (2026-10-23). MySql.Data's quirks are
-/// worked around here: it backslash-escapes text parameters, so <c>NO_BACKSLASH_ESCAPES</c> is left out of its
+/// (Oracle's MySql.Data is refused by <c>DatabaseContext</c>, 2026-12-09, so its quirks below are no longer reachable
+/// through a context; they are kept until the branches are removed.) MySql.Data's quirks were worked around here: it backslash-escapes text parameters, so <c>NO_BACKSLASH_ESCAPES</c> is left out of its
 /// session settings (BP-115), it does not prepare, and it appends <c>SELECT LAST_INSERT_ID()</c> as a compound
 /// statement. A warning names MySqlConnector as the preferred provider.
 /// </para>
@@ -197,9 +197,6 @@ internal class MySqlDialect : SqlDialect
     private const string MaxPreparedStatementCountToken = "max_prepared_stmt_count";
     private const int UnsupportedPreparedStatementErrorCode = 1295;
     private const string UnsupportedPreparedStatementToken = "not supported in the prepared statement protocol";
-    private const string PreferredProviderWarning =
-        "MySql.Data is supported, but MySqlConnector is the preferred MySQL provider for pengdows.crud. " +
-        "MySqlConnector provides better read/write pool separation support and has shown better behavior under high concurrency.";
 
     private const int DefaultMySqlConnectionTimeout = 15;
 
@@ -228,11 +225,6 @@ internal class MySqlDialect : SqlDialect
     {
         _isMySqlConnector = isMySqlConnector;
         _flavor = flavor;
-
-        if (ShouldWarnAboutMySqlDataProvider(factory))
-        {
-            Logger.LogWarning(PreferredProviderWarning);
-        }
     }
 
     public override SupportedDatabase DatabaseType => _flavor;
@@ -741,16 +733,6 @@ internal class MySqlDialect : SqlDialect
 
     public override string? ApplicationNameSettingName =>
         _isMySqlConnector ? "Application Name" : null;
-
-    private static bool ShouldWarnAboutMySqlDataProvider(DbProviderFactory factory)
-    {
-        var factoryType = factory.GetType();
-        var typeNamespace = factoryType.Namespace ?? string.Empty;
-        var assemblyName = factoryType.Assembly.GetName().Name ?? string.Empty;
-
-        return typeNamespace.Contains("MySql.Data", StringComparison.OrdinalIgnoreCase) ||
-               assemblyName.Equals("MySql.Data", StringComparison.OrdinalIgnoreCase);
-    }
 
     internal override string GetReadOnlyConnectionString(string connectionString)
     {

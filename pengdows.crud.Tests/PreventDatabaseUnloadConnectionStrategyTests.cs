@@ -255,33 +255,45 @@ public class PreventDatabaseUnloadConnectionStrategyTests
             $"Expected no exception or InvalidOperationException, got: {ex?.GetType().Name}");
     }
 
-        [Fact]
-        public void Dispose_Should_Cleanup_Resources()
-        {
-            // Arrange
-            var strategy = new PreventDatabaseUnloadConnectionStrategy();
+    [Fact]
+    public void Dispose_Should_Cleanup_Resources()
+    {
+        // Arrange
+        var strategy = new PreventDatabaseUnloadConnectionStrategy();
+        Assert.False(strategy.IsDisposed);
 
-            // Act - should not throw
-            strategy.Dispose();
-        }
+        // Act
+        strategy.Dispose();
 
-        [Fact]
-        public async Task DisposeAsync_Should_Cleanup_Resources_Async()
-        {
-            // Arrange
-            var strategy = new PreventDatabaseUnloadConnectionStrategy();
+        // Assert: disposed, and a second Dispose is a harmless no-op
+        Assert.True(strategy.IsDisposed);
+        var second = Record.Exception(() => strategy.Dispose());
+        Assert.Null(second);
+    }
 
-            // Act - should not throw
-            await strategy.DisposeAsync();
-        }
+    [Fact]
+    public async Task DisposeAsync_Should_Cleanup_Resources_Async()
+    {
+        // Arrange
+        var strategy = new PreventDatabaseUnloadConnectionStrategy();
+        Assert.False(strategy.IsDisposed);
 
-        [Fact]
-        public void Constructor_Should_Initialize_Strategy()
-        {
-            // Arrange & Act
-            var strategy = new PreventDatabaseUnloadConnectionStrategy();
+        // Act
+        await strategy.DisposeAsync();
 
-            // Assert
-            Assert.NotNull(strategy);
-        }
+        // Assert: disposed, and a second DisposeAsync is a harmless no-op
+        Assert.True(strategy.IsDisposed);
+        var second = await Record.ExceptionAsync(() => strategy.DisposeAsync().AsTask());
+        Assert.Null(second);
+    }
+
+    [Fact]
+    public void Constructor_Should_Initialize_Strategy()
+    {
+        // Arrange & Act
+        var strategy = new PreventDatabaseUnloadConnectionStrategy();
+
+        // Assert
+        Assert.NotNull(strategy);
+    }
 }

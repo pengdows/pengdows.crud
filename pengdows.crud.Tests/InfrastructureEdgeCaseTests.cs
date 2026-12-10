@@ -586,25 +586,25 @@ public class InfrastructureEdgeCaseTests
 
     #endregion
 
-        [Fact]
-        public void DefaultDatabaseContextFactory_ImplementsIDatabaseContextFactory()
-        {
-            var sut = new DefaultDatabaseContextFactory();
-            Assert.IsAssignableFrom<IDatabaseContextFactory>(sut);
-        }
+    [Fact]
+    public void DefaultDatabaseContextFactory_ImplementsIDatabaseContextFactory()
+    {
+        var sut = new DefaultDatabaseContextFactory();
+        Assert.IsAssignableFrom<IDatabaseContextFactory>(sut);
+    }
 
-        [Fact]
-        public void DefaultDatabaseContextFactory_ValidInputs_ReturnsDatabaseContext()
+    [Fact]
+    public void DefaultDatabaseContextFactory_ValidInputs_ReturnsDatabaseContext()
+    {
+        var sut = new DefaultDatabaseContextFactory();
+        var config = new DatabaseContextConfiguration
         {
-            var sut = new DefaultDatabaseContextFactory();
-            var config = new DatabaseContextConfiguration
-            {
-                ConnectionString = "Data Source=test;"
-            };
-            var dbFactory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            ConnectionString = "Data Source=test;"
+        };
+        var dbFactory = new fakeDbFactory(SupportedDatabase.Sqlite);
 
-            using var context = factory_Create_And_Cast(sut, config, dbFactory);
-            Assert.NotNull(context);
-            Assert.IsAssignableFrom<IDatabaseContext>(context);
-        }
+        using var context = factory_Create_And_Cast(sut, config, dbFactory);
+        Assert.NotNull(context);
+        Assert.IsAssignableFrom<IDatabaseContext>(context);
+    }
 }

@@ -1,0 +1,5 @@
+ISqlDialect.SavepointCapabilities: lets a caller check which savepoint operations (create, rollback, release) the dialect supports before calling them, instead of catching NotSupportedException.
+ISqlDialect.CurrentUtcTimestampExpression: lets consumers write their own SQL that reads the server's UTC time without switching on the database product (pengdows.hangfire builds such SQL).
+ISqlDialect.SelectWithoutTableSuffix: lets consumers write a table-less SELECT (for example Oracle's FROM DUAL) without switching on the database product.
+ISqlDialect.SkipLockedClause: lets consumers claim rows while skipping rows other sessions hold locked, without switching on the database product; null where the dialect has no verified form.
+ISqlDialect.SkipLockedTableHint: the table-hint form of skip-locked (SQL Server's READPAST hint); null where the dialect does not use a table hint.

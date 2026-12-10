@@ -86,8 +86,12 @@ public sealed class PoolGovernorForbiddenTests
     {
         var governor = MakeForbidden();
 
-        // Should not block or throw — nothing to drain in a forbidden pool
-        await governor.WaitForDrainAsync(TimeSpan.FromMilliseconds(50));
+        // Nothing to drain in a forbidden pool, so the task is complete when the call returns, without
+        // waiting for the (long) timeout. A task that is still pending here would mean it blocked.
+        var drain = governor.WaitForDrainAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(drain.IsCompletedSuccessfully);
+        await drain;
     }
 
     // -------------------------------------------------------------------------

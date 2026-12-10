@@ -20,7 +20,7 @@ namespace pengdows.crud.Tests.dialects;
 public class DialectMissingPathTests
 {
     // =========================================================================
-    // MySqlDialect — ShouldDisablePrepareOn base path (line 164)
+    // MySqlDialect — ShouldDisablePrepareOn base path
     // =========================================================================
 
     [Fact]
@@ -157,7 +157,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // MySqlDialect — TryGetProviderErrorCode returns null (line 309)
+    // MySqlDialect — TryGetProviderErrorCode returns null
     // =========================================================================
 
     [Fact]
@@ -166,7 +166,7 @@ public class DialectMissingPathTests
         var factory = new fakeDbFactory(SupportedDatabase.MySql);
         var dialect = new MySqlDialect(factory, NullLogger<MySqlDialect>.Instance);
 
-        // Plain Exception has no "Number" property → TryGetProviderErrorCode returns null (line 309)
+        // Plain Exception has no "Number" property → TryGetProviderErrorCode returns null
         // IsMaxPreparedStatementLimit returns false → ShouldDisablePrepareOn returns false
         var result = dialect.ShouldDisablePrepareOn(new Exception("unrelated error"));
         Assert.False(result);
@@ -204,7 +204,7 @@ public class DialectMissingPathTests
 
 
     // =========================================================================
-    // MySqlDialect — TryEnterReadOnlyTransactionAsync (line 369)
+    // MySqlDialect — TryEnterReadOnlyTransactionAsync
     // =========================================================================
 
     [Fact]
@@ -227,7 +227,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // SqlServerDialect — BuildBatchUpdateSql NULL value path (line 174)
+    // SqlServerDialect — BuildBatchUpdateSql NULL value path
     // =========================================================================
 
     [Fact]
@@ -324,7 +324,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // FirebirdDialect — GetGeneratedKeyPlan (line 220)
+    // FirebirdDialect — GetGeneratedKeyPlan
     // =========================================================================
 
     [Fact]
@@ -400,7 +400,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // TableGateway.Upsert — JSON column in BuildUpsertOnConflict (line 173)
+    // TableGateway.Upsert — JSON column in BuildUpsertOnConflict
     // SQLite: SupportsInsertOnConflict=true, SupportsMerge=false → BuildUpsertOnConflict path
     // =========================================================================
 
@@ -423,7 +423,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // TableGateway.Upsert — JSON column in MySQL BuildUpsertOnDuplicate (line 280)
+    // TableGateway.Upsert — JSON column in MySQL BuildUpsertOnDuplicate
     // =========================================================================
 
     [Fact]
@@ -444,7 +444,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // TableGateway.Upsert — JSON column in Firebird BuildFirebirdMergeUpsert (line 427)
+    // TableGateway.Upsert — JSON column in Firebird BuildFirebirdMergeUpsert
     // =========================================================================
 
     [Fact]
@@ -465,7 +465,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // TableGateway.Upsert — Multi-key MERGE join AND clause (line 360)
+    // TableGateway.Upsert — Multi-key MERGE join AND clause
     // =========================================================================
 
     [Fact]
@@ -487,7 +487,7 @@ public class DialectMissingPathTests
     }
 
     // =========================================================================
-    // TableGateway.Upsert — Firebird multi-key comma in MATCHING clause (line 450)
+    // TableGateway.Upsert — Firebird multi-key comma in MATCHING clause
     // =========================================================================
 
     [Fact]

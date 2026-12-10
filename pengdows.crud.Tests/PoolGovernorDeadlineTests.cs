@@ -280,8 +280,8 @@ public sealed class PoolGovernorDeadlineTests
     /// <summary>
     /// When the turnstile is contended (fast-path Wait(0) fails) and trackMetrics=true,
     /// the slow-path sync acquire must enter the metrics block that updates
-    /// PeakTurnstileQueued (line 227) and decrements TurnstileQueued in the
-    /// finally block (line 244).  Both lines are unreachable via the fast path.
+    /// PeakTurnstileQueued and decrements TurnstileQueued in the
+    /// finally block.  Both lines are unreachable via the fast path.
     /// </summary>
     [Fact]
     public void Acquire_WriterWithContendedTurnstile_TrackMetrics_HitsTurnstileQueuedBranches()
@@ -311,7 +311,7 @@ public sealed class PoolGovernorDeadlineTests
     /// A writer governor (holdTurnstile=true) that successfully acquires and then
     /// releases a slot must decrement WritersActiveOrWaiting in the shared
     /// TurnstileState — this covers the releaseWriterTurnstileInterest branch in
-    /// ReleaseToken (line 770) that is unreachable from timeout-only tests.
+    /// ReleaseToken that is unreachable from timeout-only tests.
     /// </summary>
     [Fact]
     public void Acquire_WriterWithTurnstile_SuccessfulRelease_DecrementsWriterInterest()

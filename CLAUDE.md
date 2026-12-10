@@ -241,6 +241,7 @@ dotnet pack pengdows.crud.fakeDb/pengdows.crud.fakeDb.csproj -c Release
 - Program to interfaces whenever possible; concrete types exist only to satisfy the interface contracts.
 - Consumers should depend on abstractions in `pengdows.crud.abstractions`.
 - `ITableGateway`, `IDatabaseContext`, `ISqlContainer`, `ISqlDialect` etc. are the official surface area.
+- `IDatabaseContext` is `[Obsolete]` (a warning, not an error) from 2.0.7 and is renamed to `IExecutionContext` in 3.0. Keep using `IDatabaseContext` in 2.0.x code.
 - Hide implementation details as `internal` by default.
 - **Expose only what needs exposing.** Public is permanent: adding API later costs a minor version, removing it costs a major one. A new public or protected member needs a consumer that cannot do without it and a recorded reason (REVIEW_POLICY.md §4D).
 - **Raw ADO.NET objects (`DbConnection`, `DbCommand`, `DbDataReader`, `DbTransaction`, `DbDataSource`) never appear in public outputs, and no public type inherits one.** Pool governance depends on callers never holding one. The sanctioned form is a governed wrapper that holds the lease and releases it on disposal (today only `ITrackedReader`, an `IDataReader` lease); `PublicSurfaceGuardTests` lists the exceptions.

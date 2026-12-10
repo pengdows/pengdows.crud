@@ -16,8 +16,8 @@ namespace pengdows.crud.Tests;
 /// - Clone() when ParamSequence populated (lines 1863-1864)
 /// - Clone() when renderedParameterMap populated (lines 1866-1869)
 /// - SqlContainer.Reset() internal method (lines 1917-1921)
-/// - ParameterNameComparer null/x and x/null paths (line 132)
-/// - StripParameterPrefix empty string (line 160)
+/// - ParameterNameComparer null/x and x/null paths
+/// - StripParameterPrefix empty string
 /// </summary>
 [Collection("SqliteSerial")]
 public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
@@ -144,7 +144,7 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
     [Fact]
     public void SetParameterValue_LookupByNormalizedName_WhenOneIsNull()
     {
-        // The ParameterNameComparer.Equals(null, "foo") branch returns false (line 132).
+        // The ParameterNameComparer.Equals(null, "foo") branch returns false.
         // Triggered indirectly: SetParameterValue with a name that doesn't exist returns
         // KeyNotFoundException (uses the comparer in the dictionary lookup).
         using var sc = Context.CreateSqlContainer("SELECT 1");
@@ -230,7 +230,7 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
     // =========================================================================
     // RenderParamsDeduplicating — no {P} placeholders → sb == null → line 423
     // Oracle context executes SQL without any {P} tokens; RenderParamsDeduplicating
-    // finds nothing to replace → sb remains null → returns sql unchanged (line 423).
+    // finds nothing to replace → sb remains null → returns sql unchanged.
     // =========================================================================
 
     [Fact]

@@ -46,35 +46,38 @@ public sealed class ProviderVersionRequirementsTests
         ProviderVersionRequirements.EnsureSupported(assemblyName, Version.Parse(fileVersion));
     }
 
-    // MySql.Data is allowed again (decision 2026-10-23): connection counts come from pool leases rather than
-    // StateChange events, so its Open -> Open report no longer skews metrics, and the one data-corrupting defect
-    // (backslash-escaped text parameters, BP-115) is worked around in the MySQL-family dialects.
+    // MySql.Data is refused at every version: it fails parts of the ADO.NET contract pengdows.crud relies on
+    // (StateChange reports Open -> Open, reader access before Read does not throw, parameter defaults, async command
+    // timeouts), and it has data-fidelity problems. Support was reversed on 2026-12-09 by the maintainer.
     [Theory]
     [InlineData("8.4.0.0")]
     [InlineData("9.3.0.0")]
     [InlineData("9.7.0.0")]
     [InlineData("26.10.0.0")]
-    public void MySqlData_IsAccepted(string fileVersion)
+    public void MySqlData_IsRefusedAtEveryVersion(string fileVersion)
     {
-        ProviderVersionRequirements.EnsureSupported("MySql.Data", Version.Parse(fileVersion));
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            ProviderVersionRequirements.EnsureSupported("MySql.Data", Version.Parse(fileVersion)));
+
+        Assert.Contains("MySql.Data is not supported by pengdows.crud", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void MySqlData_WithNoFileVersion_IsAccepted()
+    public void MySqlData_WithNoFileVersion_IsRefused()
     {
-        ProviderVersionRequirements.EnsureSupported("MySql.Data", (Version?)null);
+        Assert.Throws<NotSupportedException>(() =>
+            ProviderVersionRequirements.EnsureSupported("MySql.Data", (Version?)null));
     }
 
     [Fact]
-    public void DatabaseContext_WithMySqlData_IsNotRefusedBeforeConnecting()
+    public void DatabaseContext_WithMySqlData_ThrowsBeforeConnecting()
     {
         var factory = FactoryFromAssembly("MySql.Data", "9.7.0.0");
 
-        var ex = Record.Exception(() => new DatabaseContext("Server=unreachable.invalid;Database=x", factory));
+        var ex = Assert.Throws<NotSupportedException>(() =>
+            new DatabaseContext("Server=unreachable.invalid;Database=x", factory));
 
-        // It may fail to connect, but never because the provider is refused.
-        Assert.False(ex is NotSupportedException && ex.Message.Contains("not supported by pengdows.crud"),
-            ex?.Message);
+        Assert.Contains("MySql.Data is not supported by pengdows.crud", ex.Message, StringComparison.Ordinal);
     }
 
     // pengdows.flatfile previews all report file version 0.2.1.0, so the informational version is compared, with

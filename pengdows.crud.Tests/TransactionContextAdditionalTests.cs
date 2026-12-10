@@ -52,7 +52,7 @@ public class TransactionContextAdditionalTests
     }
 
     // -------------------------------------------------------------------------
-    // AssertIsWriteConnection — public method; read-only tx throws (line 449)
+    // AssertIsWriteConnection — public method; read-only tx throws
     // -------------------------------------------------------------------------
 
     [Fact]
@@ -74,7 +74,7 @@ public class TransactionContextAdditionalTests
     }
 
     // -------------------------------------------------------------------------
-    // ISqlDialectProvider.Dialect — explicit interface (line 869)
+    // ISqlDialectProvider.Dialect — explicit interface
     // -------------------------------------------------------------------------
 
     [Fact]

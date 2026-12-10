@@ -18,8 +18,8 @@ namespace pengdows.crud.Tests;
 /// - TransactionContext.SavepointAsync on DuckDB (SupportsSavepoints=false — throws NotSupportedException)
 /// - TransactionContext.RollbackToSavepointAsync on DuckDB (same)
 /// - TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null check
-/// - TrackedConnection.DisposeConnectionSync warning log (line 460)
-/// - TrackedConnection.DisposeConnectionAsyncCore warning log (line 501)
+/// - TrackedConnection.DisposeConnectionSync warning log
+/// - TrackedConnection.DisposeConnectionAsyncCore warning log
 /// </summary>
 [Collection("SqliteSerial")]
 public class CoveragePush_EasyWinsTests

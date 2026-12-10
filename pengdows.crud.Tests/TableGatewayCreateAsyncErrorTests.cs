@@ -237,54 +237,54 @@ public class TableGatewayCreateAsyncErrorTests
         [Column("value", DbType.Int32)] public int Value { get; set; } = 0;
     }
 
-        [Fact]
-        public async Task CreateAsync_Should_Handle_Id_Type_Coercion_Errors()
+    [Fact]
+    public async Task CreateAsync_Should_Handle_Id_Type_Coercion_Errors()
+    {
+        // Arrange
+        var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
+        factory.SetNonQueryResult(1);
+        factory.SetScalarResult("not-a-valid-int"); // Wrong type for int ID
+
+        var context = new DatabaseContext("test", factory, _typeMap);
+        var helper = new TableGateway<TestEntitySimple, int>(context);
+
+        var entity = new TestEntitySimple { Name = "Test" };
+
+        // Act & Assert
+        // This should either handle coercion gracefully or throw appropriate exception
+        try
         {
-            // Arrange
-            var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-            factory.SetNonQueryResult(1);
-            factory.SetScalarResult("not-a-valid-int"); // Wrong type for int ID
-
-            var context = new DatabaseContext("test", factory, _typeMap);
-            var helper = new TableGateway<TestEntitySimple, int>(context);
-
-            var entity = new TestEntitySimple { Name = "Test" };
-
-            // Act & Assert
-            // This should either handle coercion gracefully or throw appropriate exception
-            try
-            {
-                var result = await helper.CreateAsync(entity);
-                // If coercion succeeds, verify reasonable behavior
-                Assert.True(result);
-            }
-            catch (Exception ex)
-            {
-                // If coercion fails, should get appropriate exception type
-                Assert.True(ex is InvalidCastException || ex is FormatException || ex is ArgumentException);
-            }
-        }
-
-        [Fact]
-        public async Task CreateAsync_Should_Validate_Required_Fields()
-        {
-            // Arrange - This tests the general create flow with field validation
-            var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
-            factory.SetNonQueryResult(1);
-
-            var context = new DatabaseContext("test", factory, _typeMap);
-            var helper = new TableGateway<TestEntity, int>(context);
-
-            var entity = new TestEntity
-            {
-                Name = null! // Null required field
-            };
-
-            // Act
             var result = await helper.CreateAsync(entity);
-
-            // Assert
-            // Should either handle gracefully or the database constraint will catch it
-            Assert.True(result); // FakeDb allows null values by default
+            // If coercion succeeds, verify reasonable behavior
+            Assert.True(result);
         }
+        catch (Exception ex)
+        {
+            // If coercion fails, should get appropriate exception type
+            Assert.True(ex is InvalidCastException || ex is FormatException || ex is ArgumentException);
+        }
+    }
+
+    [Fact]
+    public async Task CreateAsync_Should_Validate_Required_Fields()
+    {
+        // Arrange - This tests the general create flow with field validation
+        var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
+        factory.SetNonQueryResult(1);
+
+        var context = new DatabaseContext("test", factory, _typeMap);
+        var helper = new TableGateway<TestEntity, int>(context);
+
+        var entity = new TestEntity
+        {
+            Name = null! // Null required field
+        };
+
+        // Act
+        var result = await helper.CreateAsync(entity);
+
+        // Assert
+        // Should either handle gracefully or the database constraint will catch it
+        Assert.True(result); // FakeDb allows null values by default
+    }
 }

@@ -85,7 +85,7 @@ public class DbExceptionTranslationSupportTests
     }
 
     // -------------------------------------------------------------------------
-    // TryGetErrorCode — short Number property (line 60)
+    // TryGetErrorCode — short Number property
     // -------------------------------------------------------------------------
 
     [Fact]
@@ -123,7 +123,7 @@ public class DbExceptionTranslationSupportTests
     }
 
     // -------------------------------------------------------------------------
-    // TryGetConstraintName — ConstraintName property (line 90)
+    // TryGetConstraintName — ConstraintName property
     // -------------------------------------------------------------------------
 
     [Fact]
@@ -137,7 +137,7 @@ public class DbExceptionTranslationSupportTests
     }
 
     // -------------------------------------------------------------------------
-    // TryGetConstraintName — empty message guard (line 96)
+    // TryGetConstraintName — empty message guard
     // -------------------------------------------------------------------------
 
     [Fact]

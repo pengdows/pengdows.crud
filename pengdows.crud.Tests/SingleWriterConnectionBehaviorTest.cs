@@ -74,15 +74,15 @@ public class SingleWriterConnectionBehaviorTest
             cs => cs.Contains("Mode=ReadOnly", StringComparison.OrdinalIgnoreCase));
     }
 
-        [Fact]
-        public async Task SingleWriter_WriteTransaction_UsesWritableConnection()
-        {
-            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-            await using var ctx = CreateSingleWriterContext(factory);
+    [Fact]
+    public async Task SingleWriter_WriteTransaction_UsesWritableConnection()
+    {
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        await using var ctx = CreateSingleWriterContext(factory);
 
-            await using var tx = ctx.BeginTransaction(executionType: ExecutionType.Write);
+        await using var tx = ctx.BeginTransaction(executionType: ExecutionType.Write);
 
-            Assert.True(factory.CreatedConnections.Count >= 1);
-            var writeConnection = factory.CreatedConnections.Last();
-        }
+        Assert.True(factory.CreatedConnections.Count >= 1);
+        var writeConnection = factory.CreatedConnections.Last();
+    }
 }

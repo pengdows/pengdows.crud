@@ -19,17 +19,17 @@ namespace pengdows.crud.Tests;
 /// Targeted tests covering uncovered paths in dialects/SqlDialect.cs:
 /// - AppendPaging argument validation (lines 2372, 2377)
 /// - RenderMergeSource null guards (lines 865, 870, 875)
-/// - RenderMergeOnClause null predicate (line 909)
+/// - RenderMergeOnClause null predicate
 /// - AnalyzeException with OperationCanceledException (lines 1600-1606)
 /// - IsUniqueViolation / IsForeignKeyViolation / IsNotNull / IsCheck default cases (lines 1476, 1511-1512, 1548)
-/// - MessageIndicatesUniqueViolation with null/empty message (line 2679)
+/// - MessageIndicatesUniqueViolation with null/empty message
 /// - ExtractProductNameFromVersion branches (lines 2001, 2006, 2011, 2031, 2036)
 /// - IsPrime / GetPrime / TicksToMicroseconds edge cases via reflection (lines 2735, 2740, 1176, 1178, 2757-2765)
 /// - IsValidParameterName edge cases via reflection (lines 2150, 2155, 2169)
-/// - TryParseMajorVersion empty input (line 2719)
+/// - TryParseMajorVersion empty input
 /// - TryGetProviderErrorCode / TryGetProviderSqlState via reflection (lines 2691-2695, 2702-2707)
-/// - GetReadOnlyConnectionString with empty input (line 1308)
-/// - IsSnapshotIsolationOn base returns false (line 1402)
+/// - GetReadOnlyConnectionString with empty input
+/// - IsSnapshotIsolationOn base returns false
 /// - EvaluateSessionSettings exception handler (lines 691-694)
 /// </summary>
 public class SqlDialectEdgeCaseTests
@@ -136,7 +136,7 @@ public class SqlDialectEdgeCaseTests
     }
 
     // =========================================================================
-    // RenderMergeOnClause null predicate (line 909)
+    // RenderMergeOnClause null predicate
     // =========================================================================
 
     [Fact]
@@ -231,7 +231,7 @@ public class SqlDialectEdgeCaseTests
     }
 
     // =========================================================================
-    // MessageIndicatesUniqueViolation with null/empty message (line 2679)
+    // MessageIndicatesUniqueViolation with null/empty message
     // =========================================================================
 
     [Fact]
@@ -400,7 +400,7 @@ public class SqlDialectEdgeCaseTests
     }
 
     // =========================================================================
-    // TryParseMajorVersion with empty/null input (line 2719)
+    // TryParseMajorVersion with empty/null input
     // =========================================================================
 
     private static bool CallTryParseMajorVersion(string? version, out int major)
@@ -468,7 +468,7 @@ public class SqlDialectEdgeCaseTests
     }
 
     // =========================================================================
-    // GetReadOnlyConnectionString with empty input (line 1308)
+    // GetReadOnlyConnectionString with empty input
     // =========================================================================
 
     [Fact]
@@ -490,7 +490,7 @@ public class SqlDialectEdgeCaseTests
     }
 
     // =========================================================================
-    // IsSnapshotIsolationOn base returns false (line 1402)
+    // IsSnapshotIsolationOn base returns false
     // =========================================================================
 
     [Fact]

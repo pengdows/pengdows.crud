@@ -133,7 +133,7 @@ public class ReusableAsyncLockerTests
     }
 
     // -------------------------------------------------------------------------
-    // TryLockAsync() — slow path, eventually acquired (line 101)
+    // TryLockAsync() — slow path, eventually acquired
     // -------------------------------------------------------------------------
 
     [Fact]

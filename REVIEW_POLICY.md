@@ -328,7 +328,7 @@ each rule under the ring it belongs to. It removes or downgrades nothing in the 
   `DatabaseContext`, `TableGateway<,>`, `PrimaryKeyTableGateway<>`, and the tenant helpers
   (`TenantConnectionResolver`, `TenantContextRegistry`). A new public constructor needs a recorded reason.
 * **P1, public API declarations.** Every new public or protected member is declared in its project's
-  `PublicAPI.Unshipped.txt` with a one-line reason. An undeclared addition is a P0 blocker (RS0016). Projects
+  `PublicAPI.Unshipped.txt`, and its one-line reason goes in the sibling `PublicAPI.Unshipped.reasons.txt` as `Type.Member: reason` (the Roslyn analyzer rejects comments in the declaration file, RS0017). `PublicApiReasonsTests` pins the reasons for the `ISqlDialect` entries; the other unshipped entries still need reasons. An undeclared addition is a P0 blocker (RS0016). Projects
   without a `PublicAPI` file cannot declare their public surface; that gap is itself a P1 finding.
 * **P1, interface-first.** Consumers depend on `pengdows.crud.abstractions`. Public APIs live there.
 * **P1, SQL dialect awareness.** A change to dialects or SQL generation considers quoting rules, parameter

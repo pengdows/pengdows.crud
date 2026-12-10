@@ -767,7 +767,11 @@ public class fakeDbConnection : DbConnection, IFakeDbConnection
     /// </summary>
     public override void EnlistTransaction(System.Transactions.Transaction? transaction)
     {
+        EnlistedTransaction = transaction;
     }
+
+    /// <summary>The transaction most recently passed to <see cref="EnlistTransaction"/>, or null.</summary>
+    public System.Transactions.Transaction? EnlistedTransaction { get; private set; }
 
     private fakeDbDriverQuirks? _driverQuirks;
 

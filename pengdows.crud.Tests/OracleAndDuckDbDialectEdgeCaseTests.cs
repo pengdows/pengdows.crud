@@ -36,7 +36,7 @@ public class OracleAndDuckDbDialectEdgeCaseTests
     }
 
     // =========================================================================
-    // RenderParamsDeduplicating — no {P} found (line 414)
+    // RenderParamsDeduplicating — no {P} found
     // =========================================================================
 
     [Fact]

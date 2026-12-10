@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using pengdows.crud.configuration;
+using pengdows.crud.exceptions;
 using pengdows.crud.enums;
 using pengdows.crud.fakeDb;
 using Xunit;
@@ -100,20 +101,20 @@ public sealed class ProviderReportedCancellationTranslationTests
         await using var _ = context;
 
         var gate = connection.SetExecuteGate();
-        connection.CancellationThrowsAs = FakeDbConstraintErrors.ProviderError(
-            "A severe error occurred on the current command.  The results, if any, should be discarded.\n" +
-            "Operation cancelled by user.");
-
         using var sc = context.CreateSqlContainer("WAITFOR DELAY '00:00:30'");
 
         var task = sc.ExecuteNonQueryAsync(ExecutionType.Read, CommandType.Text, CancellationToken.None).AsTask();
         await connection.ExecuteGateEntered;
 
-        // Nothing ever cancels this token; release the gate itself so the only way the configured
-        // exception surfaces is if ExecuteWithGateAsync's own cancellation-catch path fired
-        // spuriously, which it must not since ct.IsCancellationRequested is false throughout.
-        gate.TrySetResult(true);
+        // Nothing cancels the caller's token. The provider itself fails the command with its own
+        // "cancelled by user" message, the way a session killed by a DBA would.
+        gate.TrySetException(FakeDbConstraintErrors.ProviderError(
+            "A severe error occurred on the current command.  The results, if any, should be discarded.\n" +
+            "Operation cancelled by user."));
 
-        await task; // must complete normally; the fake exception is never even thrown.
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => task);
+
+        Assert.IsNotType<OperationCanceledException>(ex);
+        Assert.IsAssignableFrom<DatabaseException>(ex);
     }
 }

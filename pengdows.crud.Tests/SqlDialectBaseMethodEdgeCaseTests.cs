@@ -15,11 +15,11 @@ namespace pengdows.crud.Tests;
 /// Targeted tests for uncovered base SqlDialect virtual methods:
 /// - BuildBatchInsertSql guard clauses (lines 268, 273, 278): empty tableName, null/empty columns, rowCount <= 0
 /// - BuildBatchInsertSql delegation overload (line 257-258): no getValue arg
-/// - BuildBatchUpdateSql NotSupportedException (line 250): dialect without batch update support
-/// - WrapSimpleName("") → returns string.Empty (line 511)
-/// - WrapObjectName("   ") → returns string.Empty (line 543)
-/// - IsReadCommittedSnapshotOn base returns false (line 1395)
-/// - IsUniqueViolation base returns false (line 1400)
+/// - BuildBatchUpdateSql NotSupportedException: dialect without batch update support
+/// - WrapSimpleName("") → returns string.Empty
+/// - WrapObjectName("   ") → returns string.Empty
+/// - IsReadCommittedSnapshotOn base returns false
+/// - IsUniqueViolation base returns false
 /// </summary>
 public class SqlDialectBaseMethodEdgeCaseTests
 {
@@ -96,7 +96,7 @@ public class SqlDialectBaseMethodEdgeCaseTests
     }
 
     // =========================================================================
-    // BuildBatchUpdateSql NotSupportedException (line 250)
+    // BuildBatchUpdateSql NotSupportedException
     // =========================================================================
 
     [Fact]
@@ -111,7 +111,7 @@ public class SqlDialectBaseMethodEdgeCaseTests
     }
 
     // =========================================================================
-    // WrapSimpleName("") → string.Empty (line 511)
+    // WrapSimpleName("") → string.Empty
     // =========================================================================
 
     [Fact]
@@ -133,7 +133,7 @@ public class SqlDialectBaseMethodEdgeCaseTests
     }
 
     // =========================================================================
-    // WrapObjectName("   ") → string.Empty (line 543)
+    // WrapObjectName("   ") → string.Empty
     // =========================================================================
 
     [Fact]
@@ -146,7 +146,7 @@ public class SqlDialectBaseMethodEdgeCaseTests
     }
 
     // =========================================================================
-    // IsReadCommittedSnapshotOn base returns false (line 1395)
+    // IsReadCommittedSnapshotOn base returns false
     // =========================================================================
 
     [Fact]
@@ -168,7 +168,7 @@ public class SqlDialectBaseMethodEdgeCaseTests
     }
 
     // =========================================================================
-    // IsUniqueViolation base returns false (line 1400)
+    // IsUniqueViolation base returns false
     // =========================================================================
 
     [Fact]

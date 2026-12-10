@@ -1,3 +1,4 @@
+using System.Linq;
 using pengdows.crud.enums;
 using testbed;
 using Xunit;
@@ -126,5 +127,24 @@ public class ProviderMatrixCompletenessTests
         Assert.True(actual.SetEquals(expected),
             $"{label} set changed. Expected: [{string.Join(", ", expected.OrderBy(p => p.ToString()))}]. " +
             $"Actual: [{string.Join(", ", actual.OrderBy(p => p.ToString()))}].");
+    }
+
+    [Fact]
+    public void ProviderMatrix_PrintsFullCompletenessReport()
+    {
+        var rows = ProviderMatrixReport.Build();
+        foreach (var line in rows)
+        {
+            _output.WriteLine(line.ToString());
+        }
+
+        // Every product gets a row for each of the five dimensions, and nothing else.
+        var products = ProviderMatrixReport.AllProducts;
+        Assert.Equal(products.Count * 5, rows.Count);
+        foreach (var product in products)
+        {
+            var dimensions = rows.Where(r => r.Provider == product).Select(r => r.Dimension).Distinct().Count();
+            Assert.Equal(5, dimensions);
+        }
     }
 }

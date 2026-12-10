@@ -244,7 +244,7 @@ public class CriticalPathSupplementalTests
     [Fact]
     public void DatabaseContext_ConnectionFailureDuringDetection_HandledCorrectly()
     {
-        // Test connection disposal in error scenarios (line 850)
+        // Test connection disposal in error scenarios
         // Use factory that fails on open during initialization (without skip)
         var factory = fakeDbFactory.CreateFailingFactory(SupportedDatabase.Sqlite, ConnectionFailureMode.FailOnOpen);
 

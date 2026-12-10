@@ -800,33 +800,33 @@ public class ConnectionStrategyTests
         Assert.Equal(baseCurrent, (int)(m.ConnectionsOpened - m.ConnectionsClosed));
     }
 
-        [Fact]
-        public void KeepAlive_PostInitialize_NullConnection_SetsNullPersistent()
+    [Fact]
+    public void KeepAlive_PostInitialize_NullConnection_SetsNullPersistent()
+    {
+        var cfg = new DatabaseContextConfiguration
         {
-            var cfg = new DatabaseContextConfiguration
-            {
-                ConnectionString = "Data Source=:memory:;EmulatedProduct=Sqlite",
-                DbMode = DbMode.KeepAlive,
-                ReadWriteMode = ReadWriteMode.ReadWrite
-            };
-            using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Sqlite));
+            ConnectionString = "Data Source=:memory:;EmulatedProduct=Sqlite",
+            DbMode = DbMode.KeepAlive,
+            ReadWriteMode = ReadWriteMode.ReadWrite
+        };
+        using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Sqlite));
 
-            // PostInitialize is called during construction, we're just verifying it doesn't crash with null
-            Assert.NotNull(ctx); // Context created successfully
-        }
+        // PostInitialize is called during construction, we're just verifying it doesn't crash with null
+        Assert.NotNull(ctx); // Context created successfully
+    }
 
-        [Fact]
-        public async Task SingleWriter_WriteConnections_Serializable()
-        {
-            await using var ctx = CreateContext(DbMode.SingleWriter, SupportedDatabase.Sqlite, "file.db");
+    [Fact]
+    public async Task SingleWriter_WriteConnections_Serializable()
+    {
+        await using var ctx = CreateContext(DbMode.SingleWriter, SupportedDatabase.Sqlite, "file.db");
 
-            var write1 = ctx.GetConnection(ExecutionType.Write);
-            ctx.CloseAndDisposeConnection(write1);
+        var write1 = ctx.GetConnection(ExecutionType.Write);
+        ctx.CloseAndDisposeConnection(write1);
 
-            var write2 = ctx.GetConnection(ExecutionType.Write);
-            ctx.CloseAndDisposeConnection(write2);
+        var write2 = ctx.GetConnection(ExecutionType.Write);
+        ctx.CloseAndDisposeConnection(write2);
 
-            Assert.NotNull(write1);
-            Assert.NotNull(write2);
-        }
+        Assert.NotNull(write1);
+        Assert.NotNull(write2);
+    }
 }

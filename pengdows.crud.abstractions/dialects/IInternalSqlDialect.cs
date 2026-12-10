@@ -337,5 +337,4 @@ internal interface IInternalSqlDialect : ISqlDialect
     /// rejected with "Incorrect syntax near ';'".
     /// </summary>
     bool RequiresMergeStatementTerminator => true;
-
 }

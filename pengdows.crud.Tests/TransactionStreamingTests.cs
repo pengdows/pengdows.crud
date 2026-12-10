@@ -307,41 +307,41 @@ public class TransactionStreamingTests
         Assert.Contains("reader", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-        [Fact]
-        public async Task LoadStreamAsync_TransactionDisposed_ThrowsAppropriateException()
+    [Fact]
+    public async Task LoadStreamAsync_TransactionDisposed_ThrowsAppropriateException()
+    {
+        // Arrange
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        await using var context = new DatabaseContext("Data Source=:memory:", factory);
+        var helper = new TableGateway<TestEntity, int>(context);
+
+        var container = helper.BuildBaseRetrieve("t");
+        IAsyncEnumerable<TestEntity> stream;
+
+        using (var transaction = context.BeginTransaction())
         {
-            // Arrange
-            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-            await using var context = new DatabaseContext("Data Source=:memory:", factory);
-            var helper = new TableGateway<TestEntity, int>(context);
+            stream = helper.LoadStreamAsync(container);
+            transaction.Commit();
+        } // Transaction disposed here
 
-            var container = helper.BuildBaseRetrieve("t");
-            IAsyncEnumerable<TestEntity> stream;
-
-            using (var transaction = context.BeginTransaction())
+        // Act & Assert - Attempting to enumerate after transaction disposal
+        // This behavior depends on connection mode and provider
+        // Test verifies no silent corruption occurs
+        try
+        {
+            await foreach (var entity in stream)
             {
-                stream = helper.LoadStreamAsync(container);
-                transaction.Commit();
-            } // Transaction disposed here
-
-            // Act & Assert - Attempting to enumerate after transaction disposal
-            // This behavior depends on connection mode and provider
-            // Test verifies no silent corruption occurs
-            try
-            {
-                await foreach (var entity in stream)
-                {
-                    // May succeed (Standard mode) or fail (SingleConnection mode)
-                }
-
-                // If we get here, enumeration succeeded (Standard mode behavior)
-                Assert.True(true);
+                // May succeed (Standard mode) or fail (SingleConnection mode)
             }
-            catch
-            {
-                // If we get here, enumeration failed (SingleConnection mode behavior)
-                // Either outcome is acceptable, as long as it's deterministic
-                Assert.True(true);
-            }
+
+            // If we get here, enumeration succeeded (Standard mode behavior)
+            Assert.True(true);
         }
+        catch
+        {
+            // If we get here, enumeration failed (SingleConnection mode behavior)
+            // Either outcome is acceptable, as long as it's deterministic
+            Assert.True(true);
+        }
+    }
 }

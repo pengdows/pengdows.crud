@@ -17,9 +17,9 @@ namespace pengdows.crud.Tests;
 /// - TransactionContext.CloseAndDisposeConnection with non-matching conn (lines 519-520)
 /// - TransactionContext.SavepointAsync on DuckDB (line 584 — SupportsSavepoints=false early return)
 /// - TransactionContext.RollbackToSavepointAsync on DuckDB (line 610 — same)
-/// - TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null check (line 374)
-/// - TrackedConnection.DisposeConnectionSync warning log (line 460)
-/// - TrackedConnection.DisposeConnectionAsyncCore warning log (line 501)
+/// - TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null check
+/// - TrackedConnection.DisposeConnectionSync warning log
+/// - TrackedConnection.DisposeConnectionAsyncCore warning log
 /// </summary>
 [Collection("SqliteSerial")]
 public class TransactionContextDelegationAndSavepointTests
@@ -112,7 +112,7 @@ public class TransactionContextDelegationAndSavepointTests
     }
 
     // =========================================================================
-    // TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null entity (line 374)
+    // TableGateway.Core.CreateAsync(TEntity, IDatabaseContext?, CancellationToken) null entity
     // =========================================================================
 
     [Fact]

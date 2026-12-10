@@ -161,13 +161,21 @@ public class AccessComplexTypeTests : IDisposable
     }
 
     [SkippableFact]
-    public void NativeLargeNumber_CanBeCreatedWithTheInstalledAceProvider()
+    public async Task NativeLargeNumber_CanBeCreatedWithTheInstalledAceProvider()
     {
         Skip.IfNot(OperatingSystem.IsWindows(), "Access requires Windows");
 
         // Needs an ACE build with Large Number support; the older 16.0.5320 refused it ("Invalid
         // field data type"), the current one accepts it.
         CreateTables(("t_big", DaoBigInt, hyperlink: false));
+        await using var context = CreateContext();
+
+        // The column holds a value that does not fit in an INTEGER and reads back exactly.
+        const long big = 9_000_000_000L;
+        await Exec(context, $"INSERT INTO t_big (id, v) VALUES (1, {big})");
+
+        await using var read = context.CreateSqlContainer("SELECT v FROM t_big WHERE id = 1");
+        Assert.Equal(big, await read.ExecuteScalarRequiredAsync<long>());
     }
 
     // ---- Multi-value fields: every element type (DAO DataTypeEnum 102-109) -------------------------------------------------

@@ -235,6 +235,7 @@ pengdows.crud.fakeDb.fakeDbDataReader.FailOnClose.get -> System.Exception?
 pengdows.crud.fakeDb.fakeDbDataReader.FailOnClose.set -> void
 pengdows.crud.fakeDb.fakeDbConnection.DriverQuirks.get -> pengdows.crud.fakeDb.fakeDbDriverQuirks!
 pengdows.crud.fakeDb.fakeDbConnection.DriverQuirks.set -> void
+pengdows.crud.fakeDb.fakeDbConnection.EnlistedTransaction.get -> System.Transactions.Transaction?
 pengdows.crud.fakeDb.fakeDbFactory.DriverQuirks.get -> pengdows.crud.fakeDb.fakeDbDriverQuirks!
 pengdows.crud.fakeDb.fakeDbFactory.DriverQuirks.set -> void
 pengdows.crud.fakeDb.fakeDbDriverQuirks

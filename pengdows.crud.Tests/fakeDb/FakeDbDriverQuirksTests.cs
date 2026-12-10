@@ -67,6 +67,14 @@ public class FakeDbDriverQuirksTests
     [Fact]
     public void PrepareWithoutOpenConnection_lets_Prepare_return()
     {
+        // Control: without the quirk, Prepare on a closed connection is refused, so the quirk is what changes it.
+        var plain = Factory(new fakeDbDriverQuirks());
+        using (var closedPlain = plain.CreateConnection())
+        using (var commandPlain = Command(closedPlain))
+        {
+            Assert.ThrowsAny<Exception>(() => commandPlain.Prepare());
+        }
+
         var factory = Factory(new fakeDbDriverQuirks { PrepareWithoutOpenConnection = true });
         using var closed = factory.CreateConnection();
         using var command = Command(closed);
@@ -166,6 +174,9 @@ public class FakeDbDriverQuirksTests
         using var transaction = new System.Transactions.CommittableTransaction();
 
         connection.EnlistTransaction(transaction);
+
+        // The enlistment is recorded on the connection, not just accepted.
+        Assert.Same(transaction, ((fakeDbConnection)connection).EnlistedTransaction);
     }
 
     [Fact]
@@ -298,6 +309,14 @@ public class FakeDbDriverQuirksTests
     [Fact]
     public void TransactionCompletesAgain_lets_a_second_Commit_or_Rollback_return()
     {
+        // Control: without the quirk, a second completion is refused.
+        using (var plain = Open(Factory(new fakeDbDriverQuirks())))
+        using (var plainTx = plain.BeginTransaction())
+        {
+            plainTx.Commit();
+            Assert.ThrowsAny<Exception>(() => plainTx.Commit());
+        }
+
         using var connection = Open(Factory(new fakeDbDriverQuirks { TransactionCompletesAgain = true }));
         using var transaction = connection.BeginTransaction();
 

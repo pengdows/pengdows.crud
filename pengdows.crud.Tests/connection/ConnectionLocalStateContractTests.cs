@@ -114,23 +114,23 @@ public class ConnectionLocalStateContractTests
         Assert.True(state.IsAlreadyPreparedForShape("SELECT 99"));
     }
 
-        [Fact]
-        public void DisablePrepare_SetsFlag()
-        {
-            var state = new ConnectionLocalState();
+    [Fact]
+    public void DisablePrepare_SetsFlag()
+    {
+        var state = new ConnectionLocalState();
 
-            state.DisablePrepare();
+        state.DisablePrepare();
 
-            Assert.True(state.PrepareDisabled);
-        }
+        Assert.True(state.PrepareDisabled);
+    }
 
-        [Fact]
-        public void MarkSessionSettingsApplied_SetsFlag()
-        {
-            var state = new ConnectionLocalState();
+    [Fact]
+    public void MarkSessionSettingsApplied_SetsFlag()
+    {
+        var state = new ConnectionLocalState();
 
-            state.MarkSessionSettingsApplied();
+        state.MarkSessionSettingsApplied();
 
-            Assert.True(state.SessionSettingsApplied);
-        }
+        Assert.True(state.SessionSettingsApplied);
+    }
 }

@@ -68,18 +68,49 @@ public class AuditFieldNumericUserIdTests : SqlLiteContextTestBase
 
     #endregion
 
-    [Fact]
-    public void Register_IntUserAuditEntity_DoesNotThrow()
+    private sealed class FixedAuditResolver : pengdows.crud.AuditValueResolver
     {
-        // Validate that registration accepts int CreatedBy/LastUpdatedBy
-        TypeMap.Register<IntUserAuditEntity>();
+        private readonly object _userId;
+
+        public FixedAuditResolver(object userId) => _userId = userId;
+
+        public override IAuditValues Resolve() => new AuditValues { UserId = _userId };
+    }
+
+    // Registration plus a create: the resolved numeric user id must reach the INSERT for both user audit
+    // fields, not only be accepted by the type map.
+    [Fact]
+    public void Create_IntUserAuditEntity_WritesTheResolvedIntUserIdToBothAuditFields()
+    {
+        var gateway = new TableGateway<IntUserAuditEntity, int>(Context, new FixedAuditResolver(42));
+
+        using var sc = gateway.BuildCreate(new IntUserAuditEntity { Name = "n" });
+
+        Assert.Equal(2, CountParameters(sc, 42));
     }
 
     [Fact]
-    public void Register_LongUserAuditEntity_DoesNotThrow()
+    public void Create_LongUserAuditEntity_WritesTheResolvedLongUserIdToBothAuditFields()
     {
-        // Validate that registration accepts long CreatedBy/LastUpdatedBy
-        TypeMap.Register<LongUserAuditEntity>();
+        var gateway = new TableGateway<LongUserAuditEntity, int>(Context, new FixedAuditResolver(42L));
+
+        using var sc = gateway.BuildCreate(new LongUserAuditEntity { Name = "n" });
+
+        Assert.Equal(2, CountParameters(sc, 42L));
+    }
+
+    private static int CountParameters(ISqlContainer sc, object expected)
+    {
+        var count = 0;
+        for (var i = 0; i < sc.ParameterCount; i++)
+        {
+            if (Equals(sc.GetParameterValue("i" + i), expected))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     [Fact]

@@ -304,8 +304,8 @@ public class TableGatewayCreateAsyncStateMachineTests
     // -------------------------------------------------------------------------
     // CT CreateAsync default path + CT PopulateGeneratedIdAsync (TableGateway.Core.cs)
     // MySQL: SupportsInsertReturning=false, HasSessionScopedLastIdFunction=true
-    // → GetGeneratedKeyPlan() = SessionScopedFunction → falls to default path (line 296)
-    // → rowsAffected==1 && _idColumn!=null && !IsIdWritable → PopulateGeneratedIdAsync called (line 301)
+    // → GetGeneratedKeyPlan() = SessionScopedFunction → falls to default path
+    // → rowsAffected==1 && _idColumn!=null && !IsIdWritable → PopulateGeneratedIdAsync called
     // PopulateGeneratedIdAsync: GetLastInsertedIdQuery()="SELECT LAST_INSERT_ID()" → non-empty
     // → fakeDb returns 42 → generatedId non-null → TypeCoercionHelper.ConvertWithCache (lines 361-362)
     // -------------------------------------------------------------------------
