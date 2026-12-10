@@ -1,5 +1,7 @@
 # Gemini Code Assistant Context: pengdows.crud 2.0
 
+For 2.0.x, `IDatabaseContext` remains the compatibility API and is obsolete from 2.0.7 (CS0618 warning); 3.0 renames it to `IExecutionContext`.
+
 ## Mandatory Workflow And Reviews
 
 - TDD is mandatory for every behavior change, bug fix, regression fix, and public-contract change.

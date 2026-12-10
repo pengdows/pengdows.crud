@@ -51,11 +51,7 @@ namespace pengdows.crud.dialects;
 /// MySQL 8.0.20+ uses the new alias syntax.
 /// </para>
 /// <para>
-/// <strong>Providers:</strong> MySqlConnector 2.6.1 or later (recommended: it prepares statements server-side)
-/// (Oracle's MySql.Data is refused by <c>DatabaseContext</c>, 2026-12-09, so its quirks below are no longer reachable
-/// through a context; they are kept until the branches are removed.) MySql.Data's quirks were worked around here: it backslash-escapes text parameters, so <c>NO_BACKSLASH_ESCAPES</c> is left out of its
-/// session settings (BP-115), it does not prepare, and it appends <c>SELECT LAST_INSERT_ID()</c> as a compound
-/// statement. A warning names MySqlConnector as the preferred provider.
+/// <strong>Provider:</strong> MySqlConnector 2.6.1 or later; it prepares statements server-side.
 /// </para>
 /// </remarks>
 internal class MySqlDialect : SqlDialect

@@ -68,6 +68,15 @@ public sealed class DocumentationConsistencyTests
         }
     }
 
+    [Fact]
+    public void UnsupportedMySqlData_IsNotListedAsASupportedPoolProvider()
+    {
+        var contents = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "docs", "supported-databases.md"));
+        var poolTable = contents[(contents.IndexOf("## Default Pool Sizes", StringComparison.Ordinal))..];
+
+        Assert.DoesNotContain("MySql.Data", poolTable, StringComparison.Ordinal);
+    }
+
     // A release cannot ship without saying what is in it: CHANGELOG.md has one "## [x.y.z]" heading per published
     // 2.0.x version and one for the version Directory.Build.props is about to release.
     [Fact]

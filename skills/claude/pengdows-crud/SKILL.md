@@ -6,6 +6,8 @@ allowed-tools: Read, Grep, Glob, Bash
 
 # pengdows.crud Development Guide
 
+For 2.0.x, `IDatabaseContext` remains the compatibility API and is obsolete from 2.0.7 (CS0618 warning); 3.0 renames it to `IExecutionContext`.
+
 pengdows.crud is a SQL-first, strongly-typed, testable data access layer for .NET 8+. No LINQ, no tracking, no surprises - explicit SQL control with database-agnostic features.
 
 ## What pengdows.crud is NOT

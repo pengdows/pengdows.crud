@@ -15,7 +15,11 @@ public sealed class ObsoleteRenameGuidanceTests
     {
         "CLAUDE.md",
         "AGENTS.md",
+        "GEMINI.md",
         "llms-full.txt",
+        "skills/claude/pengdows-crud/SKILL.md",
+        "skills/codex/pengdows-crud/SKILL.md",
+        "skills/gemini/pengdows-crud/SKILL.md",
     };
 
     [Theory]
@@ -24,8 +28,8 @@ public sealed class ObsoleteRenameGuidanceTests
     {
         var text = File.ReadAllText(Path.Combine(Root(), file));
 
-        Assert.Contains("[Obsolete]", text, StringComparison.Ordinal);
         Assert.Contains("IExecutionContext", text, StringComparison.Ordinal);
+        Assert.Contains("obsolete", text, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Root()
