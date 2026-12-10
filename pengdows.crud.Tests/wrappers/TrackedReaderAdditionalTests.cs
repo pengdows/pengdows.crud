@@ -32,6 +32,9 @@ public class TrackedReaderAdditionalTests
         Assert.True(tracked.GetChars(1, 2, chars, 0, 3) >= 0);
         Assert.NotNull(tracked.GetDataTypeName(0));
         Assert.True(tracked.GetValues(new object[3]) > 0);
+        Assert.Equal(4, tracked.GetBytes(0, 2, bytes, 0, 4));
+        Assert.Equal(3, tracked.GetChars(1, 2, chars, 0, 3));
+        Assert.Equal(3, tracked.GetValues(new object[3]));
     }
 
     [Fact]
@@ -49,19 +52,4 @@ public class TrackedReaderAdditionalTests
         Assert.True(reader.IsClosed);
     }
 
-    [Fact]
-    public void GetData_ForwardsToUnderlyingReader()
-    {
-        var row = new Dictionary<string, object> { ["Field"] = "value" };
-        using var reader = new fakeDbDataReader(new[] { row });
-
-        var tracked = new TrackedReader(reader, Mock.Of<ITrackedConnection>(), Mock.Of<IAsyncDisposable>(), false);
-
-        // Test that GetData forwards to the underlying reader without throwing
-        // Most databases don't actually use GetData for nested readers
-        var result = tracked.GetData(0);
-
-        // Just verify the method doesn't throw and returns some result
-        Assert.NotNull(result);
-    }
 }

@@ -142,6 +142,7 @@ public sealed class ContextBaseBehaviorTests
 
         Assert.True(name.Length >= 1 && name.Length <= 10);
         Assert.True(char.IsLetter(name[0]));
+        Assert.Equal(10, name.Length);
     }
 
     [Fact]

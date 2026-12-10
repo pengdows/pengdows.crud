@@ -147,6 +147,7 @@ public class TypeMapRegistryTests
         var registry = new TypeMapRegistry();
         var info = registry.GetTableInfo<PkOnlyEntity>();
         Assert.NotNull(info);
+        Assert.Single(info.PrimaryKeys);  // PkOnlyEntity has exactly one [PrimaryKey(1)] column
     }
 
     [Fact]
@@ -321,6 +322,9 @@ public class TypeMapRegistryTests
                 Assert.NotNull(columnInfo.FastGetter);
             }
         }
+        // Guard against the loop passing vacuously: there must be readable, non-JSON columns to check.
+        var checkedColumns = info.Columns.Values.Where(c => c.PropertyInfo.CanRead && !c.IsJsonType).ToList();
+        Assert.NotEmpty(checkedColumns);
     }
 
     [Fact]

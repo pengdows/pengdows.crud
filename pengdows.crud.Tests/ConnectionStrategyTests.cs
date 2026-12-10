@@ -396,6 +396,7 @@ public class ConnectionStrategyTests
         Assert.True(ctx.NumberOfOpenConnections >= before + 1);
         Assert.True(ctx.PeakOpenConnections >= ctx.NumberOfOpenConnections);
         ctx.CloseAndDisposeConnection(read);
+        Assert.True(ctx.PeakOpenConnections >= before + 1);  // replaces Assert.True(ctx.PeakOpenConnections >= ctx.NumberOfOpenConnections)
     }
 
     // Additional tests for PreventDatabaseUnloadConnectionStrategy methods
@@ -408,6 +409,10 @@ public class ConnectionStrategyTests
         // Should not throw when releasing null connection
         ctx.CloseAndDisposeConnection(null);
         await ctx.CloseAndDisposeConnectionAsync(null);
+        var before = ctx.NumberOfOpenConnections;
+        ctx.CloseAndDisposeConnection(null);
+        await ctx.CloseAndDisposeConnectionAsync(null);
+        Assert.Equal(before, ctx.NumberOfOpenConnections);
     }
 
     [Fact]
@@ -443,21 +448,6 @@ public class ConnectionStrategyTests
         // Release it - should dispose and decrease count
         await ctx.CloseAndDisposeConnectionAsync(separateConnection);
         Assert.True(ctx.NumberOfOpenConnections < beforeCount);
-    }
-
-    [Fact]
-    public void KeepAlive_PostInitialize_NullConnection_SetsNullPersistent()
-    {
-        var cfg = new DatabaseContextConfiguration
-        {
-            ConnectionString = "Data Source=:memory:;EmulatedProduct=Sqlite",
-            DbMode = DbMode.KeepAlive,
-            ReadWriteMode = ReadWriteMode.ReadWrite
-        };
-        using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Sqlite));
-
-        // PostInitialize is called during construction, we're just verifying it doesn't crash with null
-        Assert.NotNull(ctx); // Context created successfully
     }
 
     // Additional tests for Standard/Single/SingleWriter connection strategies - edge cases
@@ -511,21 +501,6 @@ public class ConnectionStrategyTests
     }
 
     [Fact]
-    public async Task SingleWriter_WriteConnections_Serializable()
-    {
-        await using var ctx = CreateContext(DbMode.SingleWriter, SupportedDatabase.Sqlite, "file.db");
-
-        var write1 = ctx.GetConnection(ExecutionType.Write);
-        ctx.CloseAndDisposeConnection(write1);
-
-        var write2 = ctx.GetConnection(ExecutionType.Write);
-        ctx.CloseAndDisposeConnection(write2);
-
-        Assert.NotNull(write1);
-        Assert.NotNull(write2);
-    }
-
-    [Fact]
     public async Task Standard_ReleaseConnection_NullConnection_DoesNotThrow()
     {
         await using var ctx = CreateContext(DbMode.Standard, SupportedDatabase.Sqlite, ":memory:");
@@ -533,6 +508,10 @@ public class ConnectionStrategyTests
         // Should not throw
         ctx.CloseAndDisposeConnection(null);
         await ctx.CloseAndDisposeConnectionAsync(null);
+        var before = ctx.NumberOfOpenConnections;
+        ctx.CloseAndDisposeConnection(null);
+        await ctx.CloseAndDisposeConnectionAsync(null);
+        Assert.Equal(before, ctx.NumberOfOpenConnections);
     }
 
     [Fact]
@@ -543,6 +522,10 @@ public class ConnectionStrategyTests
         // Should not throw
         ctx.CloseAndDisposeConnection(null);
         await ctx.CloseAndDisposeConnectionAsync(null);
+        var before = ctx.NumberOfOpenConnections;
+        ctx.CloseAndDisposeConnection(null);
+        await ctx.CloseAndDisposeConnectionAsync(null);
+        Assert.Equal(before, ctx.NumberOfOpenConnections);
     }
 
     [Fact]
@@ -553,6 +536,10 @@ public class ConnectionStrategyTests
         // Should not throw
         ctx.CloseAndDisposeConnection(null);
         await ctx.CloseAndDisposeConnectionAsync(null);
+        var before = ctx.NumberOfOpenConnections;
+        ctx.CloseAndDisposeConnection(null);
+        await ctx.CloseAndDisposeConnectionAsync(null);
+        Assert.Equal(before, ctx.NumberOfOpenConnections);
     }
 
     // Additional coverage tests for StandardConnectionStrategy
@@ -591,6 +578,9 @@ public class ConnectionStrategyTests
 
         // Should not throw with null connection
         strategy.PostInitialize(null);
+        var before = ctx.NumberOfOpenConnections;
+        strategy.PostInitialize(null);
+        Assert.Equal(before, ctx.NumberOfOpenConnections);
     }
 
     [Fact]
@@ -809,4 +799,34 @@ public class ConnectionStrategyTests
         Assert.True(m.ConnectionsClosed >= totalCycles);
         Assert.Equal(baseCurrent, (int)(m.ConnectionsOpened - m.ConnectionsClosed));
     }
+
+        [Fact]
+        public void KeepAlive_PostInitialize_NullConnection_SetsNullPersistent()
+        {
+            var cfg = new DatabaseContextConfiguration
+            {
+                ConnectionString = "Data Source=:memory:;EmulatedProduct=Sqlite",
+                DbMode = DbMode.KeepAlive,
+                ReadWriteMode = ReadWriteMode.ReadWrite
+            };
+            using var ctx = new DatabaseContext(cfg, new fakeDbFactory(SupportedDatabase.Sqlite));
+
+            // PostInitialize is called during construction, we're just verifying it doesn't crash with null
+            Assert.NotNull(ctx); // Context created successfully
+        }
+
+        [Fact]
+        public async Task SingleWriter_WriteConnections_Serializable()
+        {
+            await using var ctx = CreateContext(DbMode.SingleWriter, SupportedDatabase.Sqlite, "file.db");
+
+            var write1 = ctx.GetConnection(ExecutionType.Write);
+            ctx.CloseAndDisposeConnection(write1);
+
+            var write2 = ctx.GetConnection(ExecutionType.Write);
+            ctx.CloseAndDisposeConnection(write2);
+
+            Assert.NotNull(write1);
+            Assert.NotNull(write2);
+        }
 }

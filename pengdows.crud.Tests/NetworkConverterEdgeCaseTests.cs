@@ -124,6 +124,7 @@ public class NetworkConverterEdgeCaseTests
 
         var result = converter.ToProviderValue(cidr, SupportedDatabase.PostgreSql);
         Assert.IsType<string>(result);
+        Assert.Equal("192.168.0.0/16", result);
     }
 
     [Fact]
@@ -134,6 +135,7 @@ public class NetworkConverterEdgeCaseTests
 
         var result = converter.ToProviderValue(cidr, SupportedDatabase.CockroachDb);
         Assert.IsType<string>(result);
+        Assert.Equal("10.0.0.0/8", result);
     }
 
     [Fact]

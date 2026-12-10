@@ -581,6 +581,8 @@ public class DialectAndTenantEdgeCaseTests
         // After disposal, the registry should not serve new requests
         // (SafeAsyncDisposableBase marks it as disposed)
         Assert.True(registry.IsDisposed);
+        Assert.True(((DatabaseContext)contextA).IsDisposed);
+        Assert.True(((DatabaseContext)contextB).IsDisposed);
     }
 
     [Fact]
@@ -619,6 +621,8 @@ public class DialectAndTenantEdgeCaseTests
         await registry.DisposeAsync();
 
         Assert.True(registry.IsDisposed);
+        Assert.True(((DatabaseContext)contextA).IsDisposed);
+        Assert.True(((DatabaseContext)contextB).IsDisposed);
     }
 
     [Fact]
@@ -655,6 +659,7 @@ public class DialectAndTenantEdgeCaseTests
         await registry.DisposeAsync();
 
         Assert.True(registry.IsDisposed);
+        Assert.True(((DatabaseContext)context).IsDisposed);
     }
 
     [Fact]

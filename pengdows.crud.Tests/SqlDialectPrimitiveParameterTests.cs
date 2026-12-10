@@ -1,5 +1,6 @@
 using System;
 using System.Data;
+using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using pengdows.crud.dialects;
 using pengdows.crud.enums;
@@ -24,17 +25,25 @@ public class SqlDialectPrimitiveParameterTests
     // DbTypeValidator.Validate(DbType, Type?) overload
     // -------------------------------------------------------------------------
 
+    // The predicate Validate(DbType, Type?) applies to a non-null CLR type.
+    private static bool Accepts(DbType dbType, Type clrType) =>
+        (bool)typeof(DbTypeValidator).GetMethod("Accepts", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { dbType, clrType })!;
+
     [Fact]
-    public void DbTypeValidator_ValidateWithType_NullType_DoesNotThrow()
+    public void DbTypeValidator_ValidateWithType_NullType_IsAcceptedForEveryDbType()
     {
         // null clrType means value was null — always accepted regardless of DbType
         DbTypeValidator.Validate(DbType.Int32, (Type?)null);
         DbTypeValidator.Validate(DbType.String, (Type?)null);
         DbTypeValidator.Validate(DbType.Boolean, (Type?)null);
+        Assert.True(DbTypeValidator.IsCompatible(DbType.Int32, null));
+        Assert.True(DbTypeValidator.IsCompatible(DbType.String, null));
+        Assert.True(DbTypeValidator.IsCompatible(DbType.Boolean, null));
     }
 
     [Fact]
-    public void DbTypeValidator_ValidateWithType_CompatibleTypes_DoNotThrow()
+    public void DbTypeValidator_ValidateWithType_CompatibleTypes_AreAccepted()
     {
         DbTypeValidator.Validate(DbType.Int32, typeof(int));
         DbTypeValidator.Validate(DbType.Int32, typeof(long));    // any numeric → any numeric DbType OK
@@ -51,6 +60,13 @@ public class SqlDialectPrimitiveParameterTests
         DbTypeValidator.Validate(DbType.Double, typeof(double));
         DbTypeValidator.Validate(DbType.Object, typeof(object)); // Object accepts anything
         DbTypeValidator.Validate(DbType.Object, typeof(int));
+
+        Assert.True(Accepts(DbType.Int32, typeof(int)));
+        Assert.True(Accepts(DbType.Int32, typeof(long)));
+        Assert.True(Accepts(DbType.Int64, typeof(int)));
+        Assert.True(Accepts(DbType.String, typeof(Guid)));
+        Assert.True(Accepts(DbType.Guid, typeof(string)));
+        Assert.True(Accepts(DbType.Object, typeof(int)));
     }
 
     [Fact]
@@ -78,10 +94,12 @@ public class SqlDialectPrimitiveParameterTests
     }
 
     [Fact]
-    public void DbTypeValidator_ValidateWithType_EnumForNumericDbType_DoesNotThrow()
+    public void DbTypeValidator_ValidateWithType_EnumForNumericDbType_IsAccepted()
     {
         DbTypeValidator.Validate(DbType.Int32, typeof(DayOfWeek));   // enum
         DbTypeValidator.Validate(DbType.String, typeof(DayOfWeek));  // enum for string also OK
+        Assert.True(Accepts(DbType.Int32, typeof(DayOfWeek)));
+        Assert.True(Accepts(DbType.String, typeof(DayOfWeek)));
     }
 
     // -------------------------------------------------------------------------

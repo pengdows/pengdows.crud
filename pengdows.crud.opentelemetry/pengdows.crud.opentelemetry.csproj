@@ -11,6 +11,8 @@
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <RepositoryType>git</RepositoryType>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <!-- IDatabaseContext is obsolete on 2.0.x (renamed IExecutionContext in 3.0); same CS0618 policy as pengdows.crud. -->
+        <NoWarn>$(NoWarn);CS0618</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>

@@ -119,8 +119,10 @@ public class SessionSettingsEnforcementTests
             connection.Open();
         }
 
-        // Verify that after the first application, no further redundant calls were made
-        // (FakeDb captures all commands)
+        // fakeDb captures every command: the intent reset must reach the connection.
+        Assert.NotEmpty(factory.CreatedConnections);
+        Assert.Contains(factory.CreatedConnections.SelectMany(c => c.ExecutedNonQueryCommands),
+            x => x.CommandText.Contains("query_only = OFF"));
     }
 
     [Fact]

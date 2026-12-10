@@ -98,6 +98,7 @@ public class CoveragePush_PrimaryKeyGatewayGapsTests
 
         var rows = await gw.UpdateAsync(entity, loadOriginal: true);
         Assert.True(rows >= 0);
+        Assert.Equal(0, rows); // no row seeded for OrderId=3, LineNumber=1
     }
 
     [Fact]
@@ -109,6 +110,7 @@ public class CoveragePush_PrimaryKeyGatewayGapsTests
 
         var rows = await gw.UpdateAsync(entity, loadOriginal: false);
         Assert.True(rows >= 0);
+        Assert.Equal(0, rows); // no row seeded for OrderId=4, LineNumber=2
     }
 
     // =========================================================================
@@ -224,6 +226,7 @@ public class CoveragePush_PrimaryKeyGatewayGapsTests
         var sql = sc.Query.ToString();
 
         Assert.NotNull(sql);
+        Assert.Contains("row_version", sql, StringComparison.Ordinal);
     }
 
     // =========================================================================

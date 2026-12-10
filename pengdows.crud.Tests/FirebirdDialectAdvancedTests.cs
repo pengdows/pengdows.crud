@@ -182,13 +182,16 @@ public class FirebirdDialectAdvancedTests
     }
 
     [Theory]
-    [InlineData("3.0.7")]
-    [InlineData("4.0.2")]
-    public void ParseVersion_Should_Parse_Standard_Format(string versionString)
+    [InlineData("3.0.7", 3, 0, 7)]
+    [InlineData("4.0.2", 4, 0, 2)]
+    public void ParseVersion_Should_Parse_Standard_Format(string versionString, int major, int minor, int build)
     {
         var version = _dialect.ParseVersion(versionString);
 
         Assert.NotNull(version);
+        Assert.Equal(major, version!.Major);
+        Assert.Equal(minor, version.Minor);
+        Assert.Equal(build, version.Build);
     }
 
     [Theory]

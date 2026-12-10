@@ -97,6 +97,11 @@ public class GenericDbDataSourceBehaviorTests
 
         source.Dispose();
         await source.DisposeAsync();
+
+        // Owns nothing, so the source keeps its connection string and still opens connections afterwards.
+        Assert.Equal("Data Source=coverage.db", source.ConnectionString);
+        await using var connection = await source.OpenConnectionAsync();
+        Assert.NotEqual(System.Data.ConnectionState.Closed, connection.State);
     }
 
     [Fact]

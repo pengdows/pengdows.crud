@@ -133,6 +133,7 @@ public class TableGatewayBatchTests : IAsyncLifetime
         var result = await helper.BatchCreateAsync(new[] { entity });
         // Should succeed (returns affected row count)
         Assert.True(result >= 0);
+        Assert.Equal(1, result);
     }
 
     [Fact]
@@ -300,6 +301,7 @@ public class TableGatewayBatchTests : IAsyncLifetime
 
         var containers = helper.BuildBatchCreate(entities);
         Assert.True(containers.Count >= 2, $"Expected at least 2 chunks, got {containers.Count}");
+        Assert.Equal(2, containers.Count);
     }
 
     [Fact]
@@ -962,6 +964,7 @@ public class TableGatewayBatchTests : IAsyncLifetime
         // Should route through BatchCreateAsync — verifies overload resolves and executes
         var result = await helper.CreateAsync((IReadOnlyList<TestEntitySimple>)entities);
         Assert.True(result >= 0);
+        Assert.Equal(2, result);
     }
 
     // =========================================================================

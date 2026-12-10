@@ -126,6 +126,8 @@ context, serialization, file paths, and logs and telemetry.
   from public API, or a public type inherits one. Pool governance depends on callers never holding one.
   The sanctioned form is a governed wrapper that holds the lease and releases it on disposal. A raw
   object accepted as an input needs a recorded reason.
+  `DbParameter` is not in this list. It is a parameter object, not a governed resource: it holds no connection
+  or lease. It is public by decision, because a governed wrapper was tried and rejected for cost and complexity.
 * A change to a shipped raw-object exposure, or a new one, is not recorded in the public surface guard
   (`PublicSurfaceGuardTests`, see §11).
 

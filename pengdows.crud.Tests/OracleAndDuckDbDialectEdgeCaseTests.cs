@@ -120,12 +120,10 @@ public class OracleAndDuckDbDialectEdgeCaseTests
     [Fact]
     public async Task DuckDb_SqlContainer_ExecuteScalar_UsesSerializedOpen()
     {
-        // Same DuckDB serialized open path, via ExecuteScalarOrNullAsync.
         using var ctx = CreateDuckDbContext();
         await using var sc = ctx.CreateSqlContainer("SELECT 1");
         var result = await sc.ExecuteScalarOrNullAsync<int?>(ExecutionType.Read);
-        // fakeDb returns null for unregistered queries — just check no exception
-        Assert.True(result == null || result >= 0);
+        Assert.Equal(1, result);
     }
 
     // =========================================================================

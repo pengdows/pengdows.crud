@@ -64,28 +64,6 @@ public class InfrastructureEdgeCaseTests
         Assert.NotNull(context);
     }
 
-    [Fact]
-    public void DefaultDatabaseContextFactory_ValidInputs_ReturnsDatabaseContext()
-    {
-        var sut = new DefaultDatabaseContextFactory();
-        var config = new DatabaseContextConfiguration
-        {
-            ConnectionString = "Data Source=test;"
-        };
-        var dbFactory = new fakeDbFactory(SupportedDatabase.Sqlite);
-
-        using var context = factory_Create_And_Cast(sut, config, dbFactory);
-        Assert.NotNull(context);
-        Assert.IsAssignableFrom<IDatabaseContext>(context);
-    }
-
-    [Fact]
-    public void DefaultDatabaseContextFactory_ImplementsIDatabaseContextFactory()
-    {
-        var sut = new DefaultDatabaseContextFactory();
-        Assert.IsAssignableFrom<IDatabaseContextFactory>(sut);
-    }
-
     private static DatabaseContext factory_Create_And_Cast(
         DefaultDatabaseContextFactory sut,
         DatabaseContextConfiguration config,
@@ -211,6 +189,7 @@ public class InfrastructureEdgeCaseTests
         Assert.NotNull(connection);
 
         context.CloseAndDisposeConnection(connection);
+        Assert.IsType<TrackedConnection>(connection);
     }
 
     [Fact]
@@ -223,6 +202,7 @@ public class InfrastructureEdgeCaseTests
         Assert.NotNull(connection);
 
         context.CloseAndDisposeConnection(connection);
+        Assert.IsType<TrackedConnection>(connection);
     }
 
     [Fact]
@@ -235,6 +215,7 @@ public class InfrastructureEdgeCaseTests
         Assert.NotNull(connection);
 
         context.CloseAndDisposeConnection(connection);
+        Assert.IsType<TrackedConnection>(connection);
     }
 
     #endregion
@@ -261,6 +242,7 @@ public class InfrastructureEdgeCaseTests
         var registry = DatabaseContextTypeMapExtensions.GetInternalTypeMapRegistry(context);
         Assert.NotNull(registry);
         Assert.IsAssignableFrom<ITypeMapRegistry>(registry);
+        Assert.IsType<TypeMapRegistry>(registry);
     }
 
     [Fact]
@@ -285,6 +267,7 @@ public class InfrastructureEdgeCaseTests
         var registry = DatabaseContextTypeMapExtensions.GetInternalTypeMapRegistry(context);
         var tableInfo = registry.GetTableInfo<SimpleTestEntity>();
         Assert.NotNull(tableInfo);
+        Assert.Equal(2, tableInfo.Columns.Count);
     }
 
     #endregion
@@ -568,6 +551,7 @@ public class InfrastructureEdgeCaseTests
             },
             factory);
         Assert.NotNull(ctx);
+        Assert.Null(ctx.ModeLockTimeout);
     }
 
     [Fact]
@@ -601,4 +585,26 @@ public class InfrastructureEdgeCaseTests
     }
 
     #endregion
+
+        [Fact]
+        public void DefaultDatabaseContextFactory_ImplementsIDatabaseContextFactory()
+        {
+            var sut = new DefaultDatabaseContextFactory();
+            Assert.IsAssignableFrom<IDatabaseContextFactory>(sut);
+        }
+
+        [Fact]
+        public void DefaultDatabaseContextFactory_ValidInputs_ReturnsDatabaseContext()
+        {
+            var sut = new DefaultDatabaseContextFactory();
+            var config = new DatabaseContextConfiguration
+            {
+                ConnectionString = "Data Source=test;"
+            };
+            var dbFactory = new fakeDbFactory(SupportedDatabase.Sqlite);
+
+            using var context = factory_Create_And_Cast(sut, config, dbFactory);
+            Assert.NotNull(context);
+            Assert.IsAssignableFrom<IDatabaseContext>(context);
+        }
 }

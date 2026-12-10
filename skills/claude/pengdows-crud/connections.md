@@ -167,7 +167,7 @@ public enum IsolationProfile
 ```
 
 A profile never runs below its guarantee: `BeginTransaction(profile)` throws `TransactionModeNotSupportedException` when the database can't meet it
-(`StrictConsistency` on TiDB/Snowflake/SingleStore/Access/FlatFile; `SafeNonBlockingReads` on SQL Server with neither snapshot isolation nor READ_COMMITTED_SNAPSHOT).
+(`StrictConsistency` on Oracle/TiDB/Snowflake/SingleStore/Access/FlatFile; `SafeNonBlockingReads` on SQL Server with neither snapshot isolation nor READ_COMMITTED_SNAPSHOT).
 A write transaction with neither a level nor a profile defaults to `ReadCommitted` (or `Serializable`, then the first supported level, where `ReadCommitted` is unsupported); only a read-only transaction uses the `SafeNonBlockingReads` mapping where the product honors it.
 
 Usage:

@@ -261,6 +261,7 @@ public class MissingCoercionTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.True(result.RootElement.GetProperty("test").GetBoolean());
     }
 
     [Fact]
@@ -274,6 +275,7 @@ public class MissingCoercionTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.True(result.RootElement.GetProperty("test").GetBoolean());
     }
 
     [Fact]
@@ -286,6 +288,7 @@ public class MissingCoercionTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.True(result.RootElement.GetProperty("test").GetBoolean());
     }
 
     [Fact]
@@ -299,6 +302,7 @@ public class MissingCoercionTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.True(result.RootElement.GetProperty("test").GetBoolean());
     }
 
     [Fact]

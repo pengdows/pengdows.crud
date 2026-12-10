@@ -30,28 +30,6 @@ public class LoadStreamAsyncTests
     }
 
     [Fact]
-    public async Task LoadStreamAsync_WithResults_StreamsAllEntities()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        var container = helper.BuildBaseRetrieve("t");
-        container.Query.Append(" WHERE t.id IN (1, 2, 3)");
-
-        // Act - fakeDb returns empty result set by default, but streaming should work
-        var results = new List<TestEntity>();
-        await foreach (var entity in helper.LoadStreamAsync(container))
-        {
-            results.Add(entity);
-        }
-
-        // Assert - fakeDb returns empty, but method worked correctly
-        Assert.NotNull(results); // Streaming completed successfully
-    }
-
-    [Fact]
     public async Task LoadStreamAsync_WithCancellationToken_SupportsEarlyCancellation()
     {
         // Arrange
@@ -113,31 +91,6 @@ public class LoadStreamAsyncTests
     }
 
     [Fact]
-    public async Task LoadStreamAsync_StreamsWithoutMaterializingEntireList()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        var container = helper.BuildBaseRetrieve("t");
-
-        // Act - Process only first 3 items without iterating entire result set
-        var processedCount = 0;
-        await foreach (var entity in helper.LoadStreamAsync(container))
-        {
-            processedCount++;
-            if (processedCount >= 3)
-            {
-                break;
-            }
-        }
-
-        // Assert - fakeDb returns empty, but early break logic works
-        Assert.True(processedCount <= 3, "Should stop early when breaking from loop");
-    }
-
-    [Fact]
     public async Task LoadStreamAsync_MultipleEnumerations_EachExecutesQuery()
     {
         // Arrange
@@ -166,50 +119,6 @@ public class LoadStreamAsyncTests
     }
 
     [Fact]
-    public async Task LoadStreamAsync_WithComplexEntity_MapsAllProperties()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        var container = helper.BuildBaseRetrieve("t");
-        container.Query.Append(" WHERE t.id = 1");
-
-        // Act
-        var count = 0;
-        await foreach (var entity in helper.LoadStreamAsync(container))
-        {
-            count++;
-            // fakeDb returns empty, so this won't execute
-            // but the method itself works correctly
-        }
-
-        // Assert - streaming completed successfully even with empty results
-        Assert.True(count >= 0, "Enumeration completed successfully");
-    }
-
-    [Fact]
-    public async Task LoadStreamAsync_WithoutCancellationToken_UsesDefaultToken()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        var container = helper.BuildBaseRetrieve("t");
-
-        // Act & Assert - Should complete without throwing
-        var count = 0;
-        await foreach (var entity in helper.LoadStreamAsync(container))
-        {
-            count++;
-        }
-
-        Assert.True(count >= 0); // Should complete successfully
-    }
-
-    [Fact]
     public async Task LoadStreamAsync_DisposesReaderAfterEnumeration()
     {
         // Arrange
@@ -234,6 +143,7 @@ public class LoadStreamAsyncTests
         }
 
         Assert.True(count >= 0); // Should work, proving previous reader was disposed
+        Assert.Equal(0, count); // fakeDb returns an empty result set for the unseeded table
     }
 
     [Fact]
@@ -266,6 +176,7 @@ public class LoadStreamAsyncTests
         }
 
         Assert.NotNull(results); // Should work
+        Assert.Empty(results); // fakeDb returns an empty result set for the unseeded table
     }
 
     [Fact]
@@ -287,31 +198,6 @@ public class LoadStreamAsyncTests
 
         // Assert - All returned entities should be non-null
         Assert.All(results, entity => Assert.NotNull(entity));
-    }
-
-    [Fact]
-    public async Task LoadStreamAsync_LargeResultSet_StreamsEfficiently()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        var container = helper.BuildBaseRetrieve("t");
-
-        // Act - Use LINQ to take only first 100 items from potentially large stream
-        var results = new List<TestEntity>();
-        await foreach (var entity in helper.LoadStreamAsync(container))
-        {
-            results.Add(entity);
-            if (results.Count >= 100)
-            {
-                break;
-            }
-        }
-
-        // Assert
-        Assert.True(results.Count <= 100, "Should stop early without materializing entire result set");
     }
 
     // Regression coverage gap (audit item 5.8): every prior test in this file exercises
@@ -418,4 +304,120 @@ public class LoadStreamAsyncTests
         Assert.True(streamingConnection.DisposeCount > 0,
             "An exception thrown from the consumer's loop body must still dispose the reader's connection.");
     }
+
+        [Fact]
+        public async Task LoadStreamAsync_LargeResultSet_StreamsEfficiently()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            var container = helper.BuildBaseRetrieve("t");
+
+            // Act - Use LINQ to take only first 100 items from potentially large stream
+            var results = new List<TestEntity>();
+            await foreach (var entity in helper.LoadStreamAsync(container))
+            {
+                results.Add(entity);
+                if (results.Count >= 100)
+                {
+                    break;
+                }
+            }
+
+            // Assert
+            Assert.True(results.Count <= 100, "Should stop early without materializing entire result set");
+        }
+
+        [Fact]
+        public async Task LoadStreamAsync_StreamsWithoutMaterializingEntireList()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            var container = helper.BuildBaseRetrieve("t");
+
+            // Act - Process only first 3 items without iterating entire result set
+            var processedCount = 0;
+            await foreach (var entity in helper.LoadStreamAsync(container))
+            {
+                processedCount++;
+                if (processedCount >= 3)
+                {
+                    break;
+                }
+            }
+
+            // Assert - fakeDb returns empty, but early break logic works
+            Assert.True(processedCount <= 3, "Should stop early when breaking from loop");
+        }
+
+        [Fact]
+        public async Task LoadStreamAsync_WithComplexEntity_MapsAllProperties()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            var container = helper.BuildBaseRetrieve("t");
+            container.Query.Append(" WHERE t.id = 1");
+
+            // Act
+            var count = 0;
+            await foreach (var entity in helper.LoadStreamAsync(container))
+            {
+                count++;
+                // fakeDb returns empty, so this won't execute
+                // but the method itself works correctly
+            }
+
+            // Assert - streaming completed successfully even with empty results
+            Assert.True(count >= 0, "Enumeration completed successfully");
+        }
+
+        [Fact]
+        public async Task LoadStreamAsync_WithResults_StreamsAllEntities()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            var container = helper.BuildBaseRetrieve("t");
+            container.Query.Append(" WHERE t.id IN (1, 2, 3)");
+
+            // Act - fakeDb returns empty result set by default, but streaming should work
+            var results = new List<TestEntity>();
+            await foreach (var entity in helper.LoadStreamAsync(container))
+            {
+                results.Add(entity);
+            }
+
+            // Assert - fakeDb returns empty, but method worked correctly
+            Assert.NotNull(results); // Streaming completed successfully
+        }
+
+        [Fact]
+        public async Task LoadStreamAsync_WithoutCancellationToken_UsesDefaultToken()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            var container = helper.BuildBaseRetrieve("t");
+
+            // Act & Assert - Should complete without throwing
+            var count = 0;
+            await foreach (var entity in helper.LoadStreamAsync(container))
+            {
+                count++;
+            }
+
+            Assert.True(count >= 0); // Should complete successfully
+        }
 }

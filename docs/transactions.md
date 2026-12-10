@@ -125,7 +125,9 @@ Read from each dialect's `GetSupportedIsolationLevels`, `GetIsolationProfileMapp
 
 **One refusal contract.** Asking for an `IsolationProfile` that cannot be met always throws `TransactionModeNotSupportedException` (no mapping for the profile, a mapped level the database lacks, or a mapping weaker than the profile guarantees); it derives from `NotSupportedException`, so a handler written for that type still catches it. Asking for an explicit native `IsolationLevel` that nothing at or above satisfies throws `InvalidOperationException`. Pinned by `IsolationRefusalContractTests`.
 
-**SQL Server needs row versioning for `SafeNonBlockingReads`:** `ALLOW_SNAPSHOT_ISOLATION` or `READ_COMMITTED_SNAPSHOT` (RCSI). With snapshot isolation on the profile resolves to Snapshot. With only RCSI on it resolves to ReadCommitted, which then reads row versions: readers never block on writers and never see dirty data, the same statement-level MVCC the profile already accepts as ReadCommitted on Oracle and MySQL (it is not a transaction-wide snapshot; use Snapshot or `RepeatableRead` for that). With neither, `SafeNonBlockingReads` throws `TransactionModeNotSupportedException`. A consumer that uses the profile on SQL Server (pengdows.hangfire does) has to enable one of the two on the database; pinned by `AuditClaimsTests`.
+**SQL Server needs row versioning for `SafeNonBlockingReads`:** `ALLOW_SNAPSHOT_ISOLATION` or `READ_COMMITTED_SNAPSHOT` (RCSI). With snapshot isolation on the profile resolves to Snapshot. With only RCSI on it resolves to ReadCommitted, which then reads row versions: readers never block on writers and never see dirty data, the same statement-level MVCC the profile already accepts as ReadCommitted on Oracle and MySQL (it is not a transaction-wide snapshot; use Snapshot or `RepeatableRead` for that). With neither, `SafeNonBlockingReads` throws `TransactionModeNotSupportedException`. A consumer that uses the profile on SQL Server (pengdows.hangfire does) has to enable one of the two on the database; pinned by `AuditClaimsTests`. The two settings are read once, when the context is created. If a DBA changes them later, the context keeps its startup view until it is recreated.
+
+**Read transactions with no requested level** (`BeginTransaction(executionType: Read)`, no `IsolationLevel` or profile): the context uses the `SafeNonBlockingReads` mapping when the product can honor it. When it cannot, the transaction runs at ReadCommitted when the product supports it, else Serializable, else the first level the product supports. This is silent: nothing was requested, so nothing is refused and nothing is logged. Pass an explicit level or profile to make the guarantee a requirement.
 
 | Database | Supported levels | SafeNonBlockingReads / StrictConsistency / FastWithRisks | Savepoints |
 |---|---|---|---|
@@ -136,7 +138,7 @@ Read from each dialect's `GetSupportedIsolationLevels`, `GetIsolationProfileMapp
 | MySQL (Aurora MySQL, Percona), MariaDB | RU, RC, RR, Ser | RR / Ser / RU | C, R, Rel |
 | TiDB | RC, RR (accepts `SERIALIZABLE` syntax but does not enforce it, so it is not offered) | RR / RR (throws) / RC | C, R, Rel |
 | SingleStore | RC | RC / RC (throws) / RC | none |
-| Oracle | RC, Ser | RC / Ser / RC | C, R (no release) |
+| Oracle | RC, Ser | RC / Ser (throws) / RC | C, R (no release) |
 | SQLite | RC, Ser | RC / Ser / RC | C, R, Rel |
 | DuckDB | Ser (the provider rejects an explicit level, so the transaction begins with its default) | Ser / Ser / Ser | none |
 | Firebird | RC, Snap, Ser | Snap / Ser / RC | C, R, Rel |

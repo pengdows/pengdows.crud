@@ -191,17 +191,10 @@ public class SingleWriterReadOnlyEnhancedTests
         await using var tx = ctx.BeginTransaction(executionType: ExecutionType.Read);
         await using var container = tx.CreateSqlContainer("SELECT 1");
 
-        // Should not throw - the operation should succeed even though FakeDb may not return results
-        try
-        {
-            var result = await container.ExecuteScalarOrNullAsync<int>();
-            Assert.True(true, "Read operation completed successfully");
-        }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("expected at least one row"))
-        {
-            // FakeDb may not return results, but the operation should not be blocked by read-only constraints
-            Assert.True(true, "Read operation was not blocked by read-only constraints");
-        }
+        // The read must reach the provider, not be refused by read-only rules.
+        var result = await container.ExecuteScalarOrNullAsync<int>();
+        Assert.Contains(factory.CreatedConnections.SelectMany(c => c.ExecutedReaderCommands),
+            c => c.CommandText == "SELECT 1");
     }
 
     [Fact]

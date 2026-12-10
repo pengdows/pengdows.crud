@@ -42,6 +42,7 @@ public class DataReaderMapperPublicReachabilityTests
     {
         IDataReaderMapper mapper = DataReaderMapper.Instance;
         Assert.NotNull(mapper);
+        Assert.IsType<DataReaderMapper>(mapper);
     }
 
     [Fact]

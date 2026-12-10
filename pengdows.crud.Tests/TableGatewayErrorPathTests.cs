@@ -233,19 +233,12 @@ public class TableGatewayErrorPathTests : IAsyncLifetime
     }
 
     [Fact]
-    public void ClearCaches_ExecutesSuccessfully()
-    {
-        var helper = new TableGateway<TestEntity, long>(Context);
-
-        helper.ClearCaches(); // should not throw
-    }
-
-    [Fact]
     public void SetLogger_NullLogger_SetsNullLogger()
     {
         TableGateway<TestEntity, long>.Logger = null!;
 
         Assert.NotNull(TableGateway<TestEntity, long>.Logger);
+        Assert.Same(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, TableGateway<TestEntity, long>.Logger);
     }
 
     [Fact]
@@ -257,6 +250,7 @@ public class TableGatewayErrorPathTests : IAsyncLifetime
         var container = helper.BuildUpsert(entity);
 
         Assert.NotNull(container);
+        Assert.Contains("ON CONFLICT", container.Query.ToString());  // verify Query.ToString() yields the SQL text
     }
 
     [Table("no_pk_entity")]

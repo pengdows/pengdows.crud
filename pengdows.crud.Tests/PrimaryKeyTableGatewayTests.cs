@@ -191,15 +191,6 @@ public class PrimaryKeyTableGatewayTests
     // =========================================================================
 
     [Fact]
-    public void Constructor_EntityWithPrimaryKey_Succeeds()
-    {
-        using var ctx = MakeContext(SupportedDatabase.Sqlite);
-        // PrimaryKeyTableGateway<T> does not yet exist — this test is RED.
-        var gw = new PrimaryKeyTableGateway<OrderLine>(ctx);
-        Assert.NotNull(gw);
-    }
-
-    [Fact]
     public void Constructor_EntityWithNoPrimaryKey_Throws()
     {
         using var ctx = MakeContext(SupportedDatabase.Sqlite);
@@ -424,6 +415,7 @@ public class PrimaryKeyTableGatewayTests
 
         var rows = await gw.UpsertAsync(line);
         Assert.True(rows >= 0);
+        Assert.Equal(1, rows);
     }
 
     // =========================================================================
@@ -461,6 +453,7 @@ public class PrimaryKeyTableGatewayTests
 
         var rows = await gw.BatchCreateAsync(lines);
         Assert.True(rows >= 0);
+        Assert.Equal(2, rows);
     }
 
     // =========================================================================
@@ -852,6 +845,7 @@ public class PrimaryKeyTableGatewayTests
 
         var rows = await gw.BatchUpsertAsync(entities);
         Assert.True(rows >= 0);
+        Assert.Equal(2, rows);
     }
 
     [Fact]

@@ -231,6 +231,7 @@ public class HydrationWasteReportTests
             }
         }
 
+        Assert.NotEmpty(results);
         _output.WriteLine($"{results.Count} measurements");
         _output.WriteLine("EXCESS BYTES per row (over the entity, the list and the value itself), worst 60:");
         foreach (var r in results.OrderByDescending(r => r.ExtraBytes).Take(60))

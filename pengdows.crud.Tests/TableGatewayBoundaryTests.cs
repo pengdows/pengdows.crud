@@ -46,6 +46,7 @@ public class TableGatewayBoundaryTests : SqlLiteContextTestBase
 
         // Even if it returns 0, we've exercised the UpdateAsync path
         Assert.True(updateCount >= 0);
+        Assert.Equal(1, updateCount);
     }
 
     [Fact]
@@ -55,24 +56,13 @@ public class TableGatewayBoundaryTests : SqlLiteContextTestBase
         TypeMap.Register<TestEntitySimple>();
         var helper = new TableGateway<TestEntitySimple, int>(Context);
 
-        // Create entity first
         var entity = new TestEntitySimple { Name = "Original" };
         await helper.CreateAsync(entity, Context);
-
-        // Modify the entity
         entity.Name = "Updated";
 
-        // This should exercise the BuildUpdateAsync method with loadOriginal=true
-        try
-        {
-            var result = await helper.BuildUpdateAsync(entity, true, Context);
-            Assert.NotNull(result);
-        }
-        catch (InvalidOperationException)
-        {
-            // Expected - original record not found, but we've exercised the path
-            Assert.True(true);
-        }
+        await using var sc = await helper.BuildUpdateAsync(entity, true, Context);
+        // The changed column must be in the SET clause of the generated UPDATE.
+        Assert.Contains($"{sc.WrapObjectName(helper.ColumnName(nameof(TestEntitySimple.Name)))} = ", sc.Query.ToString());
     }
 
     [Fact]
@@ -82,22 +72,12 @@ public class TableGatewayBoundaryTests : SqlLiteContextTestBase
         TypeMap.Register<ByteTestEntity>();
         var helper = new TableGateway<ByteTestEntity, int>(Context);
 
-        // Create entity with byte array
         var entity = new ByteTestEntity { Name = "Test", Data = new byte[] { 1, 2, 3 } };
         await helper.CreateAsync(entity, Context);
 
-        // Try to update (exercises byte array comparison paths)
         entity.Data = new byte[] { 1, 2, 4 };
-        try
-        {
-            var result = await helper.BuildUpdateAsync(entity, true, Context);
-        }
-        catch
-        {
-            // Expected - but we've exercised the byte comparison paths
-        }
-
-        Assert.True(true);
+        await using var sc = await helper.BuildUpdateAsync(entity, Context);
+        Assert.Contains($"{sc.WrapObjectName(helper.ColumnName(nameof(ByteTestEntity.Data)))} = ", sc.Query.ToString());
     }
 
     [Fact]
@@ -107,22 +87,12 @@ public class TableGatewayBoundaryTests : SqlLiteContextTestBase
         TypeMap.Register<DecimalTestEntity>();
         var helper = new TableGateway<DecimalTestEntity, int>(Context);
 
-        // Create entity with decimal
         var entity = new DecimalTestEntity { Name = "Test", Amount = 123.45m };
         await helper.CreateAsync(entity, Context);
 
-        // Try to update (exercises decimal comparison paths)
         entity.Amount = 678.90m;
-        try
-        {
-            var result = await helper.BuildUpdateAsync(entity, true, Context);
-        }
-        catch
-        {
-            // Expected - but we've exercised the decimal comparison paths
-        }
-
-        Assert.True(true);
+        await using var sc = await helper.BuildUpdateAsync(entity, Context);
+        Assert.Contains($"{sc.WrapObjectName(helper.ColumnName(nameof(DecimalTestEntity.Amount)))} = ", sc.Query.ToString());
     }
 
     [Fact]
@@ -132,33 +102,12 @@ public class TableGatewayBoundaryTests : SqlLiteContextTestBase
         TypeMap.Register<DateTimeTestEntity>();
         var helper = new TableGateway<DateTimeTestEntity, int>(Context);
 
-        // Create entity with DateTime
         var entity = new DateTimeTestEntity { Name = "Test", Created = DateTime.Now };
         await helper.CreateAsync(entity, Context);
 
-        // Try to update (exercises DateTime comparison paths)
         entity.Created = DateTime.Now.AddMinutes(1);
-        try
-        {
-            var result = await helper.BuildUpdateAsync(entity, true, Context);
-        }
-        catch
-        {
-            // Expected - but we've exercised the DateTime comparison paths
-        }
-
-        Assert.True(true);
-    }
-
-    [Fact]
-    public void TableGateway_ReflectionTest_ExercisesBuildValueExtractor()
-    {
-        // This exercises the reflection-based BuildValueExtractor path
-        TypeMap.Register<TestEntitySimple>();
-        var helper = new TableGateway<TestEntitySimple, int>(Context);
-
-        // Just creating the helper exercises various reflection paths
-        Assert.NotNull(helper);
+        await using var sc = await helper.BuildUpdateAsync(entity, Context);
+        Assert.Contains($"{sc.WrapObjectName(helper.ColumnName(nameof(DateTimeTestEntity.Created)))} = ", sc.Query.ToString());
     }
 
     // Test entity classes with different data types to exercise comparison paths

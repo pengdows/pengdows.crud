@@ -92,6 +92,7 @@ public class FakeDataStoreTests
         var affected = await updateCmd.ExecuteNonQueryAsync();
 
         Assert.True(affected >= 1);
+        Assert.Equal(1, affected);
     }
 
     [Fact]
@@ -238,6 +239,7 @@ public class FakeDataStoreTests
 
         Assert.True(reader.Read());
         Assert.NotNull(reader["name"]);
+        Assert.Equal(1, reader.FieldCount); Assert.Equal("name", reader.GetName(0)); Assert.Equal("Widget", reader.GetString(0));
     }
 
     // Gap found while writing an external DataReaderMapper reachability test (FEAT-004):

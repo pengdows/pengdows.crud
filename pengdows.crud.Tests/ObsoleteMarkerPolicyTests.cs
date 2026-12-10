@@ -38,6 +38,19 @@ public class ObsoleteMarkerPolicyTests
         Assert.Contains("AddDbProviderLoading", obsolete.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void IDatabaseContext_IsWarningOnly_AndNamesTheIExecutionContextRename()
+    {
+        // 3.0 renames IDatabaseContext to IExecutionContext. Until then the interface is marked obsolete as a warning
+        // (IsError = false), and the message names both the replacement and the release that removes it.
+        var obsolete = typeof(pengdows.crud.IDatabaseContext).GetCustomAttribute<ObsoleteAttribute>();
+
+        Assert.NotNull(obsolete);
+        Assert.False(obsolete!.IsError);
+        Assert.Contains("3.0", obsolete.Message, StringComparison.Ordinal);
+        Assert.Contains("IExecutionContext", obsolete.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [MemberData(nameof(DeprecatedMembers))]
     public void DeprecatedMember_IsWarningOnly_AndSaysRemovedIn3_0(Type declaringType, string memberName)

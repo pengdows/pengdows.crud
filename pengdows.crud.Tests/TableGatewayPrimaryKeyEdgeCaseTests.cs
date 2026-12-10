@@ -252,32 +252,6 @@ public class TableGatewayPrimaryKeyEdgeCaseTests
     }
 
     [Fact]
-    public async Task BatchUpdateAsync_SingleEntity_DelegatesToUpdateAsync()
-    {
-        using var ctx = MakeContext();
-        var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
-        var entity = new GapOrderLine { OrderId = 10, LineNumber = 1, ProductCode = "A", Quantity = 5 };
-
-        var rows = await gw.BatchUpdateAsync(new[] { entity });
-        Assert.True(rows >= 0);
-    }
-
-    [Fact]
-    public async Task BatchUpdateAsync_MultipleEntities_ReturnsNonNegative()
-    {
-        using var ctx = MakeContext();
-        var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
-        var entities = new[]
-        {
-            new GapOrderLine { OrderId = 10, LineNumber = 1, ProductCode = "A", Quantity = 5 },
-            new GapOrderLine { OrderId = 10, LineNumber = 2, ProductCode = "B", Quantity = 6 }
-        };
-
-        var rows = await gw.BatchUpdateAsync(entities);
-        Assert.True(rows >= 0);
-    }
-
-    [Fact]
     public async Task BatchUpdateAsync_CancelledToken_ThrowsOperationCanceledException()
     {
         using var ctx = MakeContext();
@@ -368,17 +342,6 @@ public class TableGatewayPrimaryKeyEdgeCaseTests
         Assert.Equal(0, rows);
     }
 
-    [Fact]
-    public async Task BatchUpsertAsync_SingleEntity_DelegatesToUpsertAsync()
-    {
-        using var ctx = MakeContext();
-        var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
-        var entity = new GapOrderLine { OrderId = 20, LineNumber = 1, ProductCode = "S", Quantity = 1 };
-
-        var rows = await gw.BatchUpsertAsync(new[] { entity });
-        Assert.True(rows >= 0);
-    }
-
     // =========================================================================
     // BuildBatchCreate null-guard and empty list (Delete.cs lines 26-32)
     // =========================================================================
@@ -424,17 +387,6 @@ public class TableGatewayPrimaryKeyEdgeCaseTests
 
         var rows = await gw.BatchCreateAsync(Array.Empty<GapOrderLine>());
         Assert.Equal(0, rows);
-    }
-
-    [Fact]
-    public async Task BatchCreateAsync_SingleEntity_DelegatesToCreateAsync()
-    {
-        using var ctx = MakeContext();
-        var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
-        var entity = new GapOrderLine { OrderId = 30, LineNumber = 1, ProductCode = "C", Quantity = 1 };
-
-        var rows = await gw.BatchCreateAsync(new[] { entity });
-        Assert.True(rows >= 0);
     }
 
     [Fact]
@@ -632,18 +584,6 @@ public class TableGatewayPrimaryKeyEdgeCaseTests
         var sql = sc.Query.ToString();
 
         Assert.Contains("row_version", sql);
-    }
-
-    [Fact]
-    public async Task BuildUpdateAsync_VersionedEntity_VersionZero_SetsVersionToOne()
-    {
-        using var ctx = MakeContext();
-        var gw = new PrimaryKeyTableGateway<GapVersionedPkEntity>(ctx);
-        // version = 0 triggers version initialisation path
-        var entity = new GapVersionedPkEntity { TenantId = 1, Code = "Y", Label = "bar", RowVersion = 0 };
-
-        await using var sc = await gw.BuildUpdateAsync(entity);
-        Assert.NotNull(sc);
     }
 
     [Theory]
@@ -860,6 +800,7 @@ public class TableGatewayPrimaryKeyEdgeCaseTests
         // Should not throw — version is initialized from 0 to 1
         var sc = gw.BuildUpsert(entity);
         Assert.NotNull(sc);
+        Assert.Equal(1, entity.RowVersion);
     }
 
     [Theory]
@@ -1305,4 +1246,64 @@ public class TableGatewayPrimaryKeyEdgeCaseTests
         public DateTime UtcNow => DateTime.UtcNow;
         public DateTimeOffset? TimestampOffset => null;
     }
+
+        [Fact]
+        public async Task BatchCreateAsync_SingleEntity_DelegatesToCreateAsync()
+        {
+            using var ctx = MakeContext();
+            var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
+            var entity = new GapOrderLine { OrderId = 30, LineNumber = 1, ProductCode = "C", Quantity = 1 };
+
+            var rows = await gw.BatchCreateAsync(new[] { entity });
+            Assert.True(rows >= 0);
+        }
+
+        [Fact]
+        public async Task BatchUpdateAsync_MultipleEntities_ReturnsNonNegative()
+        {
+            using var ctx = MakeContext();
+            var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
+            var entities = new[]
+            {
+                new GapOrderLine { OrderId = 10, LineNumber = 1, ProductCode = "A", Quantity = 5 },
+                new GapOrderLine { OrderId = 10, LineNumber = 2, ProductCode = "B", Quantity = 6 }
+            };
+
+            var rows = await gw.BatchUpdateAsync(entities);
+            Assert.True(rows >= 0);
+        }
+
+        [Fact]
+        public async Task BatchUpdateAsync_SingleEntity_DelegatesToUpdateAsync()
+        {
+            using var ctx = MakeContext();
+            var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
+            var entity = new GapOrderLine { OrderId = 10, LineNumber = 1, ProductCode = "A", Quantity = 5 };
+
+            var rows = await gw.BatchUpdateAsync(new[] { entity });
+            Assert.True(rows >= 0);
+        }
+
+        [Fact]
+        public async Task BatchUpsertAsync_SingleEntity_DelegatesToUpsertAsync()
+        {
+            using var ctx = MakeContext();
+            var gw = new PrimaryKeyTableGateway<GapOrderLine>(ctx);
+            var entity = new GapOrderLine { OrderId = 20, LineNumber = 1, ProductCode = "S", Quantity = 1 };
+
+            var rows = await gw.BatchUpsertAsync(new[] { entity });
+            Assert.True(rows >= 0);
+        }
+
+        [Fact]
+        public async Task BuildUpdateAsync_VersionedEntity_VersionZero_SetsVersionToOne()
+        {
+            using var ctx = MakeContext();
+            var gw = new PrimaryKeyTableGateway<GapVersionedPkEntity>(ctx);
+            // version = 0 triggers version initialisation path
+            var entity = new GapVersionedPkEntity { TenantId = 1, Code = "Y", Label = "bar", RowVersion = 0 };
+
+            await using var sc = await gw.BuildUpdateAsync(entity);
+            Assert.NotNull(sc);
+        }
 }

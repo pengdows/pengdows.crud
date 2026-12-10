@@ -29,22 +29,6 @@ public sealed class GatewayInterfaceProxyTests
     }
 
     [Fact]
-    public void TableGatewayInterface_CanBeProxied()
-    {
-        var proxy = DispatchProxy.Create<ITableGateway<Row, long>, Passthrough>();
-
-        Assert.NotNull(proxy);
-    }
-
-    [Fact]
-    public void PrimaryKeyTableGatewayInterface_CanBeProxied()
-    {
-        var proxy = DispatchProxy.Create<IPrimaryKeyTableGateway<Row>, Passthrough>();
-
-        Assert.NotNull(proxy);
-    }
-
-    [Fact]
     public void AuditCreationPolicy_IsStillSetAtConstruction()
     {
         var context = new DatabaseContext("Data Source=test;EmulatedProduct=Sqlite",

@@ -40,6 +40,7 @@ public class PositionalDialectRetrieveByIdsTests
         var rows = await gateway.RetrieveAsync(ids, context);
 
         Assert.NotNull(rows);
+        Assert.Empty(rows);
     }
 
     [Theory]

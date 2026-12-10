@@ -213,20 +213,7 @@ public class OrderedDictionaryBehaviorTests
         // Assert - Should still work with current item
         var current = enumerator.Current;
         Assert.NotNull(current);
-    }
-
-    [Fact]
-    public void OrderedDictionary_ExtensionMethods_ExerciseLogger()
-    {
-        // This tests the OrderedDictionaryExtensions.Logger property
-        // Arrange
-        var dict = new pengdows.crud.collections.OrderedDictionary<string, string>();
-
-        // Act - Access the logger (this exercises the getter)
-        var logger = OrderedDictionaryExtensions.Logger;
-
-        // Assert
-        Assert.NotNull(logger);
+        Assert.Equal(new KeyValuePair<string, int>("original", 999), current);
     }
 
     [Fact]

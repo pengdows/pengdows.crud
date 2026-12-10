@@ -558,5 +558,6 @@ public sealed class ConnectionPoolingConfigurationEdgeCaseTests
             cs, SupportedDatabase.SqlServer, DbMode.SingleWriter, supportsExternalPooling: true);
         // Should not return unchanged — pooling defaults are applied
         Assert.NotNull(result);
+        Assert.NotEqual(cs, result);
     }
 }

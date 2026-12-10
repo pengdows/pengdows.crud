@@ -61,6 +61,22 @@ In other frameworks:
   - **Transaction Pinning**: Pins a dedicated governed connection for the transaction scope.
   - **Per-Dialect Template Caching**: Gateways cache compiled SQL templates and parameter binders per dialect *instance* (weakly held), so tenants on different engines or engine versions never share SQL built for another tenant's dialect.
 
+#### `DatabaseContext` is not an EF Core `DbContext`
+
+The names look alike, but the two objects differ in lifetime, purpose and state:
+
+| | EF Core `DbContext` | pengdows.crud `DatabaseContext` |
+|---|---|---|
+| Lifetime | Usually scoped to one request or unit of work; created and disposed often | Singleton per database and connection string. A tenant resolves to one `DatabaseContext` (`ITenantContextRegistry`) |
+| Purpose | Unit of work and identity map for entity objects | Governed execution authority for SQL: pools, admission, dialect, transactions, metrics |
+| State | Tracks every loaded entity and flushes changes on `SaveChanges` | No change tracking, no identity map, no dirty checking. Entities are plain objects that you pass in explicitly |
+| Connections | Opened and closed by EF per operation by default; a caller can hold one open explicitly | Opened late and closed early per operation; transactions pin a connection for their own scope |
+| Queries | LINQ, translated to SQL | Explicit SQL through `ISqlContainer` |
+
+Two consequences follow. Do not register `DatabaseContext` with a per-request scope, because that discards the pool governance it exists to provide. Do not expect `SaveChanges`-style batching: writes happen when you call `CreateAsync`, `UpdateAsync` or a batch method.
+
+**Naming.** The planned 3.0 name for the base class is `ExecutionContext` (see `docs/FUTURE_WORK.md`, "Naming: the execution-context family"). It describes what the object does, which is execute SQL under governance. It says nothing about lifetime, so read the table above for that.
+
 ### Pillar 2: "Prego Features" (Expert-Level Built-in Solutions)
 Real-world data access has difficult edge cases that developers assume are handled by their tools, but rarely are. `pengdows.crud` provides built-in solutions:
 - **SingleWriter Mode**: Prevents SQLite disk locking (`SQLITE_BUSY`) by serializing write admission through a governor turnstile while keeping readers concurrent and ephemeral. Applied to DuckDB too, but there it's a deliberate policy choice for a single cross-engine contract, not a limitation DuckDB's own engine imposes — DuckDB supports concurrent non-conflicting writes natively.

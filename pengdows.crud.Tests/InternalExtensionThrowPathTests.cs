@@ -150,17 +150,6 @@ public class InternalExtensionThrowPathTests
     }
 
     [Fact]
-    public void ShouldDisablePrepareOn_RealDialect_ReturnsBool()
-    {
-        var dialect = GetRealDialect();
-        var ex = new InvalidOperationException("test error");
-
-        // Just ensure it doesn't throw and returns a valid bool
-        var result = dialect.ShouldDisablePrepareOn(ex);
-        Assert.IsType<bool>(result);
-    }
-
-    [Fact]
     public void GetMajorVersion_RealDialect_ReturnsNullableInt()
     {
         var dialect = GetRealDialect();
@@ -168,20 +157,7 @@ public class InternalExtensionThrowPathTests
         // "3.39.5" → major version 3
         var result = dialect.GetMajorVersion("3.39.5");
         Assert.True(result == null || result >= 0);
+        Assert.Equal(3, result);
     }
 
-    [Fact]
-    public async System.Threading.Tasks.Task GetDataSourceInformationSchema_RealDialect_ReturnsDataTable()
-    {
-        var dialect = GetRealDialect();
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        using var ctx = new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory);
-        // SQLite :memory: auto-coerces to DbMode.SingleConnection, whose GetConnection returns
-        // the already-open persistent connection.
-        await using var conn = ctx.GetConnection(ExecutionType.Read);
-
-        var table = dialect.GetDataSourceInformationSchema(conn);
-        // The result may be null or empty for fakeDb, but must not throw
-        Assert.True(table == null || table.GetType().Name == "DataTable");
-    }
 }

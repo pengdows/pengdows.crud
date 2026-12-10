@@ -104,16 +104,6 @@ public class OrderedDictionaryBranchTests
     }
 
     [Fact]
-    public void EnsureCapacity_ResizesStorage()
-    {
-        var dict = new pengdows.crud.collections.OrderedDictionary<string, int>();
-        dict.EnsureCapacity(32);
-        dict.Add("a", 1);
-
-        Assert.True(dict.ContainsKey("a"));
-    }
-
-    [Fact]
     public void TrimExcess_HandlesEmptyAndCompacts()
     {
         var dict = new pengdows.crud.collections.OrderedDictionary<string, int>();

@@ -54,21 +54,6 @@ public class CoverageImprovementTests
 
     #region TransactionContext Property and Event Coverage
 
-    [Fact]
-    public void TransactionContext_DataSource_ReturnsValue()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var context = new DatabaseContext("Data Source=:memory:", factory);
-
-        // Act
-        using var transaction = context.BeginTransaction();
-        var dataSource = transaction.DataSource;
-
-        // Assert - May be null for fakeDb
-        Assert.True(dataSource == null || dataSource != null);
-    }
-
     #endregion
 
     #region SqlContainer Parameter Direction Coverage

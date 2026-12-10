@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using System;
 using pengdows.crud.configuration;
 using pengdows.crud.enums;
@@ -90,32 +92,9 @@ public class DatabaseContextStrictInitTests
     }
 
     [Fact]
-    public void Constructor_WithDerivedROConnectionString_DoesNotTestROConnection()
-    {
-        // Arrange - factory that succeeds on first open but would fail on subsequent opens
-        // No explicit ReadOnlyConnectionString, so RO is derived from RW and should NOT be tested
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-
-        var config = new DatabaseContextConfiguration
-        {
-            ConnectionString = "Data Source=test",
-            DbMode = DbMode.Standard
-            // No ReadOnlyConnectionString - it's derived
-        };
-
-        // Act - should succeed because RO validation is skipped when RO is derived
-        using var context = new DatabaseContext(config, factory);
-
-        // Assert
-        Assert.NotNull(context);
-    }
-
-    [Fact]
     public void Constructor_WithExplicitROConnectionString_ValidatesROConnection()
     {
-        // Arrange - factory where all connections succeed
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
-
         var config = new DatabaseContextConfiguration
         {
             ConnectionString = "Host=primary;Database=testdb",
@@ -123,10 +102,10 @@ public class DatabaseContextStrictInitTests
             DbMode = DbMode.Standard
         };
 
-        // Act - should succeed because both RW and RO connections work
         using var context = new DatabaseContext(config, factory);
 
-        // Assert
-        Assert.NotNull(context);
+        // Construction opens a connection on the explicit read-only string to validate it.
+        var connectionStrings = factory.CreatedConnections.SelectMany(c => c.ConnectionStringHistory).ToList();
+        Assert.Contains(connectionStrings, cs => cs.Contains("host=replica", StringComparison.OrdinalIgnoreCase));
     }
 }

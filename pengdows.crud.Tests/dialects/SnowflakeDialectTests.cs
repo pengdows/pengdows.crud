@@ -38,6 +38,7 @@ public class SnowflakeDialectTests
         var dialect = CreateDialect();
         Assert.True(dialect.MaxOutputParameters > 0,
             $"Expected MaxOutputParameters > 0 but got {dialect.MaxOutputParameters}");
+        Assert.Equal(65535, dialect.MaxOutputParameters);
     }
 
     // ─── Session settings: CLIENT_TIMESTAMP_TYPE_MAPPING ─────────────────────

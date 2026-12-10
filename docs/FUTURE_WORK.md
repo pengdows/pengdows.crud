@@ -2479,3 +2479,35 @@ semver-safe, correct and measured). Revisit for 3.0; none is a known defect.
 | CI-recorded provenance | A CI job that records each run's commit and clean-tree flag | CI does not run the Docker database suites; `tools/record-integration-run.py` writes `docs/integration-status.md` and `docs/facts.json` locally | A scheduled integration run that commits both files |
 | Stricter upsert guarantees | A configurable retry count, or a lock, around upserts on Oracle, Db2, Firebird and Informix (one bounded retry today; a competing delete between the failure and the retry can still lose) | An application-level decision: not every database has an advisory lock like `DBMS_LOCK` (the portable form is a lock row with a unique constraint), and a lock costs every upsert a round trip | The 3.0 retry context |
 
+
+## Provider-safety review follow-ups (2026-12-09, branch 2.0.7)
+
+| ID | Item | Status and reason |
+|---|---|---|
+| SAFE-001 | Make the conformance suite mandatory for new providers in 3.0, and publish it as a consumable harness for Dapper and EF Core users | **Out of scope for 2.0.7 (3.0 item).** Policy and packaging decision; 3.0 is paused until 2.0.6 ships. The suite already runs in CI against fakeDb (`pengdows.crud.fakeDb.Conformance.Tests`); the upstream suite lives in `pengdows.AdoNetApiTest.conformance`. |
+| SAFE-002 | Refuse `SingleConnection` on client-server databases (throw unless the caller opts in), instead of warning | **Rejected, will not be done** (maintainer decision, 2026-12-09). It would turn a logged warning into an exception on 2.x, which is semver-visible. The `ModeMismatch` warning in `DatabaseContext.Initialization.cs` stays. |
+| SAFE-003 | Per-database mode table | **Done (docs only).** `docs/connection-management-guide.md`, "Which mode fits which database". |
+| SAFE-004 | Warn when a provider is loaded from `AssemblyPath` without an `AssemblySha256` pin | **Already implemented** (`DbProviderLoader.cs`, the "without an AssemblySha256 pin" warning). Pinned by `DbProviderLoaderUnpinnedWarningTests`. Verification runs once, at `LoadAndRegisterProviders` (startup), not per connection. |
+
+## Naming: the execution-context family (3.0 proposal, 2026-12-09)
+
+**3.0 only.** Not in scope for 2.0.x.
+
+`DatabaseContext`, `TransactionContext` and (3.0 only) `RetryContext` are all the places a `SqlContainer` executes against. The proposed umbrella name:
+
+| Today (2.0.x) | Proposed (3.0) | Note |
+|---|---|---|
+| `ContextBase` (public abstract base class, shipped in `PublicAPI.Shipped.txt`) | `ExecutionContext` | Base for `DatabaseContext`, `TransactionContext`, `RetryContext` |
+| `IDatabaseContext` (`[Obsolete]`, warning-only, "Renamed to IExecutionContext in 3.0") | `IExecutionContext` | Already announced in the obsolete message |
+
+**Known cost:** `System.Threading.ExecutionContext` is a public .NET type. A consumer file with both `using System.Threading;` and `using pengdows.crud;` gets CS0104 (ambiguous reference) on a bare `ExecutionContext`. Inside `namespace pengdows.crud` the library compiles, because namespace members resolve before using directives. Consumers must qualify the name or add an alias. The alternative considered is `DatabaseExecutionContext`, which avoids the clash.
+
+**Decided (2026-12-09, maintainer):** use `ExecutionContext` and accept the CS0104 cost for consumers who import `System.Threading`. `DatabaseExecutionContext` is rejected.
+
+**Role of the name (2026-12-09).** `DatabaseContext` is the singleton execution coordinator, and a tenant resolves to one. The rename should make it clear that it is not an EF `DbContext`: EF's is usually scoped to one request or unit of work and tracks entity changes, while `ExecutionContext` has no change tracking and governs SQL execution. The lifetime and tracking differences go in `docs/positioning/dal-taxonomy-and-comparison.md`, not in the name. Open: draft that comparison section.
+
+**Threat note: provider loading from `AssemblyPath` (2026-12-09 review, Ring 2).** A provider named in configuration
+is loaded as a DLL from a path that configuration supplies, so whoever can write that configuration can run code in
+the process. Without an `AssemblySha256` pin, `DbProviderLoader` only logs a warning and loads the file. Mitigations:
+pin the hash (SAFE-004 warns when it is missing), keep the path under the deployment's control, and treat the
+configuration source as trusted. The unpinned-warning behaviour is pinned by `DbProviderLoaderUnpinnedWarningTests`.

@@ -103,11 +103,4 @@ public class DatabaseContextConfigurationTests
         Assert.Equal(ReadWriteMode.ReadWrite, config.ReadWriteMode);
     }
 
-    [Fact]
-    public void ImplementsIDatabaseContextConfiguration()
-    {
-        var config = new DatabaseContextConfiguration();
-
-        Assert.IsAssignableFrom<IDatabaseContextConfiguration>(config);
-    }
 }

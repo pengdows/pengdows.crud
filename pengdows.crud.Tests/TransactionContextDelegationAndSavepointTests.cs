@@ -51,24 +51,22 @@ public class TransactionContextDelegationAndSavepointTests
     // =========================================================================
 
     [Fact]
-    public void TransactionContext_CloseAndDisposeConnection_NonMatchingConn_DelegatesToContext()
+    public async Task TransactionContext_CloseAndDisposeConnection_NonMatchingConn_DelegatesToContext()
     {
-        // Covers line 519: _context.CloseAndDisposeConnection(conn)
-        // This path is only reached when conn != _connection (the transaction's pinned connection).
         using var ctx = new DatabaseContext(
             "Data Source=test;EmulatedProduct=Sqlite",
             new fakeDbFactory(SupportedDatabase.Sqlite));
 
         using var txn = ctx.BeginTransaction();
 
-        // Create a separate TrackedConnection that is not the transaction's own connection.
+        // A separate, opened connection that is not the transaction's own.
         var separateConn = new fakeDbConnection();
         using var tracked = new TrackedConnection(separateConn);
+        await tracked.OpenAsync();
 
-        // Calling CloseAndDisposeConnection on the TransactionContext with a different connection
-        // must delegate to the parent context (not return early).
         ((IDatabaseContext)txn).CloseAndDisposeConnection(tracked);
 
+        Assert.Equal(ConnectionState.Closed, separateConn.State);
         txn.Rollback();
     }
 
@@ -139,38 +137,31 @@ public class TransactionContextDelegationAndSavepointTests
     [Fact]
     public void TrackedConnection_Dispose_OpenConnection_WithWarningLogger_LogsWarning()
     {
-        // To cover line 460 (_logger.LogWarning in DisposeConnectionSync), the logger
-        // must have Warning enabled. The default NullLogger always returns false for
-        // IsEnabled, so line 460 is never reached in existing tests.
-        // Using a real LoggerFactory with Warning level ensures IsEnabled returns true.
-        using var loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Warning));
-        var logger = loggerFactory.CreateLogger<TrackedConnection>();
+        var logger = new CapturingLogger();
 
         var conn = new fakeDbConnection();
-        using var tracked = new TrackedConnection(conn, "warn-test", logger);
-        tracked.Open(); // state = Open
+        var tracked = new TrackedConnection(conn, "warn-test", logger);
+        tracked.Open();
 
-        // Dispose WITHOUT closing first → triggers DisposeConnectionSync → line 460
+        // Dispose without closing first is the path that logs a warning.
         tracked.Dispose();
 
-        Assert.True(tracked.WasOpened);
+        Assert.Contains(LogLevel.Warning, logger.Levels);
     }
 
     [Fact]
     public async Task TrackedConnection_DisposeAsync_OpenConnection_WithWarningLogger_LogsWarning()
     {
-        // Covers line 501 (_logger.LogWarning in DisposeConnectionAsyncCore).
-        using var loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Warning));
-        var logger = loggerFactory.CreateLogger<TrackedConnection>();
+        var logger = new CapturingLogger();
 
         var conn = new fakeDbConnection();
         var tracked = new TrackedConnection(conn, "warn-async-test", logger);
-        await tracked.OpenAsync(); // state = Open
+        await tracked.OpenAsync();
 
-        // DisposeAsync WITHOUT closing first → triggers DisposeConnectionAsyncCore → line 501
+        // DisposeAsync without closing first is the path that logs a warning.
         await tracked.DisposeAsync();
 
-        Assert.True(tracked.WasOpened);
+        Assert.Contains(LogLevel.Warning, logger.Levels);
     }
 
     // =========================================================================
@@ -180,44 +171,43 @@ public class TransactionContextDelegationAndSavepointTests
     [Fact]
     public void TrackedConnection_Open_WithDebugLogger_LogsDebug()
     {
-        // To cover line 262 (_logger.LogDebug in Open()), need debug logger enabled.
-        using var loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace));
-        var logger = loggerFactory.CreateLogger<TrackedConnection>();
+        var logger = new CapturingLogger();
 
         var conn = new fakeDbConnection();
-        using var tracked = new TrackedConnection(conn, "debug-open", logger);
+        var tracked = new TrackedConnection(conn, "debug-open", logger);
         tracked.Open();
         tracked.Close();
 
-        Assert.True(tracked.WasOpened);
+        Assert.Contains(LogLevel.Debug, logger.Levels);
     }
 
     [Fact]
     public async Task TrackedConnection_OpenAsync_WithDebugLogger_LogsDebug()
     {
-        // Covers line 373 (_logger.LogDebug in OpenAsync()).
-        using var loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace));
-        var logger = loggerFactory.CreateLogger<TrackedConnection>();
+        var logger = new CapturingLogger();
 
         var conn = new fakeDbConnection();
-        await using var tracked = new TrackedConnection(conn, "debug-open-async", logger);
+        var tracked = new TrackedConnection(conn, "debug-open-async", logger);
         await tracked.OpenAsync();
         tracked.Close();
 
-        Assert.True(tracked.WasOpened);
+        Assert.Contains(LogLevel.Debug, logger.Levels);
     }
 
-    [Fact]
-    public async Task TrackedConnection_DisposeAsync_WithDebugLogger_LogsDebug()
+}
+
+
+internal sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger<pengdows.crud.wrappers.TrackedConnection>
+{
+    public System.Collections.Generic.List<Microsoft.Extensions.Logging.LogLevel> Levels { get; } = new();
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+    public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+        TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
-        // Covers line 387 (_logger.LogDebug in DisposeManagedAsync()).
-        using var loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace));
-        var logger = loggerFactory.CreateLogger<TrackedConnection>();
-
-        var conn = new fakeDbConnection();
-        var tracked = new TrackedConnection(conn, "debug-dispose-async", logger);
-        await tracked.DisposeAsync();
-
-        // No assertion needed — just verifying no exception and line 387 is covered.
+        Levels.Add(logLevel);
     }
 }

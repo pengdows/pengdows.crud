@@ -203,6 +203,7 @@ public class AuditFieldDateTimeOffsetTests : SqlLiteContextTestBase
         // Assert
         Assert.True(entity.CreatedOn > DateTime.MinValue);
         Assert.True(entity.LastUpdatedOn > DateTime.MinValue);
+        Assert.Equal(DateTimeKind.Utc, entity.LastUpdatedOn.Kind);
     }
 
     #endregion

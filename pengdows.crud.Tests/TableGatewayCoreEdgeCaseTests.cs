@@ -26,6 +26,41 @@ public class TableGatewayCoreEdgeCaseTests : SqlLiteContextTestBase
     // Entity types
     // ──────────────────────────────────────────────────────────────────────────
 
+    [Fact]
+    public async Task CreateAsync_CancellationToken_PrefetchSequencePlan_NonWritableId_PopulatesIdFromSequence()
+    {
+        var factory = ((DatabaseContext)Context).Factory;
+        var dialect = new TestDialect(factory) { Plan = GeneratedKeyPlan.PrefetchSequence };
+        var customContext = new DatabaseContext(Context.ConnectionString, factory, TypeMap, dialect);
+
+        TypeMap.Register<PrefetchNonWritableEntity>();
+        var gateway = new TableGateway<PrefetchNonWritableEntity, int>(customContext);
+
+        var tracked = customContext.GetConnection(ExecutionType.Write, false);
+        var conn = (fakeDbConnection)((IInternalConnectionWrapper)tracked).UnderlyingConnection;
+        conn.EnableDataPersistence = false;
+        conn.EmulatedProduct = SupportedDatabase.Unknown;
+        conn.EnqueueScalarResult(789);
+
+        var entity = new PrefetchNonWritableEntity { Name = "prefetch" };
+        using var cts = new CancellationTokenSource();
+        var result = await gateway.CreateAsync(entity, null, cts.Token);
+
+        Assert.True(result);
+        Assert.Equal(789, entity.Id);
+    }
+
+    [Table("prefetch_nonwritable")]
+    private sealed class PrefetchNonWritableEntity
+    {
+        [Id(false)]
+        [Column("id", DbType.Int32)]
+        public int Id { get; set; }
+
+        [Column("name", DbType.String)]
+        public string Name { get; set; } = string.Empty;
+    }
+
     [Table("ct_sequence_entity")]
     private sealed class SequenceEntity
     {
@@ -73,10 +108,8 @@ public class TableGatewayCoreEdgeCaseTests : SqlLiteContextTestBase
     // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task CreateAsync_CancellationToken_PrefetchSequencePlan_PopulatesId()
+    public async Task CreateAsync_CancellationToken_PrefetchSequencePlan_WritableId_KeepsCallerValue()
     {
-        // Replicates GeneratedKeyPlanTests.CreateAsync_UsesPrefetchSequencePlan but
-        // calls the CancellationToken overload to cover lines 226-234.
         var factory = ((DatabaseContext)Context).Factory;
         var dialect = new TestDialect(factory) { Plan = GeneratedKeyPlan.PrefetchSequence };
         var customContext = new DatabaseContext(Context.ConnectionString, factory, TypeMap, dialect);
@@ -89,15 +122,13 @@ public class TableGatewayCoreEdgeCaseTests : SqlLiteContextTestBase
         conn.EnableDataPersistence = false;
         conn.EmulatedProduct = SupportedDatabase.Unknown;
 
-        // Sequence query returns the next value
-        conn.EnqueueReaderResult(new[] { new Dictionary<string, object?> { ["Value"] = 789 } });
-        // Insert query returns 1 row affected
-        conn.EnqueueReaderResult(new List<Dictionary<string, object?>>());
-
+        // [Id(true)] is client-writable: the caller supplies the key, so no sequence is consulted and the value is kept.
+        var entity = new SequenceEntity { Id = 42, Name = "ct-test" };
         using var cts = new CancellationTokenSource();
-        var result = await gateway.CreateAsync(new SequenceEntity { Name = "ct-test" }, null, cts.Token);
+        var result = await gateway.CreateAsync(entity, null, cts.Token);
 
         Assert.True(result);
+        Assert.Equal(42, entity.Id);
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -107,8 +138,6 @@ public class TableGatewayCoreEdgeCaseTests : SqlLiteContextTestBase
     [Fact]
     public async Task CreateAsync_CancellationToken_CorrelationTokenPlan_PopulatesId()
     {
-        // Replicates GeneratedKeyPlanTests.CreateAsync_UsesCorrelationTokenPlan but
-        // calls the CancellationToken overload to cover lines 264-293.
         var factory = ((DatabaseContext)Context).Factory;
         var dialect = new TestDialect(factory) { Plan = GeneratedKeyPlan.CorrelationToken };
         var customContext = new DatabaseContext(Context.ConnectionString, factory, TypeMap, dialect);
@@ -120,14 +149,13 @@ public class TableGatewayCoreEdgeCaseTests : SqlLiteContextTestBase
         var conn = (fakeDbConnection)((IInternalConnectionWrapper)tracked).UnderlyingConnection;
         conn.EnableDataPersistence = false;
         conn.EmulatedProduct = SupportedDatabase.Unknown;
-
-        // Correlation token lookup returns the generated ID
         conn.EnqueueReaderResult(new[] { new Dictionary<string, object?> { ["Value"] = 456 } });
 
+        var entity = new CorrelationEntity { Name = "ct-correlation-test" };
         using var cts = new CancellationTokenSource();
-        var result = await gateway.CreateAsync(
-            new CorrelationEntity { Name = "ct-correlation-test" }, null, cts.Token);
+        var result = await gateway.CreateAsync(entity, null, cts.Token);
 
         Assert.True(result);
+        Assert.Equal(456, entity.Id);
     }
 }

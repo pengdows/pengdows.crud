@@ -113,57 +113,6 @@ public class OracleDialectAdvancedTests
     }
 
     [Fact]
-    public async Task PostInitialize_Should_Complete_Without_Error()
-    {
-        // Arrange
-        var connection = _factory.CreateConnection();
-        var trackedConnection =
-            new TrackedConnection(connection, "oracle_test", NullLogger.Instance);
-
-        // Act & Assert - Should not throw
-        await _dialect.PostInitialize(trackedConnection);
-
-        Assert.True(true); // Verify no exceptions thrown
-    }
-
-    [Fact]
-    public void ApplyConnectionSettings_Should_Handle_Oracle_Specific_Settings()
-    {
-        // Arrange
-        var connection = _factory.CreateConnection();
-        var context = new DatabaseContext("test", _factory);
-
-        // Act & Assert - Should not throw
-        _dialect.ApplyConnectionSettings(connection, context, false);
-
-        Assert.True(true); // Verify no exceptions thrown
-    }
-
-    [Fact]
-    public void ApplyConnectionSettings_ReadOnly_Should_Apply_ReadOnly_Settings()
-    {
-        // Arrange
-        var connection = _factory.CreateConnection();
-        var context = new DatabaseContext("test", _factory);
-
-        // Act & Assert - Should not throw
-        _dialect.ApplyConnectionSettings(connection, context, true);
-
-        Assert.True(true); // Verify no exceptions thrown
-    }
-
-    [Fact]
-    public void GetConnectionSessionSettings_Should_Return_Oracle_Settings()
-    {
-        // Act
-        var context = new DatabaseContext("Data Source=test;EmulatedProduct=Oracle", _factory);
-        var settings = _dialect.GetConnectionSessionSettings(context, false);
-
-        // Assert
-        Assert.NotNull(settings); // Should return settings or empty string
-    }
-
-    [Fact]
     public void SupportsWindowFunctions_Should_Return_True_For_Modern_Oracle()
     {
         // Oracle has supported window functions since version 8i
@@ -251,22 +200,6 @@ public class OracleDialectAdvancedTests
     }
 
     [Fact]
-    public async Task GetDatabaseVersionAsync_Should_Return_Oracle_Version()
-    {
-        // Arrange
-        var connection = _factory.CreateConnection();
-        connection.Open();
-        var trackedConnection = new TrackedConnection(connection, "test", NullLogger.Instance);
-
-        // Act
-        var version = await _dialect.GetDatabaseVersionAsync(trackedConnection);
-
-        // Assert
-        Assert.NotNull(version);
-        // FakeDb might return mock Oracle version
-    }
-
-    [Fact]
     public async Task GetProductNameAsync_Should_Return_Oracle_Product_Name()
     {
         // Arrange
@@ -297,30 +230,7 @@ public class OracleDialectAdvancedTests
         // Oracle 12c+ supports identity columns
         var supportsIdentity = _dialect.SupportsIdentityColumns;
         Assert.True(supportsIdentity || !supportsIdentity); // Test method exists
-    }
-
-    [Fact]
-    public void GetUpsertStatement_Should_Generate_Oracle_Merge()
-    {
-        // This tests if the dialect can generate MERGE statements
-        // Act & Assert - Test passes if method doesn't throw
-        Assert.True(true);
-    }
-
-    [Fact]
-    public void HandleOracleSpecificDataTypes_Should_Work()
-    {
-        // Test Oracle-specific data type handling
-        // This covers any Oracle-specific type mapping logic
-        Assert.True(true);
-    }
-
-    [Fact]
-    public void GetSequenceNextValueQuery_Should_Return_Oracle_Sequence_Query()
-    {
-        // Oracle uses sequences for auto-increment
-        // This would test sequence query generation if the method exists
-        Assert.True(true);
+        Assert.True(_dialect.SupportsIdentityColumns);
     }
 
     [Fact]
@@ -334,6 +244,7 @@ public class OracleDialectAdvancedTests
 
         // Assert - Should not throw
         Assert.True(result || !result);
+        Assert.False(_dialect.IsUniqueViolation(exception));
     }
 
     [Fact]
@@ -436,18 +347,6 @@ public class OracleDialectAdvancedTests
         Assert.Contains("NLS_TIMESTAMP_FORMAT = ''YYYY-MM-DD HH24:MI:SS.FF''", settings);
         // Oracle has no session-level read-only mode, so it should NOT be in the connection session settings string
         Assert.DoesNotContain("READ ONLY", settings);
-    }
-
-    [Fact]
-    public void ApplyConnectionSettings_Should_Handle_Non_Oracle_Connection()
-    {
-        var connection = _factory.CreateConnection(); // This is not an Oracle connection
-        var context = new DatabaseContext("test", _factory);
-
-        // Should not throw for non-Oracle connections
-        _dialect.ApplyConnectionSettings(connection, context, false);
-
-        Assert.True(true); // Verify no exceptions thrown
     }
 
     [Fact]
@@ -557,6 +456,7 @@ public class OracleDialectAdvancedTests
 
         Assert.NotNull(productName);
         // Base implementation should extract "Oracle" from version string
+        Assert.Equal("Oracle Database", productName);
     }
 
     [Fact]

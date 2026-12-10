@@ -46,7 +46,13 @@ public sealed class SqlContainerLockReleaseTests
     [Fact]
     public async Task ReleaseLockBestEffort_NullOrNoOpLocker_DoesNothing()
     {
-        await SqlContainer.ReleaseLockBestEffortAsync(null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, "gate");
-        await SqlContainer.ReleaseLockBestEffortAsync(NoOpAsyncLocker.Instance, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, "gate");
+        var logs = new ListLoggerProvider();
+        using var loggerFactory = new LoggerFactory(new[] { logs });
+        var logger = loggerFactory.CreateLogger("test");
+
+        await SqlContainer.ReleaseLockBestEffortAsync(null, logger, "gate");
+        await SqlContainer.ReleaseLockBestEffortAsync(NoOpAsyncLocker.Instance, logger, "gate");
+
+        Assert.Empty(logs.Entries);
     }
 }

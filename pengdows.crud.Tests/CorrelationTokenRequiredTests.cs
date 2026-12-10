@@ -69,6 +69,13 @@ public sealed class CorrelationTokenRequiredTests
         var gateway = new TableGateway<ClientId, long>(context);
 
         Assert.True(await gateway.CreateAsync(new ClientId { Id = 7, Name = "w" }));
+
+        var values = factory.CreatedConnections
+            .SelectMany(c => c.ExecutedNonQueryCommands.Concat(c.ExecutedReaderCommands))
+            .SelectMany(c => c.Parameters)
+            .Select(p => p.Value)
+            .ToList();
+        Assert.Contains(values, v => v is 7 or 7L);
     }
 
     [Table("generated_only")]

@@ -256,6 +256,7 @@ public class RefactoringDuplicationTests
         var result = StandardConnectionStrategy.ReleaseNonPersistentConnectionAsync(tracked, tracked);
         Assert.True(result.IsCompletedSuccessfully);
         await result;
+        Assert.False(tracked.IsDisposed);
     }
 
     [Fact]

@@ -49,13 +49,6 @@ public class TemplateInitializationExceptionTests
         Assert.Same(inner, ex.InnerException);
     }
 
-    [Fact]
-    public void TemplateInitializationException_IsException()
-    {
-        var ex = new TemplateInitializationException("test");
-        Assert.IsAssignableFrom<Exception>(ex);
-    }
-
     // ── RetrieveAsync fallback covers list.Count > 2 ────────────────────────
 
     [Fact]

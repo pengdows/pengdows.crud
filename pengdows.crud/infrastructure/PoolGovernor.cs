@@ -935,12 +935,13 @@ internal sealed class PoolGovernor : IDisposable
         var inUse = HoldersOf(Interlocked.Add(ref _holdState, HolderOne));
         UpdatePeak(ref _peakInUse, inUse);
         Interlocked.Increment(ref _totalAcquired);
-        _leaseMetrics?.ConnectionOpened();
+        var token = new PoolSlot.PoolSlotToken(this, waitStart, acquiredAt, releaseWriterTurnstileInterestOnRelease);
+        _leaseMetrics?.ConnectionOpened(token, acquiredAt);
         _onLeaseAcquired?.Invoke();
-        return new PoolSlot(new PoolSlot.PoolSlotToken(this, waitStart, acquiredAt, releaseWriterTurnstileInterestOnRelease));
+        return new PoolSlot(token);
     }
 
-    internal void ReleaseToken(long waitStart, long acquiredAt, bool releaseWriterTurnstileInterest)
+    internal void ReleaseToken(PoolSlot.PoolSlotToken lease, long waitStart, long acquiredAt, bool releaseWriterTurnstileInterest)
     {
         RecordWaitAndHold(waitStart, acquiredAt);
 
@@ -969,9 +970,6 @@ internal sealed class PoolGovernor : IDisposable
             TestOnlyBeforeInUseDecrement?.Invoke();
             #endif
             Interlocked.Increment(ref _totalReleased);
-            _leaseMetrics?.ConnectionClosed(acquiredAt > 0
-                ? MetricsCollector.ToMilliseconds(_timeProvider.GetTimestamp() - acquiredAt)
-                : 0d);
         }
         finally
         {
@@ -988,6 +986,12 @@ internal sealed class PoolGovernor : IDisposable
                     waiting.TrySetResult(true);
                 }
             }
+
+            // Last, so a metrics fault cannot skip the hold decrement above. Recorded even when the release threw,
+            // so a failed release never leaves its lease counted as live.
+            _leaseMetrics?.ConnectionClosed(lease, acquiredAt > 0
+                ? MetricsCollector.ToMilliseconds(_timeProvider.GetTimestamp() - acquiredAt)
+                : 0d);
         }
     }
 

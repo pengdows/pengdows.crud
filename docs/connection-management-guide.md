@@ -55,6 +55,24 @@ Use the lowest number (closest to Standard) possible for best results. Best, wil
   transaction waits for it.
 * Used automatically for isolated in-memory SQLite/DuckDB where each `:memory:` connection would otherwise create its own database (see Connection Pooling).
 
+### Which mode fits which database
+
+What each `DbMode` does depends on the database family, because each dialect coerces the requested mode (see `CoerceConnectionMode`). "Coerced" means the context uses a different mode and logs a warning when the mode was requested explicitly, or an Information message when `DbMode.Best` picked the mode automatically. "Warns" means the context logs a `ModeMismatch` warning at startup and keeps the requested mode. "Silent" means it keeps the mode with no log entry.
+
+| Database family | `DbMode.Best` resolves to | `PreventDatabaseUnload` | `SingleWriter` | `SingleConnection` |
+|---|---|---|---|---|
+| SQL Server LocalDB | `PreventDatabaseUnload` | Honored | Coerced to `PreventDatabaseUnload` | Coerced to `PreventDatabaseUnload` |
+| SQL Server (non-LocalDB), PostgreSQL, MySQL/MariaDB, Oracle and other client-server engines | `Standard` | Honored (silent; no warning) | Honored; warns | Honored; warns |
+| Firebird, Db2 LUW | `PreventDatabaseUnload` | Honored (silent; intended here) | Honored; warns | Honored; warns |
+| SQLite file, DuckDB, Access, pengdows.flatfile | `SingleWriter` | Coerced to `SingleWriter` | Honored | Honored |
+| SQLite or DuckDB isolated `:memory:` | `SingleConnection` | Forced to `SingleConnection` | Forced to `SingleConnection` | Honored |
+
+Rules of thumb:
+
+* `PreventDatabaseUnload` is meaningful only for a server that unloads when idle (LocalDB, Firebird, Db2 LUW). On other client-server engines it is accepted without a warning, so check the table before setting it.
+* `SingleConnection` serializes every operation through one connection. Use it only for isolated in-memory databases, tests and scratch data. On a client-server engine it is accepted and logged as a warning, not refused.
+* If you need a configuration refused rather than warned about, check the mode against this table in your own startup code.
+
 ## Best Practices
 
 * **Use Standard in production** for scalability and correctness.

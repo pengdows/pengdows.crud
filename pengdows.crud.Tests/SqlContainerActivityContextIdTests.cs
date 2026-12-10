@@ -13,7 +13,7 @@ namespace pengdows.crud.Tests;
 // db.client.operation.duration histogram from these Activities. To do that safely
 // under concurrent test execution (many unrelated tests create Activities on the
 // same process-wide ActivitySource("pengdows.crud")), the observer must be able to
-// tell which Activities belong to which tracked IDatabaseContext. This tag is the
+// tell which Activities belong to which tracked DatabaseContext. This tag is the
 // mechanism: it lets a listener filter to only the contexts it is tracking.
 public class SqlContainerActivityContextIdTests
 {

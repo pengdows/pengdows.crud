@@ -76,13 +76,4 @@ public class WeirdTypeAttributesTests
         Assert.Equal("USD", attr.CurrencyCode);
     }
 
-    [Fact]
-    public void MarkerAttributes_ConstructSuccessfully()
-    {
-        Assert.NotNull(new ConcurrencyTokenAttribute());
-        Assert.NotNull(new CaseInsensitiveAttribute());
-        Assert.NotNull(new AsStringAttribute());
-        Assert.NotNull(new AllowZeroDateAttribute());
-        Assert.NotNull(new CaseFoldOnReadAttribute());
-    }
 }

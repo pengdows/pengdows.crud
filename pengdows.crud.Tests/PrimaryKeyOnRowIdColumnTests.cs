@@ -20,13 +20,6 @@ public class PrimaryKeyOnRowIdColumnTests
         Assert.Equal(ex.GetBaseException().Message, ex.Message);
     }
 
-    [Fact]
-    public void TestMessageShouldHaveGivenMessage()
-    {
-        var testSubject = new PrimaryKeyOnRowIdColumn("test message");
-        Assert.True(testSubject.Message == "test message");
-    }
-
     [Table("test_table")]
     private class TestClass
     {

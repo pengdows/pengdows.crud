@@ -31,5 +31,6 @@ public class IDataSourceInformationTests
             DataSourceInformation.Create(tracked, SqliteFactory.Instance, NullLoggerFactory.Instance);
 
         Assert.NotNull(info.ParsedVersion);
+        Assert.Equal(3, info.ParsedVersion!.Major);
     }
 }

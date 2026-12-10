@@ -105,6 +105,9 @@ public class EnforceUniqueConnectionStringTests
 
         using var first = new DatabaseContext(BuildConfig(connectionString, enforce: false), factory);
         using var second = new DatabaseContext(BuildConfig(connectionString, enforce: false), factory);
+
+        Assert.Equal(SupportedDatabase.Sqlite, first.Product);
+        Assert.Equal(SupportedDatabase.Sqlite, second.Product);
     }
 
     // CORE-026: on a governor drain timeout during disposal, DisposeManaged() proceeded
@@ -149,6 +152,8 @@ public class EnforceUniqueConnectionStringTests
         first.Dispose();
 
         using var second = new DatabaseContext(BuildConfig(connectionString, enforce: true), factory);
+
+        Assert.Equal(SupportedDatabase.Sqlite, second.Product);
     }
 
     [Fact]
@@ -162,6 +167,9 @@ public class EnforceUniqueConnectionStringTests
         using var second = new DatabaseContext(
             BuildConfig($"Data Source=enforce-test-4b;EmulatedProduct={SupportedDatabase.Sqlite}", enforce: true),
             factory);
+
+        Assert.Equal(SupportedDatabase.Sqlite, first.Product);
+        Assert.Equal(SupportedDatabase.Sqlite, second.Product);
     }
 
     [Fact]
@@ -366,6 +374,9 @@ public class EnforceUniqueConnectionStringTests
 
         using var tenantA = new DatabaseContext(BuildConfig(tenantAConnectionString, enforce: true), factory);
         using var tenantB = new DatabaseContext(BuildConfig(tenantBConnectionString, enforce: true), factory);
+
+        Assert.Equal(SupportedDatabase.Sqlite, tenantA.Product);
+        Assert.Equal(SupportedDatabase.Sqlite, tenantB.Product);
     }
 
     [Fact]
@@ -417,8 +428,13 @@ public class EnforceUniqueConnectionStringTests
 
         using var first = new DatabaseContext(BuildConfig(connectionString, enforce: false), factory);
 
-        using var second = new DatabaseContext(BuildConfig(connectionString, enforce: false), factory,
-            new ThrowingLoggerFactory());
+        var ex = Record.Exception(() =>
+        {
+            using var second = new DatabaseContext(BuildConfig(connectionString, enforce: false), factory,
+                new ThrowingLoggerFactory());
+        });
+
+        Assert.Null(ex);
     }
 
     private sealed class ThrowingLoggerFactory : ILoggerFactory

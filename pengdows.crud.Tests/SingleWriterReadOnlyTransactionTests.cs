@@ -45,17 +45,17 @@ public class SingleWriterReadOnlyTransactionTests
             cs => cs.Contains("Mode=ReadOnly", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
-    public async Task ReadWriteTransaction_UsesWriterConnection()
-    {
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var ctx = CreateContext(factory);
-
-        await using (ctx.BeginTransaction(executionType: ExecutionType.Write))
+        [Fact]
+        public async Task ReadWriteTransaction_UsesWriterConnection()
         {
-        }
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var ctx = CreateContext(factory);
 
-        Assert.True(factory.CreatedConnections.Count >= 1);
-        var writerConnection = factory.CreatedConnections.Last();
-    }
+            await using (ctx.BeginTransaction(executionType: ExecutionType.Write))
+            {
+            }
+
+            Assert.True(factory.CreatedConnections.Count >= 1);
+            var writerConnection = factory.CreatedConnections.Last();
+        }
 }

@@ -9,6 +9,41 @@ A release is not complete without an entry here: `DocumentationConsistencyTests`
 `Directory.Build.props` has no heading, and the release workflow uses the version's section as the GitHub release
 notes.
 
+## [2.0.7] - unreleased
+
+Binary compatible with 2.0.6: the four members below are added to `ISqlDialect` as default interface members, so
+existing implementers (and the packages that consume them) keep compiling and get the portable fallbacks.
+
+### Added
+- `ISqlDialect` now publicly exposes the SQL fragments that consumers build hand-written SQL from. They were internal
+  (`IInternalSqlDialect`) in 2.0.5 and 2.0.6, which left consumers such as pengdows.hangfire unable to compile against
+  the public package:
+  - `CurrentUtcTimestampExpression`: the server's current UTC timestamp expression (e.g. `SYSUTCDATETIME()`).
+  - `SelectWithoutTableSuffix`: the suffix a table-less `SELECT` needs (e.g. `" FROM DUAL"` on Oracle).
+  - `SkipLockedClause`: the `SKIP LOCKED` clause for a locking read (PostgreSQL: `" FOR UPDATE SKIP LOCKED"`).
+  - `SkipLockedTableHint`: the skip-locked table hint (SQL Server: `" WITH (UPDLOCK, READPAST, ROWLOCK)"`).
+
+### Changed
+- `StrictConsistency` on Oracle now throws `TransactionModeNotSupportedException`. It used to run as Serializable, but
+  Oracle's Serializable is snapshot isolation, which does not meet the profile's guarantee. Use `Serializable` only where
+  it is enforced, or a different profile.
+- `LongLivedConnections` now also counts a lease that is still held past `LongConnectionThreshold`. It used to count a
+  long-lived lease only once it was released.
+
+### Fixed
+- A release that fails after its permit is returned still records the lease as closed. Before, the lease stayed counted
+  as open, and as long-lived once it outlived the threshold, for the life of the collector.
+- A metrics snapshot taken while a lease closes no longer counts that lease twice (as released and as live).
+- A live lease's age is measured on the same clock as the snapshot. A governor with an injected `TimeProvider` could make
+  leases look long-lived.
+
+### Deprecated
+- `IDatabaseContext` is marked `[Obsolete]` as a warning (not an error). It is renamed to `IExecutionContext` in 3.0 and
+  removed there. Consumers with `TreatWarningsAsErrors` see CS0618 on every use until they migrate.
+- The `ISqlDialect` SQL-fragment members above are public for pengdows.hangfire, which builds its own SQL from them. The
+  reason is recorded here, not in `PublicAPI.Unshipped.txt`, because the Roslyn public API analyzer rejects comments in
+  that file (RS0017).
+
 ## [2.0.6] - unreleased
 
 Binary compatible with 2.0.5 (package validation against 2.0.5 for `pengdows.crud`, `pengdows.crud.abstractions`

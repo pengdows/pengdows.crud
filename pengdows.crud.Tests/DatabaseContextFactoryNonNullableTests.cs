@@ -83,6 +83,7 @@ public class DatabaseContextFactoryNonNullableTests
 
         using var sc = ctx.CreateSqlContainer("SELECT 1");
         Assert.NotNull(sc);
+        Assert.Equal("SELECT 1", sc.Query.ToString());
     }
 
     [Fact]
@@ -105,6 +106,7 @@ public class DatabaseContextFactoryNonNullableTests
             "Data Source=:memory:;EmulatedProduct=Sqlite", factory);
 
         Assert.NotNull(ctx.DataSourceInfo);
+        Assert.Equal(SupportedDatabase.Sqlite, ctx.Product);
     }
 
     [Fact]

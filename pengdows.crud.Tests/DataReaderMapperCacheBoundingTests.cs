@@ -126,21 +126,6 @@ public class DataReaderMapperCacheBoundingTests
         throw new InvalidOperationException("Could not find a hash collision within the search budget.");
     }
 
-    [Fact]
-    public void PlanCache_HasClearMethod()
-    {
-        // Verify the cache exposes a Clear method for controlled resets
-        var planCacheField =
-            typeof(DataReaderMapper).GetField("_planCache", BindingFlags.Static | BindingFlags.NonPublic);
-        Assert.NotNull(planCacheField);
-
-        var planCache = planCacheField!.GetValue(null);
-        Assert.NotNull(planCache);
-
-        var clearMethod = planCache!.GetType().GetMethod("Clear");
-        Assert.NotNull(clearMethod);
-    }
-
     private static int GetPlanCacheCount()
     {
         var cacheField = typeof(DataReaderMapper).GetField("_planCache", BindingFlags.Static | BindingFlags.NonPublic);

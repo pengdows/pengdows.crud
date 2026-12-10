@@ -142,9 +142,14 @@ public class AsyncConnectionAcquisitionTests
 
         var pendingTask = ctx.BeginTransactionAsync(executionType: ExecutionType.Write).AsTask();
 
+        // The call returned without blocking, and it is queued behind the held slot.
+        Assert.False(pendingTask.IsCompleted);
+
         await txn1.DisposeAsync();
 
         var txn2 = await pendingTask;
+        Assert.False(txn2.IsCompleted);
         await txn2.DisposeAsync();
+        Assert.True(txn2.IsCompleted);
     }
 }

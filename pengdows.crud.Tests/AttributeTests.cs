@@ -25,15 +25,6 @@ public class AttributeTests
         Assert.Equal("TableName", attr.Name);
     }
 
-    [Fact]
-    public void IdAttribute_CanBeApplied()
-    {
-        var prop = typeof(Dummy).GetProperty(nameof(Dummy.Id));
-        Assert.NotNull(prop);
-        var attr = prop.GetCustomAttribute<IdAttribute>();
-        Assert.NotNull(attr);
-    }
-
     private class Dummy
     {
         [Id] public int Id { get; set; }

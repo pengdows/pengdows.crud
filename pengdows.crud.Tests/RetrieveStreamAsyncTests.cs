@@ -46,6 +46,7 @@ public class RetrieveStreamAsyncTests
 
         // Assert - streaming completed successfully
         Assert.NotNull(results);
+        Assert.Empty(results);
     }
 
     [Fact]
@@ -127,32 +128,7 @@ public class RetrieveStreamAsyncTests
 
         // Assert - fakeDb returns empty, but method works correctly
         Assert.True(count >= 0);
-    }
-
-    [Fact]
-    public async Task RetrieveStreamAsync_EarlyBreak_StopsEnumerationEarly()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        // Use only 10 IDs to stay within SQLite's parameter limits
-        var ids = Enumerable.Range(1, 10).ToArray();
-
-        // Act - Break after processing only 5 items
-        var processedCount = 0;
-        await foreach (var entity in helper.RetrieveStreamAsync(ids))
-        {
-            processedCount++;
-            if (processedCount >= 5)
-            {
-                break;
-            }
-        }
-
-        // Assert - Should stop early
-        Assert.True(processedCount <= 5, "Should stop early when breaking from loop");
+        Assert.Equal(0, count);
     }
 
     [Fact]
@@ -184,28 +160,6 @@ public class RetrieveStreamAsyncTests
     }
 
     [Fact]
-    public async Task RetrieveStreamAsync_WithCustomContext_UsesProvidedContext()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context1 = new DatabaseContext("Data Source=:memory:", factory);
-        await using var context2 = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context1);
-
-        var ids = new[] { 1, 2 };
-
-        // Act - Use different context
-        var count = 0;
-        await foreach (var entity in helper.RetrieveStreamAsync(ids, context2))
-        {
-            count++;
-        }
-
-        // Assert - Should complete successfully with custom context
-        Assert.True(count >= 0);
-    }
-
-    [Fact]
     public async Task RetrieveStreamAsync_DisposesReaderAfterFullEnumeration()
     {
         // Arrange
@@ -229,6 +183,7 @@ public class RetrieveStreamAsyncTests
         }
 
         Assert.True(count >= 0); // Should work, proving previous reader was disposed
+        Assert.Equal(0, count);
     }
 
     [Fact]
@@ -260,53 +215,7 @@ public class RetrieveStreamAsyncTests
         }
 
         Assert.NotNull(results); // Should work
-    }
-
-    [Fact]
-    public async Task RetrieveStreamAsync_WithLargeIdList_StreamsEfficiently()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        // Use 20 IDs to stay within SQLite limits while still testing streaming behavior
-        var ids = Enumerable.Range(1, 20).ToArray();
-
-        // Act - Process only first 10
-        var results = new List<TestEntity>();
-        await foreach (var entity in helper.RetrieveStreamAsync(ids))
-        {
-            results.Add(entity);
-            if (results.Count >= 10)
-            {
-                break;
-            }
-        }
-
-        // Assert
-        Assert.True(results.Count <= 10, "Should stop early without processing all IDs");
-    }
-
-    [Fact]
-    public async Task RetrieveStreamAsync_WithDefaultContext_UsesHelperContext()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        var ids = new[] { 1 };
-
-        // Act - Don't specify context (should use helper's default)
-        var count = 0;
-        await foreach (var entity in helper.RetrieveStreamAsync(ids))
-        {
-            count++;
-        }
-
-        // Assert
-        Assert.True(count >= 0); // Should complete successfully
+        Assert.Empty(results);
     }
 
     [Fact]
@@ -329,4 +238,99 @@ public class RetrieveStreamAsyncTests
         // Assert - All returned entities should be non-null
         Assert.All(results, entity => Assert.NotNull(entity));
     }
+
+        [Fact]
+        public async Task RetrieveStreamAsync_EarlyBreak_StopsEnumerationEarly()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            // Use only 10 IDs to stay within SQLite's parameter limits
+            var ids = Enumerable.Range(1, 10).ToArray();
+
+            // Act - Break after processing only 5 items
+            var processedCount = 0;
+            await foreach (var entity in helper.RetrieveStreamAsync(ids))
+            {
+                processedCount++;
+                if (processedCount >= 5)
+                {
+                    break;
+                }
+            }
+
+            // Assert - Should stop early
+            Assert.True(processedCount <= 5, "Should stop early when breaking from loop");
+        }
+
+        [Fact]
+        public async Task RetrieveStreamAsync_WithCustomContext_UsesProvidedContext()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context1 = new DatabaseContext("Data Source=:memory:", factory);
+            await using var context2 = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context1);
+
+            var ids = new[] { 1, 2 };
+
+            // Act - Use different context
+            var count = 0;
+            await foreach (var entity in helper.RetrieveStreamAsync(ids, context2))
+            {
+                count++;
+            }
+
+            // Assert - Should complete successfully with custom context
+            Assert.True(count >= 0);
+        }
+
+        [Fact]
+        public async Task RetrieveStreamAsync_WithDefaultContext_UsesHelperContext()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            var ids = new[] { 1 };
+
+            // Act - Don't specify context (should use helper's default)
+            var count = 0;
+            await foreach (var entity in helper.RetrieveStreamAsync(ids))
+            {
+                count++;
+            }
+
+            // Assert
+            Assert.True(count >= 0); // Should complete successfully
+        }
+
+        [Fact]
+        public async Task RetrieveStreamAsync_WithLargeIdList_StreamsEfficiently()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            // Use 20 IDs to stay within SQLite limits while still testing streaming behavior
+            var ids = Enumerable.Range(1, 20).ToArray();
+
+            // Act - Process only first 10
+            var results = new List<TestEntity>();
+            await foreach (var entity in helper.RetrieveStreamAsync(ids))
+            {
+                results.Add(entity);
+                if (results.Count >= 10)
+                {
+                    break;
+                }
+            }
+
+            // Assert
+            Assert.True(results.Count <= 10, "Should stop early without processing all IDs");
+        }
 }

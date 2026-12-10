@@ -24,12 +24,4 @@ public class CreatedOnAttributeTests
         Assert.True(usage.Inherited);
     }
 
-    [Fact]
-    public void CreatedAt_ShouldHave_CreatedOnAttribute()
-    {
-        var prop = typeof(TestTable).GetProperty("CreatedAt");
-
-        var attr = prop?.GetCustomAttribute<CreatedOnAttribute>();
-        Assert.NotNull(attr);
-    }
 }

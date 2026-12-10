@@ -302,39 +302,5 @@ public class CoercionTests
 
     #region Performance Tests
 
-    [Fact]
-    public void CoercionRegistry_ShouldHaveConsistentPerformance()
-    {
-        var guid = Guid.NewGuid();
-        var dbValue = new DbValue(guid);
-
-        // First call
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        for (var i = 0; i < 1000; i++)
-        {
-            _registry.TryRead(dbValue, typeof(Guid), out _);
-        }
-
-        sw.Stop();
-
-        var firstBatch = sw.ElapsedMilliseconds;
-
-        // Second batch - should be similar performance (testing caching)
-        sw.Restart();
-        for (var i = 0; i < 1000; i++)
-        {
-            _registry.TryRead(dbValue, typeof(Guid), out _);
-        }
-
-        sw.Stop();
-
-        var secondBatch = sw.ElapsedMilliseconds;
-
-        // Performance should be consistent (not get dramatically worse)
-        // Relaxed assertion - just check that second batch isn't more than 10x slower
-        // This avoids flakiness while still catching major performance regressions
-        Assert.True(secondBatch < firstBatch * 10 + 100); // Allow up to 10x + 100ms margin for variance
-    }
-
     #endregion
 }

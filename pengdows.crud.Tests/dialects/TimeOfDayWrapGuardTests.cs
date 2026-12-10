@@ -60,6 +60,8 @@ public sealed class TimeOfDayWrapGuardTests
         Assert.NotNull(dialect.CreateDbParameter("t", DbType.Time, TimeSpan.Zero));
         Assert.NotNull(dialect.CreateDbParameter("t", DbType.Time, new TimeSpan(0, 23, 59, 59).Add(TimeSpan.FromTicks(9_999_999))));
         Assert.NotNull(dialect.CreateDbParameter("t", DbType.Time, new TimeOnly(23, 59, 59)));
+        var p = dialect.CreateDbParameter("t", DbType.Time, TimeSpan.Zero);
+        Assert.False(p.Value is null or DBNull);
     }
 
     [Theory]
@@ -72,6 +74,8 @@ public sealed class TimeOfDayWrapGuardTests
     public void OtherDialects_AreUnchanged(SupportedDatabase database)
     {
         Assert.NotNull(Dialect(database).CreateDbParameter("t", DbType.Time, TimeSpan.FromHours(-1)));
+        var p = Dialect(database).CreateDbParameter("t", DbType.Time, TimeSpan.FromHours(-1));
+        Assert.False(p.Value is null or DBNull);
     }
 
     [Fact]

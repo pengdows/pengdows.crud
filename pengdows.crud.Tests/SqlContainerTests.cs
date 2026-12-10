@@ -637,7 +637,7 @@ public class SqlContainerTests : SqlLiteContextTestBase, IDisposable
     public async Task ExecuteReaderAsync_WithLoggingEnabled_LogsSqlExecution()
     {
         var mockLogger = new TestLogger();
-        mockLogger.SetLogLevel(LogLevel.Information); // Enable info logging
+        mockLogger.SetLogLevel(LogLevel.Debug);
         var loggerFactory = new TestLoggerFactory(mockLogger);
 
         var config = new DatabaseContextConfiguration
@@ -649,8 +649,7 @@ public class SqlContainerTests : SqlLiteContextTestBase, IDisposable
         await using var context = new DatabaseContext(config, SqliteFactory.Instance, loggerFactory, TypeMap);
         await using var container = context.CreateSqlContainer("SELECT 42");
         await using var reader = await container.ExecuteReaderAsync();
-        // Multiple info logs can occur during initialization; just ensure something was logged at Info level
-        Assert.True(mockLogger.LogEntries.Count >= 1);
+        Assert.Contains(mockLogger.LogEntries, entry => entry.Contains("SELECT 42"));
     }
 
     [Fact]

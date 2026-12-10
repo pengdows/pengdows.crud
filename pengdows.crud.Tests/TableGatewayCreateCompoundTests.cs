@@ -34,6 +34,7 @@ public class TableGatewayCreateCompoundTests
         var result = await gateway.CreateAsync(entity);
 
         Assert.True(result);
+        Assert.Equal(42, entity.Id);
     }
 
     [Fact]
@@ -105,6 +106,7 @@ public class TableGatewayCreateCompoundTests
         var result = await gateway.CreateAsync(entity);
 
         Assert.True(result);
+        Assert.Equal(5, entity.Id);
     }
 
     // -- SQLite pre-3.35 compound path --
@@ -117,6 +119,12 @@ public class TableGatewayCreateCompoundTests
         typeMap.Register<AutoIdEntity>();
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         factory.SetIdPopulationResult(77, rowsAffected: 1);
+        // The compound INSERT consumes the scripted reader. The fallback last_insert_rowid() query reads
+        // the next reader on the same pinned connection, so script that result as a real SQLite would return it.
+        factory.ConfigureConnections(c => c.EnqueueReaderResult(new List<Dictionary<string, object?>>
+        {
+            new() { ["scalar"] = 77 },
+        }));
         var context = new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory, typeMap);
         var gateway = new TableGateway<AutoIdEntity, int>(context);
         var entity = new AutoIdEntity { Name = "sqlite" };
@@ -124,6 +132,7 @@ public class TableGatewayCreateCompoundTests
         var result = await gateway.CreateAsync(entity);
 
         Assert.True(result);
+        Assert.Equal(77, entity.Id);
     }
 
     // -- Happy path via multi-result-set reader (covers generatedId != null branch) --
@@ -173,6 +182,7 @@ public class TableGatewayCreateCompoundTests
         var result = await gateway.CreateAsync(entity, context, cancellationToken: default);
 
         Assert.True(result);
+        Assert.Equal(42, entity.Id);
     }
 
     [Fact]

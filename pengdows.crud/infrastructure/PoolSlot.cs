@@ -56,7 +56,7 @@ internal readonly struct PoolSlot : IDisposable, IAsyncDisposable
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
             {
-                _governor.ReleaseToken(_waitStart, _acquiredAt, _releaseWriterTurnstileInterest);
+                _governor.ReleaseToken(this, _waitStart, _acquiredAt, _releaseWriterTurnstileInterest);
             }
         }
     }

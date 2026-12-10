@@ -254,5 +254,7 @@ public class PoolGovernorAdditionalTests
 
         governor.Dispose();
         governor.Dispose();
+
+        Assert.True(governor.IsClosed);
     }
 }

@@ -51,6 +51,7 @@ public class TransactionIsolationAndContextModeEdgeCaseTests
 
         using var tx = context.BeginTransaction();
         Assert.NotNull(tx);
+        Assert.Equal(IsolationLevel.Chaos, tx.IsolationLevel);
     }
 
     [Fact]

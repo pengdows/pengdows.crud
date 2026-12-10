@@ -107,6 +107,7 @@ public class MagicStringRegressionTests
     {
         var d = CreateOracleDialect();
         using var ctx = CreateContext(SupportedDatabase.Oracle);
+        Assert.Equal(d.GetReadOnlySessionSettings(), ((SqlDialect)ctx.Dialect).GetReadOnlySessionSettings());
     }
 
     // ── Firebird dialect SQL pins ─────────────────────────────────────────
@@ -135,6 +136,8 @@ public class MagicStringRegressionTests
     {
         var d = CreateFirebirdDialect();
         using var ctx = CreateContext(SupportedDatabase.Firebird);
+        Assert.Equal("SET TRANSACTION READ WRITE;", d.GetReadOnlyTransactionResetSql());
+        Assert.Equal(d.GetReadOnlyTransactionResetSql(), ((SqlDialect)ctx.Dialect).GetReadOnlyTransactionResetSql());
     }
 
     // ── PostgreSQL read-only pins ─────────────────────────────────────────

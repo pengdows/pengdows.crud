@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Threading.Tasks;
@@ -48,6 +49,8 @@ public class TransactionStreamingTests
 
         // Assert - Should complete without errors
         Assert.NotNull(results);
+        var expected = await helper.LoadListAsync(helper.BuildBaseRetrieve("t"));
+        Assert.Equal(expected.Count, results.Count);
     }
 
     [Fact]
@@ -135,6 +138,8 @@ public class TransactionStreamingTests
         // Assert
         Assert.NotNull(results);
         Assert.True(transaction.WasCommitted);
+        var expected = await helper.RetrieveAsync(ids);
+        Assert.Equal(expected.Count, results.Count);
     }
 
     [Fact]
@@ -162,6 +167,7 @@ public class TransactionStreamingTests
         var container2 = helper.BuildBaseRetrieve("t");
         var moreResults = await helper.LoadListAsync(container2);
         Assert.NotNull(moreResults);
+        Assert.True(transaction.WasRolledBack);  // after transaction.Rollback()
     }
 
     [Fact]
@@ -240,6 +246,7 @@ public class TransactionStreamingTests
         Assert.True(count1 >= 0);
         Assert.True(count2 >= 0);
         Assert.True(transaction.WasCommitted);
+        Assert.Equal(count1, count2);  // replaces Assert.True(count1 >= 0) and Assert.True(count2 >= 0)
     }
 
     [Fact]
@@ -272,68 +279,69 @@ public class TransactionStreamingTests
     }
 
     [Fact]
-    public async Task RetrieveStreamAsync_WithTransaction_AllowsInterleavedUpdates()
+    public async Task RetrieveStreamAsync_WithTransaction_InterleavedUpdateWhileReaderOpen_IsRefused()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var context = new DatabaseContext("Data Source=:memory:", factory);
         var helper = new TableGateway<TestEntity, int>(context);
+
+        var conn = (pengdows.crud.fakeDb.fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)context.GetConnection(ExecutionType.Write, false)).UnderlyingConnection;
+        conn.EnqueueReaderResult(new[]
+        {
+            new Dictionary<string, object?> { ["id"] = 1, ["name"] = "a", ["value"] = 1 },
+            new Dictionary<string, object?> { ["id"] = 2, ["name"] = "b", ["value"] = 2 },
+        });
 
         using var transaction = context.BeginTransaction();
 
-        var ids = new[] { 1, 2, 3 };
-
-        // Act - Stream and update in same transaction
-        await foreach (var entity in helper.RetrieveStreamAsync(ids, transaction))
+        // The stream holds the transaction's connection until it is drained, so a command issued
+        // from inside the loop is refused rather than run on the same connection.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            // Modify entity
-            entity.Value += 10;
-
-            // Update within same transaction
-            await helper.UpdateAsync(entity, transaction);
-        }
-
-        transaction.Commit();
-
-        // Assert - Transaction should complete successfully
-        Assert.True(transaction.WasCommitted);
-    }
-
-    [Fact]
-    public async Task LoadStreamAsync_TransactionDisposed_ThrowsAppropriateException()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        await using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var helper = new TableGateway<TestEntity, int>(context);
-
-        var container = helper.BuildBaseRetrieve("t");
-        IAsyncEnumerable<TestEntity> stream;
-
-        using (var transaction = context.BeginTransaction())
-        {
-            stream = helper.LoadStreamAsync(container);
-            transaction.Commit();
-        } // Transaction disposed here
-
-        // Act & Assert - Attempting to enumerate after transaction disposal
-        // This behavior depends on connection mode and provider
-        // Test verifies no silent corruption occurs
-        try
-        {
-            await foreach (var entity in stream)
+            await foreach (var entity in helper.RetrieveStreamAsync(new[] { 1, 2 }, transaction))
             {
-                // May succeed (Standard mode) or fail (SingleConnection mode)
+                entity.Value += 10;
+                await helper.UpdateAsync(entity, transaction);
             }
-
-            // If we get here, enumeration succeeded (Standard mode behavior)
-            Assert.True(true);
-        }
-        catch
-        {
-            // If we get here, enumeration failed (SingleConnection mode behavior)
-            // Either outcome is acceptable, as long as it's deterministic
-            Assert.True(true);
-        }
+        });
+        Assert.Contains("reader", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+        [Fact]
+        public async Task LoadStreamAsync_TransactionDisposed_ThrowsAppropriateException()
+        {
+            // Arrange
+            var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+            await using var context = new DatabaseContext("Data Source=:memory:", factory);
+            var helper = new TableGateway<TestEntity, int>(context);
+
+            var container = helper.BuildBaseRetrieve("t");
+            IAsyncEnumerable<TestEntity> stream;
+
+            using (var transaction = context.BeginTransaction())
+            {
+                stream = helper.LoadStreamAsync(container);
+                transaction.Commit();
+            } // Transaction disposed here
+
+            // Act & Assert - Attempting to enumerate after transaction disposal
+            // This behavior depends on connection mode and provider
+            // Test verifies no silent corruption occurs
+            try
+            {
+                await foreach (var entity in stream)
+                {
+                    // May succeed (Standard mode) or fail (SingleConnection mode)
+                }
+
+                // If we get here, enumeration succeeded (Standard mode behavior)
+                Assert.True(true);
+            }
+            catch
+            {
+                // If we get here, enumeration failed (SingleConnection mode behavior)
+                // Either outcome is acceptable, as long as it's deterministic
+                Assert.True(true);
+            }
+        }
 }

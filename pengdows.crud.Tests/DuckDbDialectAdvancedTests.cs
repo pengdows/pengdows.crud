@@ -389,6 +389,7 @@ public class DuckDbDialectAdvancedTests
         {
             Assert.True(parsedVersion.Major < 1 || (parsedVersion.Major == 1 && parsedVersion.Minor < 4));
         }
+        Assert.Equal(isVersionOnePointFourOrLater, parsedVersion >= new Version(1, 4));
     }
 
     [Fact]

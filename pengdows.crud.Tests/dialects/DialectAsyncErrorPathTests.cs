@@ -179,6 +179,7 @@ public class DialectAsyncErrorPathTests
         var settings = dialect.GetConnectionSessionSettings(ctx, false);
 
         Assert.NotNull(settings);
+        Assert.Equal(string.Empty, settings);
     }
 
     [Fact]
@@ -223,5 +224,8 @@ public class DialectAsyncErrorPathTests
         Assert.True(result1 >= 1);
         Assert.True(result2 >= 2);
         Assert.True(result3 >= 1000000);
+        Assert.Equal(2, result1);
+        Assert.Equal(2, result2);
+        Assert.Equal(1000003, result3);  // smallest prime >= 1000000
     }
 }

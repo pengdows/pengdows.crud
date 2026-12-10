@@ -80,6 +80,7 @@ public class AdvancedTypeConverterTests
 
         Assert.True(success);
         Assert.NotNull(result.Address);
+        Assert.Equal("001122334455", result.Address.ToString());
     }
 
     [Fact]

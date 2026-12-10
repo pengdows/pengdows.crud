@@ -1,5 +1,6 @@
 using System;
 using System.Data;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -101,9 +102,10 @@ public sealed class TransactionAndDistributedLockerEdgeCaseTests
     [Fact]
     public async Task TransactionContext_ExecuteSessionNonQuery_WhitespaceIsNoOp()
     {
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         using var context = new DatabaseContext(
             "Data Source=tx-branch;EmulatedProduct=Sqlite",
-            new fakeDbFactory(SupportedDatabase.Sqlite));
+            factory);
         using var tx = (TransactionContext)context.BeginTransaction();
 
         ExecuteSessionNonQueryMethod.Invoke(tx, new object[] { "   " });
@@ -112,6 +114,9 @@ public sealed class TransactionAndDistributedLockerEdgeCaseTests
         await vt;
 
         tx.Rollback();
+        // Whitespace-only session settings must never reach the provider as a command.
+        Assert.DoesNotContain(factory.CreatedConnections.SelectMany(c => c.ExecutedNonQueryCommands),
+            c => string.IsNullOrWhiteSpace(c.CommandText));
     }
 
     [Fact]

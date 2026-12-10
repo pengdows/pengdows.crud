@@ -1,7 +1,9 @@
 #region
 
 using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using pengdows.crud.enums;
@@ -17,12 +19,14 @@ public class TransactionSavepointsTests
     [Fact]
     public async Task Savepoints_Supported_DoesNotThrow()
     {
-        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}",
-            new fakeDbFactory(SupportedDatabase.Sqlite));
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}", factory);
         await using var tx = ctx.BeginTransaction(IsolationLevel.ReadCommitted);
 
         await tx.SavepointAsync("sp1");
         await tx.RollbackToSavepointAsync("sp1");
+
+        Assert.Equal(new[] { "SAVEPOINT \"sp1\"", "ROLLBACK TO SAVEPOINT \"sp1\"" }, SavepointStatements(factory));
     }
 
     [Fact]
@@ -44,12 +48,14 @@ public class TransactionSavepointsTests
     [Fact]
     public async Task Savepoints_Supported_AcceptsCancellationTokenOverloads()
     {
-        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}",
-            new fakeDbFactory(SupportedDatabase.Sqlite));
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}", factory);
         await using ITransactionContext tx = ctx.BeginTransaction(IsolationLevel.ReadCommitted);
 
         await tx.SavepointAsync("sp1", CancellationToken.None);
         await tx.RollbackToSavepointAsync("sp1", CancellationToken.None);
+
+        Assert.Equal(new[] { "SAVEPOINT \"sp1\"", "ROLLBACK TO SAVEPOINT \"sp1\"" }, SavepointStatements(factory));
     }
 
     [Fact]
@@ -66,12 +72,14 @@ public class TransactionSavepointsTests
     [Fact]
     public async Task ReleaseSavepointAsync_OnReleaseCapableDialect_DoesNotThrow()
     {
-        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}",
-            new fakeDbFactory(SupportedDatabase.Sqlite));
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}", factory);
         await using var tx = ctx.BeginTransaction(IsolationLevel.ReadCommitted);
 
         await tx.SavepointAsync("sp1");
         await tx.ReleaseSavepointAsync("sp1");
+
+        Assert.Equal(new[] { "SAVEPOINT \"sp1\"", "RELEASE SAVEPOINT \"sp1\"" }, SavepointStatements(factory));
     }
 
     [Fact]
@@ -103,11 +111,21 @@ public class TransactionSavepointsTests
     [Fact]
     public async Task ReleaseSavepointAsync_AcceptsCancellationTokenOverload()
     {
-        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}",
-            new fakeDbFactory(SupportedDatabase.Sqlite));
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        using var ctx = new DatabaseContext($"Data Source=test;EmulatedProduct={SupportedDatabase.Sqlite}", factory);
         await using ITransactionContext tx = ctx.BeginTransaction(IsolationLevel.ReadCommitted);
 
         await tx.SavepointAsync("sp1", CancellationToken.None);
         await tx.ReleaseSavepointAsync("sp1", CancellationToken.None);
+
+        Assert.Equal(new[] { "SAVEPOINT \"sp1\"", "RELEASE SAVEPOINT \"sp1\"" }, SavepointStatements(factory));
+    }
+
+    private static List<string> SavepointStatements(fakeDbFactory factory)
+    {
+        return factory.CreatedConnections
+            .SelectMany(c => c.ExecutedNonQueryTexts)
+            .Where(t => t.Contains("SAVEPOINT", StringComparison.Ordinal))
+            .ToList();
     }
 }

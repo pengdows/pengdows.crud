@@ -119,16 +119,20 @@ public sealed class DatabaseContextLifecycleInitializationEdgeCaseTests
 
         var slot = AcquireSlotMethod.Invoke(context, new object[] { ExecutionType.Read });
 
-        Assert.NotNull(slot);
+        Assert.Equal(Activator.CreateInstance(AcquireSlotMethod.ReturnType), slot);
     }
 
     [Fact]
-    public void Lifecycle_ExecuteSessionSettings_NonDbConnection_ReturnsImmediately()
+    public void Lifecycle_ExecuteSessionSettings_NonDbConnection_AttemptsOneCommandAndSwallowsTheFailure()
     {
         using var context = CreateSqliteContext();
-        using var connection = new NonDbConnection();
+        var connection = new NonDbConnection();
 
+        // No type check runs first: the settings are sent through CreateCommand, which the stub refuses,
+        // and that failure is absorbed by the best-effort session-settings path.
         context.ExecuteSessionSettings(connection, readOnly: true);
+
+        Assert.Equal(1, connection.CreateCommandCalls);
     }
 
     [Fact]
@@ -265,6 +269,8 @@ public sealed class DatabaseContextLifecycleInitializationEdgeCaseTests
 
     private sealed class NonDbConnection : IDbConnection
     {
+        public int CreateCommandCalls { get; private set; }
+
         [AllowNull]
         public string ConnectionString { get; set; } = string.Empty;
         public int ConnectionTimeout => 0;
@@ -292,6 +298,7 @@ public sealed class DatabaseContextLifecycleInitializationEdgeCaseTests
 
         public IDbCommand CreateCommand()
         {
+            CreateCommandCalls++;
             throw new NotSupportedException();
         }
 
@@ -342,6 +349,7 @@ public sealed class DatabaseContextLifecycleInitializationEdgeCaseTests
 
         Assert.NotNull(ctx);
         Assert.NotNull(ctx.GetDialect());
+        Assert.Equal(SupportedDatabase.Sqlite, ctx.Product);
     }
 
     [Fact]

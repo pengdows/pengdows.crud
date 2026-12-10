@@ -6,6 +6,7 @@ using pengdows.crud.attributes;
 using pengdows.crud.enums;
 using pengdows.crud.fakeDb;
 using pengdows.crud.@internal;
+using pengdows.crud.exceptions;
 using Xunit;
 
 namespace pengdows.crud.Tests;
@@ -41,7 +42,7 @@ public class NullIntoNonNullableEnumTests
     [Fact]
     public void NullIntoANonNullableInt_Fails()
     {
-        Assert.NotNull(ReadNull<IntEntity>(typeof(int)).Failure);
+        Assert.IsType<ColumnReadException>(ReadNull<IntEntity>(typeof(int)).Failure);
     }
 
     [Fact]
@@ -57,7 +58,7 @@ public class NullIntoNonNullableEnumTests
     [Fact]
     public void NullIntoANonNullableEnumStoredAsText_Fails()
     {
-        Assert.NotNull(ReadNull<EnumTextEntity>(typeof(string)).Failure);
+        Assert.IsType<ColumnReadException>(ReadNull<EnumTextEntity>(typeof(string)).Failure);
     }
 
     [Fact]

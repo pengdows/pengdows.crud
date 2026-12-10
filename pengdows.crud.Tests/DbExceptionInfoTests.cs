@@ -8,16 +8,6 @@ namespace pengdows.crud.Tests;
 
 public class DbExceptionInfoTests
 {
-    [Fact]
-    public void DbConstraintKind_HasExpectedValues()
-    {
-        _ = DbConstraintKind.None;
-        _ = DbConstraintKind.Unique;
-        _ = DbConstraintKind.ForeignKey;
-        _ = DbConstraintKind.NotNull;
-        _ = DbConstraintKind.Check;
-        _ = DbConstraintKind.Unknown;
-    }
 
     [Fact]
     public void SqlServer_AnalyzeException_ReturnsUniqueConstraintInfo()

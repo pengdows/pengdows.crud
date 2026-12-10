@@ -390,18 +390,6 @@ internal static class InternalSqlDialectExtensions
     internal static bool RequiresMergeStatementTerminator(this ISqlDialect dialect) =>
         dialect is IInternalSqlDialect internalDialect ? internalDialect.RequiresMergeStatementTerminator : true;
 
-    internal static string CurrentUtcTimestampExpression(this ISqlDialect dialect) =>
-        dialect is IInternalSqlDialect internalDialect ? internalDialect.CurrentUtcTimestampExpression : "CURRENT_TIMESTAMP";
-
-    internal static string SelectWithoutTableSuffix(this ISqlDialect dialect) =>
-        dialect is IInternalSqlDialect internalDialect ? internalDialect.SelectWithoutTableSuffix : string.Empty;
-
-    internal static string? SkipLockedClause(this ISqlDialect dialect) =>
-        dialect is IInternalSqlDialect internalDialect ? internalDialect.SkipLockedClause : null;
-
-    internal static string? SkipLockedTableHint(this ISqlDialect dialect) =>
-        dialect is IInternalSqlDialect internalDialect ? internalDialect.SkipLockedTableHint : null;
-
     private static IInternalSqlDialect GetInternal(ISqlDialect dialect)
     {
         if (dialect is not IInternalSqlDialect internalDialect)

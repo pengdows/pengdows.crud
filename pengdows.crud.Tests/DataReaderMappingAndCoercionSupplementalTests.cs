@@ -60,26 +60,6 @@ public class DataReaderMappingAndCoercionSupplementalTests
         Assert.NotNull(context.GetDialect());
     }
 
-    [Fact]
-    public async Task KeepAliveStrategy_DisposesCorrectly()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var config = new DatabaseContextConfiguration
-        {
-            ConnectionString = "Data Source=test.db",
-            DbMode = DbMode.KeepAlive
-        };
-        using var context = new DatabaseContext(config, factory);
-
-        // Act - Get connection to trigger keep-alive
-        var conn = context.GetConnection(ExecutionType.Read);
-
-        // Assert - Should work without exceptions
-        Assert.NotNull(conn);
-        await context.DisposeAsync();
-    }
-
     #endregion
 
     #region SqlContainer Edge Cases
@@ -355,6 +335,7 @@ public class DataReaderMappingAndCoercionSupplementalTests
         // Assert - Context created successfully (mode may be coerced based on connection string)
         Assert.NotNull(context);
         Assert.NotNull(context.GetDialect());
+        Assert.Equal(DbMode.Standard, context.ConnectionMode);
     }
 
     [Fact]
@@ -423,6 +404,7 @@ public class DataReaderMappingAndCoercionSupplementalTests
 
         // Assert
         Assert.NotNull(conn);
+        Assert.Equal(ConnectionState.Open, conn.State);
     }
 
     [Fact]
@@ -437,36 +419,7 @@ public class DataReaderMappingAndCoercionSupplementalTests
 
         // Assert
         Assert.NotNull(conn);
-    }
-
-    [Fact]
-    public async Task DatabaseContext_CloseAndDisposeConnectionAsync_Works()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var conn = context.GetConnection(ExecutionType.Read);
-
-        // Act
-        await context.CloseAndDisposeConnectionAsync(conn);
-
-        // Assert - Should not throw
-        Assert.NotNull(context);
-    }
-
-    [Fact]
-    public void DatabaseContext_CloseAndDisposeConnection_Works()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        using var context = new DatabaseContext("Data Source=:memory:", factory);
-        var conn = context.GetConnection(ExecutionType.Read);
-
-        // Act
-        context.CloseAndDisposeConnection(conn);
-
-        // Assert - Should not throw
-        Assert.NotNull(context);
+        Assert.Equal(ConnectionState.Open, conn.State);
     }
 
     [Fact]
@@ -520,6 +473,7 @@ public class DataReaderMappingAndCoercionSupplementalTests
 
         // Assert
         Assert.NotNull(name);
+        Assert.Equal("@test", name);
     }
 
     [Fact]
@@ -535,6 +489,7 @@ public class DataReaderMappingAndCoercionSupplementalTests
 
         // Assert
         Assert.NotNull(name);
+        Assert.Equal("@test", name);
     }
 
     [Fact]
@@ -601,6 +556,7 @@ public class DataReaderMappingAndCoercionSupplementalTests
 
         // Assert
         Assert.True(metrics.ConnectionsCurrent >= 0);
+        Assert.True(metrics.ConnectionsCurrent >= 1);
     }
 
     [Fact]

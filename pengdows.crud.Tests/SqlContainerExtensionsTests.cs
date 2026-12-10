@@ -200,24 +200,6 @@ public class SqlContainerExtensionsTests : IAsyncLifetime
             container.ExecuteReaderAsync(CommandType.Text, cts.Token).AsTask());
     }
 
-    [Fact]
-    public void ExtensionMethods_AvailableOnInterfaceType()
-    {
-        var container = Context.CreateSqlContainer("SELECT 1");
-
-        Assert.NotNull(container.AppendQuery(" ORDER BY 1"));
-
-        var executeNonQueryTask = container.ExecuteNonQueryAsync(CommandType.Text, CancellationToken.None);
-        var executeScalarTask = container.ExecuteScalarOrNullAsync<int>(CommandType.Text, CancellationToken.None);
-        var executeReaderTask = container.ExecuteReaderAsync(CommandType.Text, CancellationToken.None);
-
-        Assert.IsType<ValueTask<int>>(executeNonQueryTask);
-        Assert.IsType<ValueTask<int>>(executeScalarTask);
-        Assert.IsType<ValueTask<ITrackedReader>>(executeReaderTask);
-
-        container.Dispose();
-    }
-
     // Tests for ExecuteReaderSingleRowAsync
     [Fact]
     public async Task ExecuteReaderSingleRowAsync_WithConcreteSqlContainer_CallsConcrete()
@@ -228,6 +210,7 @@ public class SqlContainerExtensionsTests : IAsyncLifetime
         using var reader = await container.ExecuteReaderSingleRowAsync(cts.Token);
 
         Assert.NotNull(reader);
+        Assert.False(reader.IsClosed);
     }
 
     [Fact]
@@ -252,6 +235,7 @@ public class SqlContainerExtensionsTests : IAsyncLifetime
         using var reader = await container.ExecuteReaderSingleRowAsync();
 
         Assert.NotNull(reader);
+        Assert.False(reader.IsClosed);
     }
 
     [Fact]
@@ -367,6 +351,7 @@ public class SqlContainerExtensionsTests : IAsyncLifetime
             container, CommandType.Text, CancellationToken.None);
 
         Assert.NotNull(reader);
+        Assert.False(reader.IsClosed);
     }
 
     [Fact]
@@ -439,6 +424,7 @@ public class SqlContainerExtensionsTests : IAsyncLifetime
             container, ExecutionType.Read, CommandType.Text, CancellationToken.None);
 
         Assert.NotNull(reader);
+        Assert.False(reader.IsClosed);
     }
 
     [Fact]
@@ -467,18 +453,7 @@ public class SqlContainerExtensionsTests : IAsyncLifetime
             container, ExecutionType.Read, CancellationToken.None);
 
         Assert.NotNull(reader);
-    }
-
-    [Fact]
-    public async Task TryExecuteScalarAsync_WithExecutionType_Concrete_UsesConcretePath()
-    {
-        // Covers SqlContainerExtensions lines 151, 153 (concrete SqlContainer path)
-        using var container = Context.CreateSqlContainer("SELECT 1");
-
-        var result = await SqlContainerExtensions.TryExecuteScalarAsync<int>(
-            container, ExecutionType.Read, CommandType.Text, CancellationToken.None);
-
-        Assert.True(result.Status == ScalarStatus.None || result.HasValue);
+        Assert.False(reader.IsClosed);
     }
 
     [Fact]

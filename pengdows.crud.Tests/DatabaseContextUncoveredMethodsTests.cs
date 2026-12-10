@@ -6,6 +6,7 @@ using pengdows.crud.dialects;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using Xunit;
+using pengdows.crud.wrappers;
 
 #endregion
 
@@ -13,25 +14,6 @@ namespace pengdows.crud.Tests;
 
 public class DatabaseContextUncoveredMethodsTests
 {
-    [Fact]
-    public void ExecuteSessionSettings_CallsDialectSettings()
-    {
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite.ToString());
-        var config = new DatabaseContextConfiguration
-        {
-            DbMode = DbMode.SingleWriter,
-            ProviderName = SupportedDatabase.Sqlite.ToString(),
-            ConnectionString = "Data Source=:memory:"
-        };
-        var context = new DatabaseContext(config, factory);
-
-        using var connection = factory.CreateConnection();
-        connection.Open();
-
-        context.ExecuteSessionSettings(connection, false);
-
-        Assert.True(true);
-    }
 
     [Fact]
     public void GetStandardConnection_ReturnsTrackedConnection()
@@ -50,7 +32,7 @@ public class DatabaseContextUncoveredMethodsTests
 
         var connection = method!.Invoke(context, new object[] { ExecutionType.Read, false });
 
-        Assert.NotNull(connection);
+        Assert.IsType<TrackedConnection>(connection);
     }
 
     [Fact]
@@ -70,31 +52,7 @@ public class DatabaseContextUncoveredMethodsTests
 
         var connection = method!.Invoke(context, new object[] { ExecutionType.Read, true });
 
-        Assert.NotNull(connection);
-    }
-
-    [Theory]
-    [InlineData(SupportedDatabase.SqlServer)]
-    [InlineData(SupportedDatabase.PostgreSql)]
-    [InlineData(SupportedDatabase.Sqlite)]
-    [InlineData(SupportedDatabase.Oracle)]
-    public void ExecuteSessionSettings_DifferentDialects_ExecutesWithoutError(SupportedDatabase database)
-    {
-        var factory = new fakeDbFactory(database.ToString());
-        var config = new DatabaseContextConfiguration
-        {
-            DbMode = DbMode.Standard,
-            ProviderName = database.ToString(),
-            ConnectionString = $"Data Source=test;EmulatedProduct={database}"
-        };
-        var context = new DatabaseContext(config, factory);
-
-        using var connection = factory.CreateConnection();
-        connection.Open();
-
-        context.ExecuteSessionSettings(connection, false);
-
-        Assert.True(true);
+        Assert.IsType<TrackedConnection>(connection);
     }
 
     [Fact]
@@ -112,6 +70,7 @@ public class DatabaseContextUncoveredMethodsTests
         var preamble = context.GetBaseSessionSettings();
 
         Assert.NotNull(preamble);
+        Assert.False(string.IsNullOrWhiteSpace(preamble));  // verify SqlServer base settings are non-empty at the default level; else switch to a dialect that emits a preamble
     }
 
     [Fact]
@@ -143,6 +102,7 @@ public class DatabaseContextUncoveredMethodsTests
 
         var dialectProvider = (ISqlDialectProvider)context;
         Assert.NotNull(dialectProvider.Dialect);
+        Assert.Same(context.Dialect, dialectProvider.Dialect);
     }
 
     [Fact]

@@ -878,6 +878,16 @@ internal class OracleDialect : SqlDialect
             [IsolationProfile.FastWithRisks] = IsolationLevel.ReadCommitted
         };
 
+    // Oracle's SERIALIZABLE is snapshot isolation and permits write skew, so it does not meet
+    // StrictConsistency. The mapped level is reported as degraded so the request fails explicitly.
+    internal override bool IsDegradedForProfile(IsolationProfile profile, IsolationLevel level, bool readCommittedSnapshot) =>
+        profile == IsolationProfile.StrictConsistency;
+
+    internal override string? EnableHintForProfile(IsolationProfile profile) =>
+        profile == IsolationProfile.StrictConsistency
+            ? "Oracle SERIALIZABLE is snapshot isolation and allows write skew, so it cannot meet this profile."
+            : null;
+
     // ---- Instance-free traits (REV-039): exception translator, value formats, type mappings ----
 
     // OracleParameter property names, set by reflection (no ODP.NET reference).

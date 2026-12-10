@@ -253,6 +253,7 @@ public class TransactionContextTests
         await tx.DisposeAsync();
 
         Assert.True(tx.IsCompleted);
+        Assert.True(tx.WasRolledBack);
     }
 
     public static IEnumerable<object[]> AllSupportedProviders()
@@ -300,6 +301,7 @@ public class TransactionContextTests
         await tx.DisposeAsync();
 
         Assert.True(tx.IsCompleted);
+        Assert.True(tx.WasRolledBack);
     }
 
     private static TestDatabaseContext CreateTestContext(

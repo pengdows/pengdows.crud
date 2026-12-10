@@ -641,9 +641,13 @@ public class TransactionTests : DatabaseTestBase
             // Arrange
             var entity = CreateTestEntity(NameEnum.Test, 1300);
 
-            // StrictConsistency is a Serializable guarantee: a database without Serializable must
-            // refuse the profile rather than run below it (documented 2.0.x contract).
-            if (!context.GetSupportedIsolationLevels().Contains(IsolationLevel.Serializable))
+            // StrictConsistency is a Serializable guarantee: a database whose Serializable does not meet it must refuse
+            // the profile rather than run below it (documented 2.0.x contract). A database that declares no Serializable
+            // refuses. Oracle declares Serializable but it is snapshot isolation, so it refuses too. The expectation comes
+            // from the declared levels and this explicit Oracle case, not from the resolver under test.
+            var expectRefusal = provider == SupportedDatabase.Oracle ||
+                !context.GetSupportedIsolationLevels().Contains(IsolationLevel.Serializable);
+            if (expectRefusal)
             {
                 Assert.Throws<pengdows.crud.exceptions.TransactionModeNotSupportedException>(() =>
                     context.BeginTransaction(IsolationProfile.StrictConsistency, ExecutionType.Write));

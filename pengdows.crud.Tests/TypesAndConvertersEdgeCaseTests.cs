@@ -483,6 +483,7 @@ public class TypesAndConvertersEdgeCaseTests
         var result = converter.ToProviderValue(inet, SupportedDatabase.SqlServer);
 
         Assert.IsType<Inet>(result);
+        Assert.Equal(inet, (Inet)result!);
     }
 
     [Fact]
@@ -599,6 +600,7 @@ public class TypesAndConvertersEdgeCaseTests
         var result = converter.ToProviderValue(interval, SupportedDatabase.SqlServer);
 
         Assert.IsType<PostgreSqlInterval>(result);
+        Assert.Equal(interval, (PostgreSqlInterval)result!);
     }
 
     [Fact]
@@ -811,6 +813,7 @@ public class TypesAndConvertersEdgeCaseTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.Equal(wkb, result!.WellKnownBinary.ToArray());
     }
 
     [Fact]
@@ -830,6 +833,7 @@ public class TypesAndConvertersEdgeCaseTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.Equal(wkb, result!.WellKnownBinary.ToArray());
     }
 
     #endregion
@@ -1006,14 +1010,22 @@ public class TypesAndConvertersEdgeCaseTests
     }
 
     [Fact]
-    public void SpatialConverter_MariaDb_WKT_ReturnsUtf8Bytes()
+    public void SpatialConverter_MariaDb_Point_ReturnsSridPrefixedWkbBytes()
     {
         var converter = new GeometryConverter();
         var geom = Geometry.FromWellKnownText("POINT(1 2)", 0);
 
         var result = converter.ToProviderValue(geom, SupportedDatabase.MariaDb);
 
-        Assert.IsType<byte[]>(result);
+        // MariaDB stores geometry as a 4-byte SRID (0) followed by WKB: little-endian byte order,
+        // type 1 (Point), then x = 1.0 and y = 2.0 as IEEE-754 doubles.
+        Assert.Equal(new byte[]
+        {
+            0, 0, 0, 0,
+            1, 1, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0xF0, 0x3F,
+            0, 0, 0, 0, 0, 0, 0, 0x40,
+        }, Assert.IsType<byte[]>(result));
     }
 
     [Fact]
@@ -1028,6 +1040,7 @@ public class TypesAndConvertersEdgeCaseTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.Equal("POINT(100 200)", result!.WellKnownText);
     }
 
     [Fact]
@@ -1043,6 +1056,7 @@ public class TypesAndConvertersEdgeCaseTests
 
         Assert.True(success);
         Assert.NotNull(result);
+        Assert.Equal(json, result!.GeoJson);
     }
 
     #endregion
@@ -1075,6 +1089,7 @@ public class TypesAndConvertersEdgeCaseTests
 
         Assert.True(result);
         Assert.NotNull(value);
+        Assert.Equal(json, value!.GeoJson);
     }
 
     [Fact]
@@ -1112,6 +1127,7 @@ public class TypesAndConvertersEdgeCaseTests
 
         Assert.True(result);
         Assert.NotNull(value);
+        Assert.Equal("POINT(0 0)", value!.WellKnownText);
     }
 
     [Fact]
@@ -1125,6 +1141,7 @@ public class TypesAndConvertersEdgeCaseTests
 
         Assert.True(result);
         Assert.NotNull(value);
+        Assert.Equal(wkb, value!.WellKnownBinary.ToArray());
     }
 
     [Fact]
@@ -1360,6 +1377,7 @@ public class TypesAndConvertersEdgeCaseTests
         var result = coercion.TryRead(src, out var value);
 
         Assert.True(result);
+        Assert.Equal(bytes, value.ToArray());
     }
 
     [Fact]
@@ -1371,6 +1389,7 @@ public class TypesAndConvertersEdgeCaseTests
         var result = coercion.TryRead(src, out var value);
 
         Assert.True(result);
+        Assert.Equal(8, value.ToArray().Length);
     }
 
     [Fact]
@@ -1434,6 +1453,7 @@ public class TypesAndConvertersEdgeCaseTests
         var result = coercion.TryRead(src, out var value);
 
         Assert.True(result);
+        Assert.Equal(TimeSpan.FromHours(2), value.TimeComponent);
     }
 
     [Fact]
@@ -1511,6 +1531,7 @@ public class TypesAndConvertersEdgeCaseTests
         var result = coercion.TryRead(src, out var value);
 
         Assert.True(result);
+        Assert.Equal(TimeSpan.FromHours(48), value.TotalTime);
     }
 
     [Fact]
@@ -1527,18 +1548,6 @@ public class TypesAndConvertersEdgeCaseTests
     #endregion
 
     #region AdvancedCoercions RegisterAll Test
-
-    [Fact]
-    public void AdvancedCoercions_RegisterAll_RegistersAllCoercions()
-    {
-        var registry = new CoercionRegistry();
-
-        AdvancedCoercions.RegisterAll(registry);
-
-        // Verify at least some known types are registered by checking resolution works
-        // The fact that this doesn't throw means all coercions registered successfully
-        Assert.NotNull(registry);
-    }
 
     #endregion
 

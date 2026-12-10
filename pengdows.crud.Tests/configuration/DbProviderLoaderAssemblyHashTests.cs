@@ -61,8 +61,12 @@ public class DbProviderLoaderAssemblyHashTests
     public void MatchingHash_IsCaseInsensitive()
     {
         var loader = LoaderFor(FakeDbEntry(Sha256Of(ProviderPath).ToLowerInvariant()));
+        var services = new ServiceCollection();
 
-        loader.LoadAndRegisterProviders(new ServiceCollection());
+        loader.LoadAndRegisterProviders(services);
+        using var provider = services.BuildServiceProvider();
+
+        Assert.IsAssignableFrom<DbProviderFactory>(provider.GetKeyedService<DbProviderFactory>("pinned.fakedb"));
     }
 
     [Fact]
@@ -111,7 +115,11 @@ public class DbProviderLoaderAssemblyHashTests
     public void NoHash_StillLoadsTheProvider_ForExistingConfigurations()
     {
         var loader = LoaderFor(FakeDbEntry(sha256: null));
+        var services = new ServiceCollection();
 
-        loader.LoadAndRegisterProviders(new ServiceCollection());
+        loader.LoadAndRegisterProviders(services);
+        using var provider = services.BuildServiceProvider();
+
+        Assert.IsAssignableFrom<DbProviderFactory>(provider.GetKeyedService<DbProviderFactory>("pinned.fakedb"));
     }
 }

@@ -63,6 +63,7 @@ public sealed class DuckDbIntervalBindingTests
         var p = Dialect().CreateDbParameter("v", DbType.Time, TimeSpan.FromTicks(ticks));
 
         Assert.IsType<TimeSpan>(p.Value);
+        Assert.Equal(TimeSpan.FromTicks(ticks), p.Value);
     }
 
     [Fact]

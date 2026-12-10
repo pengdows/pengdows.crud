@@ -140,6 +140,7 @@ public sealed class ServerCeilingGovernorAgreementTests
 
         Assert.NotNull(max);
         Assert.True(min is null || min <= max, $"Minimum Pool Size {min} exceeds Maximum Pool Size {max}");
+        Assert.NotNull(min);  // then the existing min <= max check
     }
 
     [Fact]

@@ -25,6 +25,7 @@ public class MetricsCommandSeparationTests
 
         Assert.True(snapshot.AvgCommandMs > 0d,
             "AvgCommandMs must be > 0 after a successful command");
+        Assert.Equal(100d, snapshot.AvgCommandMs, 1); // confirm CreateTimestamp(ms) is exact
     }
 
     [Fact]
@@ -63,6 +64,9 @@ public class MetricsCommandSeparationTests
 
         Assert.True(snapshot.AvgFailedCommandMs > 0d,
             "AvgFailedCommandMs must be > 0 after a failed command");
+        // CreateTimestamp is read from the real Stopwatch, so the elapsed time includes whatever runs between the helper and
+        // CommandFailed (JIT on a cold run has added ~0.1 ms). The tolerance still rejects a wrong unit or a missed sample.
+        Assert.InRange(snapshot.AvgFailedCommandMs, 100d, 150d);
     }
 
     [Fact]
@@ -122,6 +126,7 @@ public class MetricsCommandSeparationTests
         Assert.True(snapshot.AvgFailedCommandMs > 0d);
         // AvgCommandMs and AvgFailedCommandMs track different populations;
         // they are not required to be equal.
+        Assert.Equal(10d, snapshot.AvgCommandMs, 1); Assert.Equal(200d, snapshot.AvgFailedCommandMs, 1); // confirm CreateTimestamp(ms) is exact
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

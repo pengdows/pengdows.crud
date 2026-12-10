@@ -135,19 +135,8 @@ public class BuildWrappedTableNameTests
     }
 
     // -------------------------------------------------------------------------
-    // Regression: CountAllAsync/CountWhereAsync/CountWhereNullAsync/CountWhereEqualsAsync
-    // rendered the table name via the constructor-time WrappedTableName property (bound to
-    // the gateway's own _dialect) instead of BuildWrappedTableName(ctx.Dialect) — the pattern
-    // every other SQL-building method in BaseTableGateway/TableGateway already uses. A gateway
-    // constructed against one dialect but called with a context for a different dialect (the
-    // documented purpose of the trailing IDatabaseContext? parameter) silently emitted a COUNT
-    // statement whose table name matched the *constructor's* dialect instead of the passed one.
-    // Column identifiers were already correctly wrapped via sc.WrapObjectName(column), which
-    // resolves against the passed context — only the table name itself was stale. Verified here
-    // the same way BuildWrappedTableName_MultiDbEnvironment above verifies other SQL-building
-    // methods: construct against SQLite (drops the schema prefix), pass a PostgreSQL context
-    // (includes it), and confirm the schema prefix that reaches the fake connection is
-    // PostgreSQL's, not SQLite's.
+    // Regression: CountAll/CountWhere* built the table name from the gateway's constructor-time dialect instead of
+    // the passed context's, so a context for another database got the wrong schema prefix.
     // -------------------------------------------------------------------------
 
     [Fact]

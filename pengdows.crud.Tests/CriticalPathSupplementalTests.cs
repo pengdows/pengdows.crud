@@ -94,54 +94,6 @@ public class CriticalPathSupplementalTests
     }
 
     /// <summary>
-    /// Test connection validation for read/write execution types
-    /// </summary>
-    [Fact]
-    public void DatabaseContext_ConnectionValidation_EnforcesReadWriteConstraints()
-    {
-        // Test lines 509, 517 connection type validation
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var config = new DatabaseContextConfiguration
-        {
-            ConnectionString = "Data Source=test",
-            DbMode = DbMode.Standard
-        };
-
-        using var context = new DatabaseContext(config, factory);
-
-        // Get a read connection
-        using var readConn = context.GetConnection(ExecutionType.Read);
-
-        // Attempting to use read connection for write should be validated somewhere
-        // This tests the connection type validation logic
-        Assert.NotNull(readConn);
-    }
-
-    /// <summary>
-    /// Test connection factory null return handling
-    /// </summary>
-    [Fact]
-    public void DatabaseContext_FactoryReturnsNull_ThrowsInvalidOperation()
-    {
-        // Test line 552 null connection check
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        // Configure factory to return null (if possible with FakeDb)
-
-        var config = new DatabaseContextConfiguration
-        {
-            ConnectionString = "Data Source=test",
-            DbMode = DbMode.Standard
-        };
-
-        using var context = new DatabaseContext(config, factory);
-
-        // This should trigger the null connection check
-        // The exact test depends on how fakeDbFactory can be configured
-        using var conn = context.GetConnection(ExecutionType.Read);
-        Assert.NotNull(conn);
-    }
-
-    /// <summary>
     /// Test connection string builder fallback scenarios
     /// </summary>
     [Fact]
@@ -181,6 +133,7 @@ public class CriticalPathSupplementalTests
 
         // Should complete without throwing
         Assert.True(true);
+        Assert.Equal(0, context.NumberOfOpenConnections);
     }
 
     /// <summary>
@@ -205,6 +158,7 @@ public class CriticalPathSupplementalTests
 
         // Should handle parameter optimization errors gracefully
         Assert.NotNull(param);
+        Assert.Equal("value", param.Value);
     }
 
     /// <summary>
@@ -247,7 +201,7 @@ public class CriticalPathSupplementalTests
         };
 
         // Create multiple contexts concurrently
-        var tasks = new Task[10];
+        var tasks = new Task<DatabaseContext>[10];
         for (var i = 0; i < 10; i++)
         {
             tasks[i] = Task.Run(() =>
@@ -259,8 +213,8 @@ public class CriticalPathSupplementalTests
 
         await Task.WhenAll(tasks);
 
-        // All should complete successfully
-        Assert.True(true);
+        // All should complete successfully, each yielding a context for the same product
+        Assert.All(tasks, t => Assert.Equal(SupportedDatabase.Sqlite, t.Result.Product));
     }
 
     /// <summary>
@@ -281,6 +235,7 @@ public class CriticalPathSupplementalTests
 
         // RCSI detection errors should be handled gracefully
         Assert.NotNull(context);
+        Assert.Equal(SupportedDatabase.SqlServer, context.Product);
     }
 
     /// <summary>
@@ -352,5 +307,6 @@ public class CriticalPathSupplementalTests
         Assert.NotNull(param2);
         Assert.NotNull(param3);
         Assert.NotNull(param4);
+        Assert.Equal("value", param1.Value); Assert.Equal("value", param2.Value); Assert.Equal("value", param3.Value); Assert.Equal("value", param4.Value);
     }
 }

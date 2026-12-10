@@ -8,6 +8,7 @@ using pengdows.crud.infrastructure;
 using pengdows.crud.@internal;
 using pengdows.crud.wrappers;
 using Xunit;
+using pengdows.crud.threading;
 
 #endregion
 
@@ -25,30 +26,6 @@ public class FrameworkMiscellaneousEdgeCaseTests
 
         // Act & Assert - Should throw NotImplementedException
         Assert.Throws<NotImplementedException>(() => trackedConnection.ChangeDatabase("newDatabase"));
-    }
-
-    [Fact]
-    public void CreatedByAttribute_DefaultConstructor_HasZeroStatements()
-    {
-        // This attribute has 0 statements according to coverage report
-        // Arrange & Act
-        var attribute = new CreatedByAttribute();
-
-        // Assert
-        Assert.NotNull(attribute);
-        // This attribute is a marker attribute with no implementation
-    }
-
-    [Fact]
-    public void CreatedOnAttribute_DefaultConstructor_HasZeroStatements()
-    {
-        // This attribute has 0 statements according to coverage report
-        // Arrange & Act
-        var attribute = new CreatedOnAttribute();
-
-        // Assert
-        Assert.NotNull(attribute);
-        // This attribute is a marker attribute with no implementation
     }
 
     [Fact]
@@ -91,55 +68,6 @@ public class FrameworkMiscellaneousEdgeCaseTests
         Assert.Contains("v", ver2.ToLower());
     }
 
-    [Fact]
-    public void DataSourceInformation_Property_ReturnsValue()
-    {
-        // Tests the DataSourceInformation property getter that has zero coverage
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var context = new DatabaseContext("Data Source=test", factory);
-
-        // Act
-        var dataSourceInfo = context.DataSourceInfo;
-
-        // Assert
-        Assert.NotNull(dataSourceInfo);
-    }
-
-    [Theory]
-    [InlineData(SupportedDatabase.Sqlite)]
-    [InlineData(SupportedDatabase.PostgreSql)]
-    [InlineData(SupportedDatabase.SqlServer)]
-    public void DatabaseContext_ProcWrappingStrategy_Property_ReturnsValue(SupportedDatabase database)
-    {
-        // Tests the ProcWrappingStrategy property that has zero coverage
-        // Arrange
-        var factory = new fakeDbFactory(database);
-        var context = new DatabaseContext($"Data Source=test;EmulatedProduct={database}", factory);
-
-        // Act
-        var strategy = context.ProcWrappingStrategy;
-
-        // Assert
-        Assert.NotNull(strategy);
-    }
-
-    [Fact]
-    public void DatabaseContext_ConnectionStatistics_Properties_ReturnValidValues()
-    {
-        // Tests various connection statistics properties with zero coverage
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var context = new DatabaseContext("Data Source=test", factory);
-
-        // Act & Assert
-        Assert.True(context.TotalConnectionFailures >= 0);
-        Assert.True(context.TotalConnectionsCreated >= 0);
-        Assert.True(context.TotalConnectionsReused >= 0);
-        Assert.True(context.TotalConnectionTimeoutFailures >= 0);
-        Assert.True(context.ConnectionPoolEfficiency >= 0.0 && context.ConnectionPoolEfficiency <= 1.0);
-    }
-
     [Theory]
     [InlineData(SupportedDatabase.PostgreSql)]
     [InlineData(SupportedDatabase.SqlServer)]
@@ -162,16 +90,13 @@ public class FrameworkMiscellaneousEdgeCaseTests
     [Fact]
     public void TrackedConnection_GetLock_ReturnsLock()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var connection = factory.CreateConnection();
         var trackedConnection = new TrackedConnection(connection);
 
-        // Act
         var lockObject = trackedConnection.GetLock();
 
-        // Assert
-        Assert.NotNull(lockObject);
+        Assert.Same(NoOpAsyncLocker.Instance, lockObject);
     }
 
     [Fact]
@@ -225,6 +150,7 @@ public class FrameworkMiscellaneousEdgeCaseTests
         // but the exact values may differ based on implementation
         Assert.IsType<string>(key1_1);
         Assert.IsType<string>(ver1_1);
+        Assert.NotEqual(key1_1, counters1.NextKey());
     }
 
     [Theory]
@@ -274,21 +200,6 @@ public class FrameworkMiscellaneousEdgeCaseTests
 
         // Assert
         Assert.True(context.TotalConnectionsReused > initial);
-    }
-
-    [Fact]
-    public void DatabaseContext_Metrics_Property_ReturnsSnapshot()
-    {
-        // Arrange
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
-        var context = new DatabaseContext("Data Source=test", factory);
-
-        // Act
-        var metrics = context.Metrics;
-
-        // Assert - DatabaseMetrics is a struct, verify properties are valid
-        Assert.True(metrics.ConnectionsCurrent >= 0);
-        Assert.True(metrics.PeakOpenConnections >= 0);
     }
 
     [Theory]
@@ -353,18 +264,15 @@ public class FrameworkMiscellaneousEdgeCaseTests
     [Fact]
     public void DatabaseContext_IsTimeoutException_DetectsTimeoutInTypeName()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var context = new DatabaseContext("Data Source=test", factory);
 
-        // Create an exception with "Timeout" in the type name
-        var exception = new TimeoutException("Network timeout");
+        // The message deliberately contains no "timeout", so only the exception type can make this match.
+        var exception = new TimeoutException("boom");
         var initialTimeouts = context.TotalConnectionTimeoutFailures;
 
-        // Act
         context.TrackConnectionFailure(exception);
 
-        // Assert - Should detect TimeoutException type
         Assert.True(context.TotalConnectionTimeoutFailures > initialTimeouts);
     }
 

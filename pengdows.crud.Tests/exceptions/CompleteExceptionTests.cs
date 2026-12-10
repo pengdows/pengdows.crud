@@ -121,22 +121,6 @@ public class CompleteExceptionTests
     }
 
     [Fact]
-    public void AllExceptions_InheritFromException()
-    {
-        var invalidValueException = new InvalidValueException("test");
-        var noColumnsException = new NoColumnsFoundException("test");
-        var tooManyColumnsException = new TooManyColumns("test");
-        var connectionFailedException = new ConnectionFailedException("test");
-        var transactionModeNotSupportedException = new TransactionModeNotSupportedException("test");
-
-        Assert.IsAssignableFrom<Exception>(invalidValueException);
-        Assert.IsAssignableFrom<Exception>(noColumnsException);
-        Assert.IsAssignableFrom<Exception>(tooManyColumnsException);
-        Assert.IsAssignableFrom<Exception>(connectionFailedException);
-        Assert.IsAssignableFrom<Exception>(transactionModeNotSupportedException);
-    }
-
-    [Fact]
     public void AllExceptions_WithEmptyMessage_HandleGracefully()
     {
         var invalidValueException = new InvalidValueException("");

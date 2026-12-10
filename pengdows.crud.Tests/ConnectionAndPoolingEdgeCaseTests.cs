@@ -95,6 +95,7 @@ public sealed class ConnectionAndPoolingEdgeCaseTests
         var result = ConnectionStringHelper.Create(factory, null);
 
         Assert.NotNull(result);
+        Assert.IsAssignableFrom<System.Data.Common.DbConnectionStringBuilder>(result); Assert.Equal(string.Empty, result.ConnectionString);
     }
 
     [Fact]
@@ -119,6 +120,7 @@ public sealed class ConnectionAndPoolingEdgeCaseTests
         var result = ConnectionStringHelper.Create(factory, string.Empty);
 
         Assert.NotNull(result);
+        Assert.Equal(string.Empty, result.ConnectionString); // verify the fallback builder's value for empty input before applying
     }
 
     #endregion
@@ -460,6 +462,7 @@ public sealed class ConnectionAndPoolingEdgeCaseTests
         Assert.NotNull(dataSourceInfo);
 
         strategy.ReleaseConnection(conn);
+        Assert.IsType<SqliteDialect>(dialect);
     }
 
     [Fact]
@@ -498,6 +501,7 @@ public sealed class ConnectionAndPoolingEdgeCaseTests
 
         Assert.NotNull(dialect);
         Assert.NotNull(dataSourceInfo);
+        Assert.IsType<SqliteDialect>(dialect);
     }
 
     [Fact]
@@ -514,6 +518,7 @@ public sealed class ConnectionAndPoolingEdgeCaseTests
 
         Assert.NotNull(dialect);
         Assert.NotNull(dataSourceInfo);
+        Assert.IsType<SqliteDialect>(dialect);
     }
 
     [Fact]
@@ -527,14 +532,6 @@ public sealed class ConnectionAndPoolingEdgeCaseTests
         strategy.PostInitialize(conn);
 
         Assert.Same(conn, context.PersistentConnection);
-    }
-
-    [Fact]
-    public void KeepAlive_ParameterlessConstructor_CanBeCreated()
-    {
-        // The parameterless constructor exists for tests that pass context per call
-        var strategy = new PreventDatabaseUnloadConnectionStrategy();
-        Assert.NotNull(strategy);
     }
 
     [Fact]

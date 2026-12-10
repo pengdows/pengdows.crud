@@ -19,19 +19,6 @@ public class DbErrorCategoryTests
     }
 
     [Fact]
-    public void DbErrorCategory_HasExpectedValues()
-    {
-        // Verify all expected categories exist
-        _ = DbErrorCategory.None;
-        _ = DbErrorCategory.Deadlock;
-        _ = DbErrorCategory.SerializationFailure;
-        _ = DbErrorCategory.ConstraintViolation;
-        _ = DbErrorCategory.Timeout;
-        _ = DbErrorCategory.AmbiguousResult;
-        _ = DbErrorCategory.Unknown;
-    }
-
-    [Fact]
     public void SqlDialect_ClassifyException_UnknownException_ReturnsUnknown()
     {
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);

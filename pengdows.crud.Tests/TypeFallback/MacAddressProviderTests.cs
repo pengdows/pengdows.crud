@@ -36,6 +36,7 @@ public class MacAddressProviderTests
         var bound = new MacAddressConverter().ToProviderValue(mac, SupportedDatabase.PostgreSql);
 
         Assert.IsType<PhysicalAddress>(bound);
+        Assert.Equal("08002B010203", ((PhysicalAddress)bound!).ToString());
     }
 
     [Fact]

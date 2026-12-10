@@ -202,22 +202,19 @@ public class SqlContainerMetadataPoolingTests : IDisposable
     }
 
     [Theory]
-    [InlineData(DbType.String, "text")]
-    [InlineData(DbType.Int32, 42)]
-    [InlineData(DbType.Int64, 9223372036854775807L)]
-    [InlineData(DbType.Boolean, true)]
-    public async Task VariousDbTypes_WorkCorrectly(DbType dbType, object value)
+    [InlineData(DbType.String, "text", "text")]
+    [InlineData(DbType.Int32, 42, "42")]
+    [InlineData(DbType.Int64, 9223372036854775807L, "9223372036854775807")]
+    [InlineData(DbType.Boolean, true, "1")]
+    public async Task VariousDbTypes_WorkCorrectly(DbType dbType, object value, string expected)
     {
-        // Arrange
         using var container = _context.CreateSqlContainer("SELECT ");
         container.Query.Append(container.MakeParameterName("param"));
         container.AddParameterWithValue("param", dbType, value);
 
-        // Act
         var result = await container.ExecuteScalarOrNullAsync<object>();
 
-        // Assert
-        Assert.NotNull(result);
+        Assert.Equal(expected, Convert.ToString(result, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public void Dispose()

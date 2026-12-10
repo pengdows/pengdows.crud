@@ -152,27 +152,7 @@ public class PublicSurfaceGuardTests
     [Fact]
     public void NoPublicInputAcceptsARawAdoNetObject_BeyondTheListShippedIn205()
     {
-        var found = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var type in new[] { Core, Abstractions }.SelectMany(a => a.GetTypes()).Where(IsReachableFromOutside))
-        {
-            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                                     BindingFlags.Static | BindingFlags.DeclaredOnly;
-            foreach (var method in type.GetMethods(all).Where(m => ReachableAccessor(m) && !m.IsSpecialName))
-            {
-                if (method.GetParameters().Any(p => IsRaw(p.ParameterType)))
-                {
-                    found.Add($"{type.FullName}.{method.Name}");
-                }
-            }
-
-            foreach (var ctor in type.GetConstructors(all).Where(c => c.IsPublic || c.IsFamily || c.IsFamilyOrAssembly))
-            {
-                if (ctor.GetParameters().Any(p => IsRaw(p.ParameterType)))
-                {
-                    found.Add($"{type.FullName}..ctor");
-                }
-            }
-        }
+        var found = RawInputMembersOf(new[] { Core, Abstractions }.SelectMany(a => a.GetTypes()).Where(IsReachableFromOutside));
 
         Assert.Equal(
             new[]
@@ -205,6 +185,58 @@ public class PublicSurfaceGuardTests
         }
 
         Assert.Equal(new[] { "pengdows.crud.wrappers.ITrackedReader" }, found.ToArray());
+    }
+
+    // A member that an interface inherits is still callable through the inheriting type, so an input that is not declared
+    // on the type itself must still be reported on it.
+    [Fact]
+    public void RawInputInheritedFromABase_IsReported_OnTheInheritingType()
+    {
+        var found = RawInputMembersOf(new[] { typeof(IRawInputInheritor) });
+
+        Assert.Contains($"{typeof(IRawInputInheritor).FullName}.Take", found);
+    }
+
+    public interface IRawInputBase
+    {
+        void Take(DbCommand? command);
+    }
+
+    public interface IRawInputInheritor : IRawInputBase
+    {
+    }
+
+    private static SortedSet<string> RawInputMembersOf(IEnumerable<Type> types)
+    {
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var type in types)
+        {
+            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                                     BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+            // Reflection reports an interface's inherited members only on the interface that declares them, so walk the
+            // base interfaces and base classes too, and report each one under the type that exposes it.
+            foreach (var declaringType in new[] { type }.Concat(type.GetInterfaces()).Concat(Ancestors(type)))
+            {
+                foreach (var method in declaringType.GetMethods(all).Where(m => ReachableAccessor(m) && !m.IsSpecialName))
+                {
+                    if (method.GetParameters().Any(p => IsRaw(p.ParameterType)))
+                    {
+                        found.Add($"{type.FullName}.{method.Name}");
+                    }
+                }
+            }
+
+            foreach (var ctor in type.GetConstructors(all).Where(c => c.IsPublic || c.IsFamily || c.IsFamilyOrAssembly))
+            {
+                if (ctor.GetParameters().Any(p => IsRaw(p.ParameterType)))
+                {
+                    found.Add($"{type.FullName}..ctor");
+                }
+            }
+        }
+
+        return found;
     }
 
     private static IEnumerable<Type> Ancestors(Type type)

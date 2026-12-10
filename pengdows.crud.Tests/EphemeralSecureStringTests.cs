@@ -43,6 +43,8 @@ public class EphemeralSecureStringTests
         var second = ess.Reveal();
 
         Assert.True(string.Compare(first, second, StringComparison.InvariantCulture) == 0);
+        Assert.Equal("cachetest", first);
+        Assert.Equal("cachetest", second);
     }
 
     [Fact]

@@ -33,6 +33,8 @@ namespace pengdows.crud.Tests
         public void OffsetlessTimestampTextIsParsed()
         {
             Assert.True(DateTimeCoercion.TryParseTimestampText("2024-01-02T03:04:05", out _));
+        Assert.True(DateTimeCoercion.TryParseTimestampText("2024-01-02T03:04:05", out var parsed));
+        Assert.Equal(new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero), parsed);
         }
 
         [Fact]

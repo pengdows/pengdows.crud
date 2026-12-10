@@ -17,6 +17,7 @@ namespace pengdows.crud.Tests.typesystem;
 /// The edges of the numeric and JSON read rules: a decimal into a float, the boundaries of the
 /// digit warning, NaN and out-of-range doubles, and a NULL into a non-nullable JSON value type.
 /// </summary>
+[Collection("TypeRegistry")]
 public class ReadNarrowingEdgeTests
 {
     private sealed class CountingLogger : ILogger

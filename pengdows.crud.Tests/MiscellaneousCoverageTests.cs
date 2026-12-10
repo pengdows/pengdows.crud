@@ -28,6 +28,8 @@ public class MiscellaneousCoverageTests
         Assert.True(context.TotalConnectionFailures >= 0);
         Assert.True(context.TotalConnectionsCreated >= 0);
         Assert.True(context.TotalConnectionTimeoutFailures >= 0);
+        Assert.Equal(0, context.TotalConnectionFailures);
+        Assert.Equal(0, context.TotalConnectionTimeoutFailures);
     }
 
     [Theory]

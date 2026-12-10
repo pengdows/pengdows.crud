@@ -40,27 +40,4 @@ public class TestTableTests
         Assert.Equal(typeof(NameEnum), enumAttr.EnumType);
     }
 
-    [Fact]
-    public void CreatedAt_ShouldHave_CreatedOnAttribute()
-    {
-        var prop = typeof(TestTable).GetProperty("CreatedAt");
-        Assert.NotNull(prop);
-        Assert.NotNull(prop.GetCustomAttribute<CreatedOnAttribute>());
-    }
-
-    [Fact]
-    public void JsonProperty_ShouldHave_JsonAttribute()
-    {
-        var prop = typeof(TestTable).GetProperty("JsonProperty");
-        Assert.NotNull(prop);
-        Assert.NotNull(prop.GetCustomAttribute<JsonAttribute>());
-    }
-
-    [Fact]
-    public void NonUpdateableColumn_ShouldHave_NonUpdateableAttribute()
-    {
-        var prop = typeof(TestTable).GetProperty("NonUpdateableColumn");
-        Assert.NotNull(prop);
-        Assert.NotNull(prop.GetCustomAttribute<NonUpdateableAttribute>());
-    }
 }

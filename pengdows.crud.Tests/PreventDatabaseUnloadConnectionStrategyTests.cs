@@ -9,6 +9,7 @@ using pengdows.crud.infrastructure;
 using pengdows.crud.strategies.connection;
 using pengdows.crud.@internal;
 using Xunit;
+using System.Data;
 
 #endregion
 
@@ -16,15 +17,6 @@ namespace pengdows.crud.Tests;
 
 public class PreventDatabaseUnloadConnectionStrategyTests
 {
-    [Fact]
-    public void Constructor_Should_Initialize_Strategy()
-    {
-        // Arrange & Act
-        var strategy = new PreventDatabaseUnloadConnectionStrategy();
-
-        // Assert
-        Assert.NotNull(strategy);
-    }
 
     // Regression guard: GetConnectionAsync must open the connection via OpenAsync, not the
     // blocking sync Open() -- calling Open() from inside an async method is exactly the
@@ -61,46 +53,37 @@ public class PreventDatabaseUnloadConnectionStrategyTests
     [Fact]
     public async Task GetConnectionAsync_Should_Return_Connection_For_Read_Operations()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
         var context = new DatabaseContext("test", factory);
         var strategy = new PreventDatabaseUnloadConnectionStrategy();
 
-        // Act
         var connection = await strategy.GetConnectionAsync(context, ExecutionType.Read, false);
 
-        // Assert
-        Assert.NotNull(connection);
+        Assert.Equal(ConnectionState.Open, connection.State);
     }
 
     [Fact]
     public async Task GetConnectionAsync_Should_Return_Connection_For_Write_Operations()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
         var context = new DatabaseContext("test", factory);
         var strategy = new PreventDatabaseUnloadConnectionStrategy();
 
-        // Act
         var connection = await strategy.GetConnectionAsync(context, ExecutionType.Write, false);
 
-        // Assert
-        Assert.NotNull(connection);
+        Assert.Equal(ConnectionState.Open, connection.State);
     }
 
     [Fact]
     public async Task GetConnectionAsync_Should_Handle_Shared_Connection_Request()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var context = new DatabaseContext("test", factory);
         var strategy = new PreventDatabaseUnloadConnectionStrategy();
 
-        // Act
         var connection = await strategy.GetConnectionAsync(context, ExecutionType.Read, true);
 
-        // Assert
-        Assert.NotNull(connection);
+        Assert.Equal(ConnectionState.Open, connection.State);
     }
 
 
@@ -116,6 +99,7 @@ public class PreventDatabaseUnloadConnectionStrategyTests
 
         // Act - should not throw
         await strategy.CloseConnectionAsync(connection, context);
+        Assert.Null(await Record.ExceptionAsync(() => strategy.CloseConnectionAsync(connection, context)));
     }
 
     [Fact]
@@ -128,43 +112,21 @@ public class PreventDatabaseUnloadConnectionStrategyTests
 
         // Act - should not throw
         await strategy.CloseConnectionAsync(null, context);
-    }
-
-    [Fact]
-    public void Dispose_Should_Cleanup_Resources()
-    {
-        // Arrange
-        var strategy = new PreventDatabaseUnloadConnectionStrategy();
-
-        // Act - should not throw
-        strategy.Dispose();
-    }
-
-    [Fact]
-    public async Task DisposeAsync_Should_Cleanup_Resources_Async()
-    {
-        // Arrange
-        var strategy = new PreventDatabaseUnloadConnectionStrategy();
-
-        // Act - should not throw
-        await strategy.DisposeAsync();
+        Assert.Null(await Record.ExceptionAsync(() => strategy.CloseConnectionAsync(null, context)));
     }
 
     [Fact]
     public async Task GetConnectionAsync_Should_Maintain_KeepAlive_Sentinel_Connection()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.SqlServer);
         var context = new DatabaseContext("test", factory);
         var strategy = new PreventDatabaseUnloadConnectionStrategy();
 
-        // Act - Get multiple connections
         var connection1 = await strategy.GetConnectionAsync(context, ExecutionType.Read, false);
         var connection2 = await strategy.GetConnectionAsync(context, ExecutionType.Write, false);
 
-        // Assert - Both should succeed (sentinel connection should be maintained)
-        Assert.NotNull(connection1);
-        Assert.NotNull(connection2);
+        Assert.Equal(ConnectionState.Open, connection1.State);
+        Assert.Equal(ConnectionState.Open, connection2.State);
     }
 
 
@@ -190,18 +152,15 @@ public class PreventDatabaseUnloadConnectionStrategyTests
     [Fact]
     public async Task GetConnectionAsync_Should_Work_With_Different_Execution_Types()
     {
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.Oracle);
         var context = new DatabaseContext("test", factory);
         var strategy = new PreventDatabaseUnloadConnectionStrategy();
 
-        // Act - Test all execution types
         var readConnection = await strategy.GetConnectionAsync(context, ExecutionType.Read, false);
         var writeConnection = await strategy.GetConnectionAsync(context, ExecutionType.Write, false);
 
-        // Assert
-        Assert.NotNull(readConnection);
-        Assert.NotNull(writeConnection);
+        Assert.Equal(ConnectionState.Open, readConnection.State);
+        Assert.Equal(ConnectionState.Open, writeConnection.State);
     }
 
     [Fact]
@@ -226,7 +185,6 @@ public class PreventDatabaseUnloadConnectionStrategyTests
     [Fact]
     public async Task GetConnectionAsync_Should_Handle_Context_With_Different_Connection_Strings()
     {
-        // Arrange
         var factory1 = new fakeDbFactory(SupportedDatabase.SqlServer);
         var factory2 = new fakeDbFactory(SupportedDatabase.PostgreSql);
 
@@ -235,13 +193,12 @@ public class PreventDatabaseUnloadConnectionStrategyTests
 
         var strategy = new PreventDatabaseUnloadConnectionStrategy();
 
-        // Act
         var connection1 = await strategy.GetConnectionAsync(context1, ExecutionType.Read, false);
         var connection2 = await strategy.GetConnectionAsync(context2, ExecutionType.Read, false);
 
-        // Assert - Should handle different contexts
-        Assert.NotNull(connection1);
-        Assert.NotNull(connection2);
+        Assert.NotSame(connection1, connection2);
+        Assert.Equal(ConnectionState.Open, connection1.State);
+        Assert.Equal(ConnectionState.Open, connection2.State);
     }
 
     [Fact]
@@ -259,6 +216,7 @@ public class PreventDatabaseUnloadConnectionStrategyTests
 
         // Act - second close should not throw
         await strategy.CloseConnectionAsync(connection, context);
+        Assert.Null(await Record.ExceptionAsync(() => strategy.CloseConnectionAsync(connection, context)));
     }
 
     [Fact]
@@ -296,4 +254,34 @@ public class PreventDatabaseUnloadConnectionStrategyTests
         Assert.True(ex == null || ex is InvalidOperationException,
             $"Expected no exception or InvalidOperationException, got: {ex?.GetType().Name}");
     }
+
+        [Fact]
+        public void Dispose_Should_Cleanup_Resources()
+        {
+            // Arrange
+            var strategy = new PreventDatabaseUnloadConnectionStrategy();
+
+            // Act - should not throw
+            strategy.Dispose();
+        }
+
+        [Fact]
+        public async Task DisposeAsync_Should_Cleanup_Resources_Async()
+        {
+            // Arrange
+            var strategy = new PreventDatabaseUnloadConnectionStrategy();
+
+            // Act - should not throw
+            await strategy.DisposeAsync();
+        }
+
+        [Fact]
+        public void Constructor_Should_Initialize_Strategy()
+        {
+            // Arrange & Act
+            var strategy = new PreventDatabaseUnloadConnectionStrategy();
+
+            // Assert
+            Assert.NotNull(strategy);
+        }
 }

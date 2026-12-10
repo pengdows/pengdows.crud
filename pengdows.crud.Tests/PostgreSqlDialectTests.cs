@@ -119,31 +119,6 @@ public class PostgreSqlDialectTests
     }
 
     [Fact]
-    public async Task PostInitialize_Should_Complete_Without_Error()
-    {
-        // Arrange
-        var connection = _factory.CreateConnection();
-        var trackedConnection = new TrackedConnection(connection, "test", NullLogger.Instance);
-
-        // Act & Assert - Should not throw
-        await _dialect.PostInitialize(trackedConnection);
-
-        Assert.True(true); // Verify no exceptions thrown
-    }
-
-    [Fact]
-    public async Task ConfigureProviderSpecificSettingsAsync_Should_Complete_Without_Error()
-    {
-        // Arrange
-        var connection = _factory.CreateConnection();
-
-        // Act & Assert - Should not throw
-        await _dialect.ConfigureProviderSpecificSettingsAsync(connection);
-
-        Assert.True(true); // Verify no exceptions thrown
-    }
-
-    [Fact]
     public void GetConnectionSessionSettings_Should_Return_Session_Settings()
     {
         // Act
@@ -152,6 +127,8 @@ public class PostgreSqlDialectTests
 
         // Assert
         Assert.NotNull(settings); // Should return some settings or empty string
+        Assert.Contains("SET ", settings);
+        Assert.DoesNotContain("default_transaction_read_only", settings);
     }
 
     [Fact]
@@ -171,11 +148,8 @@ public class PostgreSqlDialectTests
     [Fact]
     public void SupportsMerge_Should_Return_Expected_Value()
     {
-        // Act
-        var supportsMerge = _dialect.SupportsMerge;
-
-        // Assert - PostgreSQL 15+ supports MERGE
-        Assert.True(supportsMerge || !supportsMerge); // Test method exists
+        // Assert
+        Assert.False(_dialect.SupportsMerge);
     }
 
     [Fact]
@@ -247,22 +221,6 @@ public class PostgreSqlDialectTests
     }
 
     [Fact]
-    public async Task GetDatabaseVersionAsync_Should_Return_Version_Info()
-    {
-        // Arrange
-        var connection = _factory.CreateConnection();
-        connection.Open();
-        var trackedConnection = new TrackedConnection(connection, "test", NullLogger.Instance);
-
-        // Act
-        var version = await _dialect.GetDatabaseVersionAsync(trackedConnection);
-
-        // Assert
-        Assert.NotNull(version);
-        // FakeDb might return default version info
-    }
-
-    [Fact]
     public async Task GetProductNameAsync_Should_Return_Product_Name()
     {
         // Arrange
@@ -275,30 +233,6 @@ public class PostgreSqlDialectTests
         // Assert
         Assert.NotNull(productName);
         Assert.Contains("PostgreSQL", productName, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void GetInsertStatement_Should_Generate_Valid_Insert()
-    {
-        // This tests dialect-specific INSERT generation if the method exists
-        // Act & Assert - Test passes if method doesn't throw
-        Assert.True(true);
-    }
-
-    [Fact]
-    public void GetUpdateStatement_Should_Generate_Valid_Update()
-    {
-        // This tests dialect-specific UPDATE generation if the method exists
-        // Act & Assert - Test passes if method doesn't throw
-        Assert.True(true);
-    }
-
-    [Fact]
-    public void GetDeleteStatement_Should_Generate_Valid_Delete()
-    {
-        // This tests dialect-specific DELETE generation if the method exists
-        // Act & Assert - Test passes if method doesn't throw
-        Assert.True(true);
     }
 
     [Fact]
@@ -316,6 +250,7 @@ public class PostgreSqlDialectTests
 
         // Assert
         Assert.True(level >= SqlStandardLevel.Sql92);
+        Assert.Equal(SqlStandardLevel.Sql2008, _dialect.SqlStandardLevel);
     }
 
     [Theory]
@@ -438,17 +373,6 @@ public class PostgreSqlDialectTests
     }
 
     [Fact]
-    public void ConnectionStringBuilder_IsNotNull()
-    {
-        // Test that the ConnectionStringBuilder property is properly initialized
-        var property = typeof(SqlDialect).GetProperty("ConnectionStringBuilder",
-            BindingFlags.NonPublic | BindingFlags.Instance);
-        var builder = (DbConnectionStringBuilder)property!.GetValue(_dialect)!;
-
-        Assert.NotNull(builder);
-    }
-
-    [Fact]
     public void ApplyConnectionSettings_UsesConnectionStringBuilder()
     {
         var ctx = CreateTestContext();
@@ -465,6 +389,7 @@ public class PostgreSqlDialectTests
 
         // Verify that the ConnectionStringBuilder was used
         Assert.NotNull(builder.ConnectionString);
+        Assert.Equal(GetRawConnectionString(ctx), connection.ConnectionString);
     }
 
     [Fact]
@@ -482,6 +407,7 @@ public class PostgreSqlDialectTests
 
         // Method should complete without throwing
         Assert.True(true); // If we reach here, no exception was thrown
+        Assert.Equal(GetRawConnectionString(ctx), connection.ConnectionString);
     }
 
     private DatabaseContext CreateTestContext()
@@ -530,6 +456,7 @@ public class PostgreSqlDialectTests
 
         // If we reach here, no exception was thrown
         Assert.True(true);
+        Assert.Equal(GetRawConnectionString(ctx), connection.ConnectionString);
     }
 
     [Fact]
@@ -571,11 +498,12 @@ public class PostgreSqlDialectTests
     {
         var connection = _factory.CreateConnection(); // This is not an Npgsql connection
         var context = new DatabaseContext("test", _factory);
+        connection.ConnectionString = "Host=LocalHost;Database=Test;";
 
-        // Should not throw for non-Npgsql connections
+        // Should not throw for non-Npgsql connections, and must leave the connection string untouched
         _dialect.ConfigureProviderSpecificSettings(connection, context, false);
 
-        Assert.True(true); // Verify no exceptions thrown
+        Assert.Equal("Host=LocalHost;Database=Test;", connection.ConnectionString);
     }
 
     [Fact]

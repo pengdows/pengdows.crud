@@ -94,6 +94,7 @@ public class CreateWithReturningTemplateTests
 
         Assert.True(create.IsCommandTextRendered);
         Assert.True(returning.IsCommandTextRendered);
+        Assert.Contains("INSERT INTO", create.Query.ToString());
     }
 
     // A positional-parameter provider: the clone gets the template's parameter order with its text.
@@ -103,6 +104,7 @@ public class CreateWithReturningTemplateTests
         using var create = (SqlContainer)Gateway(SupportedDatabase.Informix).BuildCreate(NewRow());
 
         Assert.True(create.IsCommandTextRendered);
+        Assert.Contains("INSERT INTO", create.Query.ToString());
     }
 
     // PERF-031: the retrieve and delete templates (by id, by two ids, delete by id) were never rendered
@@ -117,5 +119,6 @@ public class CreateWithReturningTemplateTests
         using var delete = (SqlContainer)Gateway(db).BuildDelete(1);
 
         Assert.True(delete.IsCommandTextRendered);
+        Assert.Contains("DELETE FROM", delete.Query.ToString());
     }
 }

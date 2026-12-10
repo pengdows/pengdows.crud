@@ -66,62 +66,9 @@ public class TableGatewayBatchAndLifecycleEdgeCaseTests : IAsyncLifetime
     // Batch.cs — BatchUpdateAsync single-entity fast path (lines 159-162)
     // =========================================================================
 
-    [Fact]
-    public async Task BatchUpdateAsync_SingleEntity_DelegatesToUpdateAsync()
-    {
-        // Single entity must use the fast path (UpdateAsync delegation), not the batch loop.
-        // Covers lines 159-162 in TableGateway.Batch.cs.
-        var gateway = new TableGateway<TestEntitySimple, int>(_sqliteContext);
-        var entity = new TestEntitySimple { Id = 1, Name = "solo-update" };
-
-        var result = await gateway.BatchUpdateAsync(new[] { entity });
-
-        Assert.True(result >= 0);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_List_SingleEntity_DelegatesToBatchUpdate()
-    {
-        // UpdateAsync(IReadOnlyList) routes to BatchUpdateAsync → single-entity fast path.
-        var gateway = new TableGateway<TestEntitySimple, int>(_sqliteContext);
-        var result = await gateway.UpdateAsync(new[] { new TestEntitySimple { Id = 5, Name = "x" } });
-        Assert.True(result >= 0);
-    }
-
     // =========================================================================
     // Batch.cs — BatchUpdateAsync multi-entity loop (lines 164-174)
     // =========================================================================
-
-    [Fact]
-    public async Task BatchUpdateAsync_MultipleEntities_ExecutesAllContainers()
-    {
-        // Multi-entity path executes the foreach loop (lines 164-174).
-        // SQLite has SupportsBatchUpdate=false → individual containers per entity.
-        var gateway = new TableGateway<TestEntitySimple, int>(_sqliteContext);
-        var entities = new[]
-        {
-            new TestEntitySimple { Id = 1, Name = "first" },
-            new TestEntitySimple { Id = 2, Name = "second" }
-        };
-
-        var result = await gateway.BatchUpdateAsync(entities);
-        Assert.True(result >= 0);
-    }
-
-    [Fact]
-    public async Task BatchUpdateAsync_MultipleEntities_PostgreSql_ExecutesBatchSql()
-    {
-        // PostgreSQL supports batch UPDATE → exercises the batch-capable code path.
-        var gateway = new TableGateway<TestEntitySimple, int>(_pgContext);
-        var entities = new[]
-        {
-            new TestEntitySimple { Id = 1, Name = "pg-first" },
-            new TestEntitySimple { Id = 2, Name = "pg-second" }
-        };
-
-        var result = await gateway.BatchUpdateAsync(entities);
-        Assert.True(result >= 0);
-    }
 
     // =========================================================================
     // Batch.cs — BuildBatchUpdate with audit entity (line 220)
@@ -152,28 +99,6 @@ public class TableGatewayBatchAndLifecycleEdgeCaseTests : IAsyncLifetime
     // =========================================================================
     // Batch.cs — BatchUpsertAsync single-entity fast path (lines 361-365)
     // =========================================================================
-
-    [Fact]
-    public async Task BatchUpsertAsync_SingleEntity_DelegatesToUpsertAsync()
-    {
-        // Single entity must use the UpsertAsync fast path (lines 361-365 in Batch.cs).
-        // Pre-cancelled token tests hit the ThrowIfCancellationRequested at line 354,
-        // so this non-cancelled single-entity test is needed to cover lines 361-365.
-        var gateway = new TableGateway<TestEntity, int>(_pgContext, _audit);
-        var entity = new TestEntity { Name = "solo-upsert" };
-
-        var result = await gateway.BatchUpsertAsync(new[] { entity });
-        Assert.True(result >= 0);
-    }
-
-    [Fact]
-    public async Task UpsertAsync_List_SingleEntity_DelegatesToBatchUpsert()
-    {
-        // UpsertAsync(IReadOnlyList) → BatchUpsertAsync → single-entity fast path.
-        var gateway = new TableGateway<TestEntity, int>(_pgContext, _audit);
-        var result = await gateway.UpsertAsync(new[] { new TestEntity { Name = "y" } });
-        Assert.True(result >= 0);
-    }
 
     // =========================================================================
     // Core.cs — BuildBatchDelete(IReadOnlyCollection<TEntity>) null check (line 1073)
@@ -305,6 +230,7 @@ public class TableGatewayBatchAndLifecycleEdgeCaseTests : IAsyncLifetime
 
         // Verify no exception was thrown and connection is cleaned up.
         Assert.True(tracked.WasOpened);
+        Assert.Equal(ConnectionState.Closed, conn.State);
     }
 
     [Fact]
@@ -320,6 +246,7 @@ public class TableGatewayBatchAndLifecycleEdgeCaseTests : IAsyncLifetime
         await tracked.DisposeAsync();
 
         Assert.True(tracked.WasOpened);
+        Assert.Equal(ConnectionState.Closed, conn.State);
     }
 
     // =========================================================================
@@ -418,4 +345,79 @@ public class TableGatewayBatchAndLifecycleEdgeCaseTests : IAsyncLifetime
             return base.DisposeAsyncCore();
         }
     }
+
+        [Fact]
+        public async Task BatchUpdateAsync_MultipleEntities_ExecutesAllContainers()
+        {
+            // Multi-entity path executes the foreach loop (lines 164-174).
+            // SQLite has SupportsBatchUpdate=false → individual containers per entity.
+            var gateway = new TableGateway<TestEntitySimple, int>(_sqliteContext);
+            var entities = new[]
+            {
+                new TestEntitySimple { Id = 1, Name = "first" },
+                new TestEntitySimple { Id = 2, Name = "second" }
+            };
+
+            var result = await gateway.BatchUpdateAsync(entities);
+            Assert.True(result >= 0);
+        }
+
+        [Fact]
+        public async Task BatchUpdateAsync_MultipleEntities_PostgreSql_ExecutesBatchSql()
+        {
+            // PostgreSQL supports batch UPDATE → exercises the batch-capable code path.
+            var gateway = new TableGateway<TestEntitySimple, int>(_pgContext);
+            var entities = new[]
+            {
+                new TestEntitySimple { Id = 1, Name = "pg-first" },
+                new TestEntitySimple { Id = 2, Name = "pg-second" }
+            };
+
+            var result = await gateway.BatchUpdateAsync(entities);
+            Assert.True(result >= 0);
+        }
+
+        [Fact]
+        public async Task BatchUpdateAsync_SingleEntity_DelegatesToUpdateAsync()
+        {
+            // Single entity must use the fast path (UpdateAsync delegation), not the batch loop.
+            // Covers lines 159-162 in TableGateway.Batch.cs.
+            var gateway = new TableGateway<TestEntitySimple, int>(_sqliteContext);
+            var entity = new TestEntitySimple { Id = 1, Name = "solo-update" };
+
+            var result = await gateway.BatchUpdateAsync(new[] { entity });
+
+            Assert.True(result >= 0);
+        }
+
+        [Fact]
+        public async Task BatchUpsertAsync_SingleEntity_DelegatesToUpsertAsync()
+        {
+            // Single entity must use the UpsertAsync fast path (lines 361-365 in Batch.cs).
+            // Pre-cancelled token tests hit the ThrowIfCancellationRequested at line 354,
+            // so this non-cancelled single-entity test is needed to cover lines 361-365.
+            var gateway = new TableGateway<TestEntity, int>(_pgContext, _audit);
+            var entity = new TestEntity { Name = "solo-upsert" };
+
+            var result = await gateway.BatchUpsertAsync(new[] { entity });
+            Assert.True(result >= 0);
+        }
+
+        [Fact]
+        public async Task UpdateAsync_List_SingleEntity_DelegatesToBatchUpdate()
+        {
+            // UpdateAsync(IReadOnlyList) routes to BatchUpdateAsync → single-entity fast path.
+            var gateway = new TableGateway<TestEntitySimple, int>(_sqliteContext);
+            var result = await gateway.UpdateAsync(new[] { new TestEntitySimple { Id = 5, Name = "x" } });
+            Assert.True(result >= 0);
+        }
+
+        [Fact]
+        public async Task UpsertAsync_List_SingleEntity_DelegatesToBatchUpsert()
+        {
+            // UpsertAsync(IReadOnlyList) → BatchUpsertAsync → single-entity fast path.
+            var gateway = new TableGateway<TestEntity, int>(_pgContext, _audit);
+            var result = await gateway.UpsertAsync(new[] { new TestEntity { Name = "y" } });
+            Assert.True(result >= 0);
+        }
 }

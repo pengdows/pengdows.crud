@@ -128,6 +128,7 @@ public class DatabaseContextIsolationTests
 
         using var tx = context.BeginTransaction(IsolationLevel.Serializable);
         Assert.NotNull(tx);
+        Assert.Equal(IsolationLevel.Serializable, tx.IsolationLevel);
     }
 
     [Fact]

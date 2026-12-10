@@ -85,5 +85,6 @@ public class TransactionContextAdditionalTests
 
         var dialectProvider = (ISqlDialectProvider)tx;
         Assert.NotNull(dialectProvider.Dialect);
+        Assert.Same(ctx.Dialect, dialectProvider.Dialect);
     }
 }

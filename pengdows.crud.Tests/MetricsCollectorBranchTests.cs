@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using pengdows.crud.metrics;
 using pengdows.crud.@internal;
@@ -18,8 +19,15 @@ public class MetricsCollectorBranchTests
     public void MetricsChanged_IgnoresNullHandlers()
     {
         var collector = new MetricsCollector(MetricsOptions.Default);
+        var raised = 0;
+        Action handler = () => raised++;
+        collector.MetricsChanged += handler;
         collector.MetricsChanged += null!;
         collector.MetricsChanged -= null!;
+
+        collector.ConnectionOpened();
+
+        Assert.Equal(1, raised);
     }
 
     [Fact]

@@ -163,6 +163,7 @@ public class CodeReviewFixTests
         var result = resolver.ResolveWithDetail(IsolationProfile.FastWithRisks);
         // Verify it resolved to something valid
         Assert.True(Enum.IsDefined(typeof(IsolationLevel), result.Level));
+        Assert.NotEqual(IsolationLevel.Unspecified, result.Level);
     }
 
     // ================================================================

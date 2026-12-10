@@ -20,6 +20,7 @@ namespace pengdows.crud.Tests.typesystem;
 /// value when it doesn't, a double keeps the digits it carries when it becomes a decimal, and a
 /// decimal that loses digits on the way to a double is reported as a warning.
 /// </summary>
+[Collection("TypeRegistry")]
 public class ReadNarrowingAndJsonGapTests
 {
     [Table("json_gap")]

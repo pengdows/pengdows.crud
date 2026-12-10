@@ -76,6 +76,7 @@ public sealed class SqliteExactValueBindingTests
             Assert.True(p.Size == 0 ? false : p.Size >= ((string)p.Value!).Length,
                 $"{p.ParameterName}: Size {p.Size} truncates '{p.Value}'");
         }
+        var strings = Params(sc).Values.Where(p => p.Value is string).ToList(); Assert.NotEmpty(strings); // then keep the existing Size >= length loop
     }
 
     [Theory]

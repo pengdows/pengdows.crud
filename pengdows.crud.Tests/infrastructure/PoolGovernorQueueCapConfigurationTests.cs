@@ -98,5 +98,6 @@ public class PoolGovernorQueueCapConfigurationTests
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(gateField);
         Assert.NotNull(gateField!.GetValue(writerGovernor));
+        Assert.Equal(7, writerGovernor.MaxQueueDepth); // MaxQueueDepth is internal on PoolGovernor
     }
 }

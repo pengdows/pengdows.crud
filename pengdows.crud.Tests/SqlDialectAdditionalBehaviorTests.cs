@@ -276,6 +276,7 @@ public class SqlDialectAdditionalBehaviorTests
 
         var name = dialect.GenerateRandomName(10, 3);
         Assert.True(name.Length <= 3);
+        Assert.Equal(3, name.Length);
     }
 
 

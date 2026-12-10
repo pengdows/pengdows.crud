@@ -69,17 +69,23 @@ public class DataReaderMapperTrackedReaderTests
     [Fact]
     public async Task StreamAsync_ITrackedReader_IteratesWithoutError()
     {
-        await using var ctx = CreateContext();
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        await using var ctx = new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory);
+        var conn = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)ctx.GetConnection(ExecutionType.Read, false)).UnderlyingConnection;
+        conn.EnqueueReaderResult(new[]
+        {
+            new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "a" },
+            new Dictionary<string, object?> { ["Id"] = 2, ["Name"] = "b" },
+        });
         var sc = ctx.CreateSqlContainer("SELECT 1");
         await using var reader = await sc.ExecuteReaderAsync();
-
         var count = 0;
         await foreach (var _ in DataReaderMapper.StreamAsync<SimpleDto>(reader))
         {
             count++;
         }
 
-        Assert.True(count >= 0); // may be 0 or 1 depending on fakeDb result
+        Assert.Equal(2, count);
     }
 
     // -------------------------------------------------------------------------
@@ -89,17 +95,23 @@ public class DataReaderMapperTrackedReaderTests
     [Fact]
     public async Task StreamAsync_ITrackedReaderWithOptions_IteratesWithoutError()
     {
-        await using var ctx = CreateContext();
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        await using var ctx = new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory);
+        var conn = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)ctx.GetConnection(ExecutionType.Read, false)).UnderlyingConnection;
+        conn.EnqueueReaderResult(new[]
+        {
+            new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "a" },
+            new Dictionary<string, object?> { ["Id"] = 2, ["Name"] = "b" },
+        });
         var sc = ctx.CreateSqlContainer("SELECT 1");
         await using var reader = await sc.ExecuteReaderAsync();
-
         var count = 0;
         await foreach (var _ in DataReaderMapper.StreamAsync<SimpleDto>(reader, MapperOptions.Default))
         {
             count++;
         }
 
-        Assert.True(count >= 0);
+        Assert.Equal(2, count);
     }
 
     // -------------------------------------------------------------------------
@@ -143,10 +155,16 @@ public class DataReaderMapperTrackedReaderTests
     [Fact]
     public async Task IDataReaderMapper_StreamAsync_ITrackedReaderWithOptions_IteratesWithoutError()
     {
-        await using var ctx = CreateContext();
+        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        await using var ctx = new DatabaseContext("Data Source=:memory:;EmulatedProduct=Sqlite", factory);
+        var conn = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)ctx.GetConnection(ExecutionType.Read, false)).UnderlyingConnection;
+        conn.EnqueueReaderResult(new[]
+        {
+            new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "a" },
+            new Dictionary<string, object?> { ["Id"] = 2, ["Name"] = "b" },
+        });
         var sc = ctx.CreateSqlContainer("SELECT 1");
         await using var reader = await sc.ExecuteReaderAsync();
-
         IDataReaderMapper mapper = DataReaderMapper.Instance;
         var count = 0;
         await foreach (var _ in mapper.StreamAsync<SimpleDto>(reader, MapperOptions.Default))
@@ -154,6 +172,6 @@ public class DataReaderMapperTrackedReaderTests
             count++;
         }
 
-        Assert.True(count >= 0);
+        Assert.Equal(2, count);
     }
 }

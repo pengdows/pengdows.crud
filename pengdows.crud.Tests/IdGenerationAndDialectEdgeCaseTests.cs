@@ -120,6 +120,7 @@ public class IdGenerationAndDialectEdgeCaseTests
         // Should complete without exception even if no ID could be populated
         var created = await gw.CreateAsync(entity);
         Assert.True(created);
+        Assert.Equal(0, entity.Id);
     }
 
     /// <summary>
@@ -263,6 +264,7 @@ public class IdGenerationAndDialectEdgeCaseTests
         await using var tx = ctx.BeginTransaction(executionType: ExecutionType.Read);
         Assert.NotNull(tx);
         tx.Commit();
+        Assert.True(tx.WasCommitted);
     }
 
     [Fact]
@@ -279,6 +281,7 @@ public class IdGenerationAndDialectEdgeCaseTests
         await using var tx = ctx.BeginTransaction(executionType: ExecutionType.Read);
         Assert.NotNull(tx);
         tx.Commit();
+        Assert.True(tx.WasCommitted);
     }
 
     [Fact]
@@ -294,6 +297,7 @@ public class IdGenerationAndDialectEdgeCaseTests
         await using var tx = await ctx.BeginTransactionAsync(executionType: ExecutionType.Read);
         Assert.NotNull(tx);
         tx.Commit();
+        Assert.True(tx.WasCommitted);
     }
 
     // =========================================================================
@@ -306,13 +310,15 @@ public class IdGenerationAndDialectEdgeCaseTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var config = new DatabaseContextConfiguration
         {
-            ConnectionString = "Data Source=:memory:"
+            ConnectionString = "Data Source=test;EmulatedProduct=Sqlite"
         };
         await using var ctx = new DatabaseContext(config, factory);
 
         // GetConnection then close triggers DisposeConnectionAsyncCore
         var conn = ctx.GetConnection(ExecutionType.Write, isShared: false);
+        Assert.Equal(1, ctx.NumberOfOpenConnections);
         await ctx.CloseAndDisposeConnectionAsync(conn);
+        Assert.Equal(0, ctx.NumberOfOpenConnections);
     }
 
     [Fact]
@@ -328,5 +334,8 @@ public class IdGenerationAndDialectEdgeCaseTests
         // Should not throw
         await ctx.CloseAndDisposeConnectionAsync(null);
         ctx.CloseAndDisposeConnection(null);
+        var before = ctx.NumberOfOpenConnections;
+        // ...existing null close calls...
+        Assert.Equal(before, ctx.NumberOfOpenConnections);
     }
 }

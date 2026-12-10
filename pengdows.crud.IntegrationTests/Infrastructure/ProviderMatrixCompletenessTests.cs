@@ -115,20 +115,6 @@ public class ProviderMatrixCompletenessTests
         AssertStatusSetMatches(report, MatrixStatus.Missing, KnownMissingTypeCatalogEntries, "type-catalog MISSING");
     }
 
-    /// <summary>
-    /// Prints the full completeness matrix to test output in the "Provider / dimension: STATUS"
-    /// format — a human-readable snapshot for whoever's deciding what to work on next, without
-    /// needing to run every other test here individually.
-    /// </summary>
-    [Fact]
-    public void ProviderMatrix_PrintsFullCompletenessReport()
-    {
-        foreach (var line in ProviderMatrixReport.Build())
-        {
-            _output.WriteLine(line.ToString());
-        }
-    }
-
     private static void AssertStatusSetMatches(
         IEnumerable<MatrixCheckResult> report,
         MatrixStatus status,

@@ -130,6 +130,7 @@ public class TableGatewayAdditionalBranchTests : RealSqliteContextTestBase
         var container = await helper.BuildUpdateAsync(entity, true);
 
         Assert.NotNull(container);
+        Assert.Contains("WHERE", container.Query.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -161,5 +162,6 @@ public class TableGatewayAdditionalBranchTests : RealSqliteContextTestBase
         var container = await helper.BuildUpdateAsync(loaded, true);
 
         Assert.NotNull(container);
+        Assert.Contains("UPDATE", container.Query.ToString(), StringComparison.Ordinal);
     }
 }

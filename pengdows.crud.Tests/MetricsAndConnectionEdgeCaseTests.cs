@@ -162,6 +162,7 @@ public class MetricsAndConnectionEdgeCaseTests
         Assert.True(metrics.CommandsExecuted >= 5);
         // EWMA might still be 0 if commands are too fast; just verify it doesn't throw
         Assert.True(metrics.AvgCommandMs >= 0);
+        Assert.Equal(5, metrics.CommandsExecuted);  // verify context construction executes no counted commands
     }
 
     [Fact]
@@ -192,31 +193,33 @@ public class MetricsAndConnectionEdgeCaseTests
         Assert.True(metrics.CommandsExecuted >= 20);
         Assert.True(metrics.P95CommandMs >= 0);
         Assert.True(metrics.P99CommandMs >= 0);
+        Assert.True(metrics.P99CommandMs >= metrics.P95CommandMs);
     }
 
     [Fact]
     public async Task MetricsCollector_LongLivedConnectionThreshold_DetectsLongConnection()
     {
-        var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
+        var factory = new fakeDbFactory(SupportedDatabase.PostgreSql);
         var config = new DatabaseContextConfiguration
         {
-            ConnectionString = "Data Source=:memory:",
+            // Standard mode takes one pooled lease per operation, so each operation's hold is measured.
+            ConnectionString = "Host=localhost;Database=test",
+            DbMode = DbMode.Standard,
             EnableMetrics = true,
             MetricsOptions = new MetricsOptions
             {
-                // Set a very short threshold so our test connection is "long-lived"
+                // Any held connection exceeds one tick, so every hold must be classified as long-lived.
                 LongConnectionThreshold = TimeSpan.FromTicks(1)
             }
         };
         await using var ctx = new DatabaseContext(config, factory);
 
-        // Open and close a connection; with 1-tick threshold it should be long-lived
-        var sc = ctx.CreateSqlContainer("SELECT 1");
-        await sc.ExecuteNonQueryAsync();
+        await using (var sc = ctx.CreateSqlContainer("SELECT 1"))
+        {
+            await sc.ExecuteNonQueryAsync();
+        }
 
-        var metrics = ctx.Metrics;
-        // Just verify we got here without error; actual LongLivedConnections depends on timing
-        Assert.True(metrics.LongLivedConnections >= 0);
+        Assert.True(ctx.Metrics.LongLivedConnections >= 1);
     }
 
     [Fact]
@@ -302,6 +305,7 @@ public class MetricsAndConnectionEdgeCaseTests
 
         Assert.True(count1 >= 1);
         Assert.True(count2 >= 1);
+        Assert.Equal(count1, count2);  // keep Assert.True(count1 >= 1)
     }
 
     // =========================================================================
@@ -341,6 +345,8 @@ public class MetricsAndConnectionEdgeCaseTests
         await using var tx = await ctx.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         Assert.NotNull(tx);
         tx.Commit();
+        Assert.Equal(IsolationLevel.ReadCommitted, tx.IsolationLevel);  // verify Sqlite resolves ReadCommitted to itself; else assert the resolved level
+        Assert.True(tx.WasCommitted);
     }
 
     [Fact]
@@ -357,6 +363,8 @@ public class MetricsAndConnectionEdgeCaseTests
         await using var tx = await ctx.BeginTransactionAsync();
         // Don't commit — let dispose handle rollback
         Assert.NotNull(tx);
+        tx.Rollback();
+        Assert.True(tx.WasRolledBack);
     }
 
     // =========================================================================

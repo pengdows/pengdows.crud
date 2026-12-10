@@ -164,13 +164,13 @@ public class QueryCacheTests : SqlLiteContextTestBase
         TypeMap.Register<CacheEntity>();
         var helper = new TableGateway<CacheEntity, int>(Context);
 
-        await Task.WhenAll(
-            Task.Run(() => helper.BuildDelete(1)),
-            Task.Run(() => helper.BuildDelete(2))
-        );
+        var sqls = await Task.WhenAll(
+            Task.Run(() => helper.BuildDelete(1).Query.ToString()),
+            Task.Run(() => helper.BuildDelete(2).Query.ToString()));
 
         var cache = GetQueryCache(helper);
-        Assert.True(cache.ContainsKey("DeleteById"));
+        Assert.Equal(sqls[0], sqls[1]);
+        Assert.Equal(sqls[0], cache["DeleteById"]);
     }
 
     [Fact]

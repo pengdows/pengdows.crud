@@ -23,6 +23,7 @@
 // - ToMilliseconds(): Converts Stopwatch ticks to milliseconds.
 // =============================================================================
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using pengdows.crud.enums;
 using pengdows.crud.metrics;
@@ -51,6 +52,7 @@ internal sealed class MetricsCollector
     private long _connectionsOpened;
     private long _connectionsClosed;
     private long _longLivedConnections;
+    private readonly ConcurrentDictionary<object, long> _liveLeases = new(ReferenceEqualityComparer.Instance);
 
     private long _commandsExecuted;
     private long _commandsFailed;
@@ -106,6 +108,26 @@ internal sealed class MetricsCollector
     internal void ConnectionOpened()
     {
         _parent?.ConnectionOpened();
+        CountOpened();
+    }
+
+    /// <summary>
+    /// Counts a lease and records it as live, so <see cref="LongLivedConnections"/> can classify it while it is still held.
+    /// </summary>
+    internal void ConnectionOpened(object lease, long acquiredAt)
+    {
+        _parent?.ConnectionOpened(lease, acquiredAt);
+        CountOpened();
+        if (acquiredAt > 0)
+        {
+            // Stamped on Stopwatch, the clock CountLiveLongLived reads. acquiredAt comes from the governor's injected clock,
+            // whose origin need not match Stopwatch's, so it cannot be used to age the lease here.
+            _liveLeases[lease] = Stopwatch.GetTimestamp();
+        }
+    }
+
+    private void CountOpened()
+    {
         var current = Interlocked.Increment(ref _connectionsCurrent);
         UpdateMax(ref _connectionsMax, current);
         Interlocked.Increment(ref _connectionsOpened);
@@ -115,6 +137,33 @@ internal sealed class MetricsCollector
     internal void ConnectionClosed(double holdDurationMs)
     {
         _parent?.ConnectionClosed(holdDurationMs);
+        CountClosed(holdDurationMs);
+    }
+
+    /// <summary>
+    /// Counts a released lease and removes it from the live set. The lease is counted once as released, never as live too.
+    /// </summary>
+    internal void ConnectionClosed(object lease, double holdDurationMs)
+    {
+        _parent?.ConnectionClosed(lease, holdDurationMs);
+        // Dropped from the live set first, then counted as released. A snapshot in between can miss the lease for a moment,
+        // but never counts it twice: counting first would let a snapshot see it as both released and live.
+        _liveLeases.TryRemove(lease, out _);
+#if PENGDOWS_CRUD_TEST_HOOKS
+        TestOnlyBetweenLiveRemovalAndReleasedCount?.Invoke();
+#endif
+        CountClosed(holdDurationMs);
+    }
+
+#if PENGDOWS_CRUD_TEST_HOOKS
+    /// <summary>
+    /// Test-only seam between the live-set removal and the released count, where a snapshot can miss a lease for a moment.
+    /// </summary>
+    internal Action? TestOnlyBetweenLiveRemovalAndReleasedCount { get; set; }
+#endif
+
+    private void CountClosed(double holdDurationMs)
+    {
         Decrement(ref _connectionsCurrent);
         Interlocked.Increment(ref _connectionsClosed);
         if (holdDurationMs > 0d)
@@ -364,6 +413,31 @@ internal sealed class MetricsCollector
         NotifyUpdated();
     }
 
+    /// <summary>
+    /// Leases still held that have already exceeded the long-connection threshold. Best-effort: the released and live
+    /// counts are read without a lock, so a lease closing during a snapshot can be seen once or briefly not at all.
+    /// </summary>
+    private long CountLiveLongLived()
+    {
+        if (_liveLeases.IsEmpty)
+        {
+            return 0;
+        }
+
+        var thresholdMs = _options.LongConnectionThreshold.TotalMilliseconds;
+        var now = Stopwatch.GetTimestamp();
+        long count = 0;
+        foreach (var entry in _liveLeases)
+        {
+            if (ToMilliseconds(now - entry.Value) >= thresholdMs)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     internal MetricsSnapshot CreateSnapshot()
     {
         var percentiles = _percentileRing?.CreateSnapshot() ?? PercentileSnapshot.Empty;
@@ -376,7 +450,7 @@ internal sealed class MetricsCollector
             _connectionHold.GetValue(),
             _connectionOpenDuration.GetValue(),
             _connectionCloseDuration.GetValue(),
-            Interlocked.Read(ref _longLivedConnections),
+            Interlocked.Read(ref _longLivedConnections) + CountLiveLongLived(),
             Interlocked.Read(ref _commandsExecuted),
             Interlocked.Read(ref _commandsFailed),
             Interlocked.Read(ref _commandsTimedOut),

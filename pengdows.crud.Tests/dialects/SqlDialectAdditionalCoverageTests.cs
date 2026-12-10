@@ -112,7 +112,8 @@ public class SqlDialectAdditionalCoverageTests
             Environment.SetEnvironmentVariable("PENGDOWS_PARAM_TIMING", "1");
             var dialect = CreateBaseDialect();
             var param = dialect.CreateDbParameter("p", DbType.Int32, 42);
-            Assert.NotNull(param);
+            Assert.Equal(DbType.Int32, param.DbType);
+            Assert.Equal(42, param.Value);
         }
         finally
         {

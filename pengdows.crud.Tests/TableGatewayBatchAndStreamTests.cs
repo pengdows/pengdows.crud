@@ -136,6 +136,7 @@ public class TableGatewayBatchAndStreamTests
         var result = await gw.BatchCreateAsync(entities);
 
         Assert.True(result >= 0); // fakeDb returns 1 per batch statement
+        Assert.True(result > 0);
     }
 
     [Fact]
@@ -206,6 +207,7 @@ public class TableGatewayBatchAndStreamTests
         var result = await gw.BatchUpsertAsync(new[] { entity });
 
         Assert.True(result >= 0);
+        Assert.Equal(1, result);
     }
 
     [Fact]
@@ -223,6 +225,8 @@ public class TableGatewayBatchAndStreamTests
         var result = await gw.BatchUpsertAsync(entities);
 
         Assert.True(result >= 0);
+        Assert.Contains("ON CONFLICT", gw.BuildBatchUpsert(entities)[0].Query.ToString());
+        Assert.True(result > 0);
     }
 
     [Fact]
@@ -260,6 +264,8 @@ public class TableGatewayBatchAndStreamTests
         var result = await gw.BatchUpsertAsync(entities);
 
         Assert.True(result >= 0);
+        Assert.Contains("ON DUPLICATE KEY UPDATE", gw.BuildBatchUpsert(entities)[0].Query.ToString());
+        Assert.True(result > 0);
     }
 
     [Fact]
@@ -296,6 +302,7 @@ public class TableGatewayBatchAndStreamTests
         var result = await gw.BatchUpsertAsync(entities);
 
         Assert.True(result >= 0);
+        Assert.True(result > 0);
     }
 
     [Fact]

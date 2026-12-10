@@ -31,26 +31,6 @@ public class ConnectionLocalStateContractTests
     }
 
     [Fact]
-    public void DisablePrepare_SetsFlag()
-    {
-        var state = new ConnectionLocalState();
-
-        state.DisablePrepare();
-
-        Assert.True(state.PrepareDisabled);
-    }
-
-    [Fact]
-    public void MarkSessionSettingsApplied_SetsFlag()
-    {
-        var state = new ConnectionLocalState();
-
-        state.MarkSessionSettingsApplied();
-
-        Assert.True(state.SessionSettingsApplied);
-    }
-
-    [Fact]
     public void MarkShapePrepared_FirstMark_AddsWithoutEviction()
     {
         var state = new ConnectionLocalState();
@@ -133,4 +113,24 @@ public class ConnectionLocalStateContractTests
         Assert.Equal(0, evicted);
         Assert.True(state.IsAlreadyPreparedForShape("SELECT 99"));
     }
+
+        [Fact]
+        public void DisablePrepare_SetsFlag()
+        {
+            var state = new ConnectionLocalState();
+
+            state.DisablePrepare();
+
+            Assert.True(state.PrepareDisabled);
+        }
+
+        [Fact]
+        public void MarkSessionSettingsApplied_SetsFlag()
+        {
+            var state = new ConnectionLocalState();
+
+            state.MarkSessionSettingsApplied();
+
+            Assert.True(state.SessionSettingsApplied);
+        }
 }

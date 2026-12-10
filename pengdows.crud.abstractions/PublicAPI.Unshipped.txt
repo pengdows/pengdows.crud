@@ -94,3 +94,7 @@ pengdows.crud.configuration.IDatabaseContextConfiguration.SessionSettingsMode.se
 pengdows.crud.enums.SessionSettingsMode
 pengdows.crud.enums.SessionSettingsMode.Normal = 0 -> pengdows.crud.enums.SessionSettingsMode
 pengdows.crud.enums.SessionSettingsMode.Paranoid = 1 -> pengdows.crud.enums.SessionSettingsMode
+pengdows.crud.dialects.ISqlDialect.CurrentUtcTimestampExpression.get -> string!
+pengdows.crud.dialects.ISqlDialect.SelectWithoutTableSuffix.get -> string!
+pengdows.crud.dialects.ISqlDialect.SkipLockedClause.get -> string?
+pengdows.crud.dialects.ISqlDialect.SkipLockedTableHint.get -> string?

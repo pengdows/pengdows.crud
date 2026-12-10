@@ -266,6 +266,7 @@ public class PengdowsMetricsObserverTests
 
         observer.Untrack(ctx);
         observer.Untrack(ctx); // second call must not throw
+        Assert.False(observer.IsTracking(ctx));
     }
 
     // ── Untrack on already-disposed context is safe ───────────────────────
@@ -281,6 +282,7 @@ public class PengdowsMetricsObserverTests
         ctx.Dispose();
 
         observer.Untrack(ctx); // must not throw even though ctx is already disposed
+        Assert.False(observer.IsTracking(ctx));
     }
 
     // ── Two contexts tracked independently ────────────────────────────────

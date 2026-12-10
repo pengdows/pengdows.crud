@@ -21,6 +21,7 @@ public class DatabaseContextDataSourceTests
         using var _ = new FakeDbDataSource("Data Source=fake-register-test", SupportedDatabase.Sqlite);
         var registered = DbProviderFactories.GetFactory("pengdows.crud.fakeDb");
         Assert.NotNull(registered);
+        Assert.IsType<fakeDbFactory>(registered);
     }
 
     [Fact]

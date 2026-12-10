@@ -29,20 +29,17 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
     [Fact]
     public async Task TryExecuteScalarAsync_CommandTypeOverload_ReturnsResult()
     {
-        // Covers line 1245: return TryExecuteScalarAsync<T>(ExecutionType.Read, commandType, CancellationToken.None)
         await using var sc = Context.CreateSqlContainer("SELECT 1");
         var result = await sc.TryExecuteScalarAsync<int>(CommandType.Text);
-        // ScalarResult is a struct — check status, not nullability
-        Assert.True(result.Status >= 0);
+        Assert.Equal(1, result.Value);
     }
 
     [Fact]
     public async Task TryExecuteScalarAsync_CommandTypeCancellationTokenOverload_ReturnsResult()
     {
-        // Covers line 1251: return TryExecuteScalarAsync<T>(ExecutionType.Read, commandType, cancellationToken)
         await using var sc = Context.CreateSqlContainer("SELECT 1");
         var result = await sc.TryExecuteScalarAsync<int>(CommandType.Text, CancellationToken.None);
-        Assert.True(result.Status >= 0);
+        Assert.Equal(1, result.Value);
     }
 
     // =========================================================================
@@ -75,6 +72,7 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
 
         using var clone = sc.Clone(Context);
         Assert.NotNull(clone);
+        Assert.Equal("SELECT 42", clone.Query.ToString());
     }
 
     // =========================================================================
@@ -96,6 +94,7 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
         using var clone = sc.Clone();
         Assert.NotNull(clone);
         Assert.True(clone.Query.ToString().Length > 0);
+        Assert.Equal(sc.Query.ToString(), clone.Query.ToString());
     }
 
     // =========================================================================
@@ -115,6 +114,7 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
 
         using var clone = sc.Clone();
         Assert.NotNull(clone);
+        Assert.Equal(sc.Query.ToString(), clone.Query.ToString());
     }
 
     // =========================================================================
@@ -224,6 +224,7 @@ public class SqlContainerEdgeCaseTests : SqlLiteContextTestBase
         // Clone copies _renderedParameterMap (lines 2041-2042)
         using var clone = sc.Clone();
         Assert.NotNull(clone);
+        Assert.Equal(sc.Query.ToString(), clone.Query.ToString());
     }
 
     // =========================================================================

@@ -147,6 +147,7 @@ public class MySqlTranslatorTests
 
         Assert.NotNull(result);
         Assert.IsAssignableFrom<DatabaseException>(result);
+        Assert.IsType<CommandTimeoutException>(result);
     }
 
     /// <summary>Error code 4025 — MariaDB check constraint violation.</summary>
@@ -183,6 +184,7 @@ public class MySqlTranslatorTests
 
         Assert.NotNull(result);
         Assert.IsAssignableFrom<DatabaseException>(result);
+        Assert.IsType<CommandTimeoutException>(result);
     }
 
     // Server connection limit (confirmed live 2026-09-27, mysql:latest and mariadb:latest with

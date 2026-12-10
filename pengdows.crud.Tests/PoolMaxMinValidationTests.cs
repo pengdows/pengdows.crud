@@ -88,6 +88,7 @@ public sealed class PoolMaxMinValidationTests
 
         using var ctx = new DatabaseContext(config, new fakeDbFactory(SupportedDatabase.SqlServer));
         Assert.NotNull(ctx);
+        Assert.Contains("Min Pool Size=0", ctx.ConnectionString, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -98,6 +99,7 @@ public sealed class PoolMaxMinValidationTests
 
         using var ctx = new DatabaseContext(config, new fakeDbFactory(SupportedDatabase.SqlServer));
         Assert.NotNull(ctx);
+        Assert.Contains("Min Pool Size=5", ctx.ConnectionString, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -108,6 +110,7 @@ public sealed class PoolMaxMinValidationTests
 
         using var ctx = new DatabaseContext(config, new fakeDbFactory(SupportedDatabase.SqlServer));
         Assert.NotNull(ctx);
+        Assert.Contains("Min Pool Size=5", ctx.ConnectionString, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -117,6 +120,7 @@ public sealed class PoolMaxMinValidationTests
 
         using var ctx = new DatabaseContext(config, new fakeDbFactory(SupportedDatabase.SqlServer));
         Assert.NotNull(ctx);
+        Assert.Contains("Min Pool Size=0", ctx.ConnectionString, StringComparison.OrdinalIgnoreCase);
     }
 
     // =========================================================================

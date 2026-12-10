@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 #region
 
 using System;
@@ -9,6 +10,7 @@ using pengdows.crud.exceptions;
 using pengdows.crud.infrastructure;
 using pengdows.crud.fakeDb;
 using Xunit;
+using System.Linq;
 
 #endregion
 
@@ -314,15 +316,24 @@ public class TableGatewayCreateAsyncStateMachineTests
         var typeMap = new TypeMapRegistry();
         typeMap.Register<TestEntityWithAutoId>();
         var factory = new fakeDbFactory(SupportedDatabase.MySql);
-        factory.SetNonQueryResult(1);
         var context = new DatabaseContext("Data Source=test;EmulatedProduct=MySql", factory, typeMap);
         var helper = new TableGateway<TestEntityWithAutoId, int>(context);
         var entity = new TestEntityWithAutoId { Name = "Test" };
+
+        // The operation connection returns the generated id as the second result set of the compound INSERT.
+        var opConn = new fakeDbConnection();
+        opConn.EnqueueMultiResultReader(new[]
+        {
+            Array.Empty<Dictionary<string, object?>>(),
+            new[] { new Dictionary<string, object?> { { "id", 55L } } }
+        });
+        factory.Connections.Insert(0, opConn);
 
         // CT overload → CT CreateAsync → default path → CT PopulateGeneratedIdAsync
         var result = await helper.CreateAsync(entity, context, CancellationToken.None);
 
         Assert.True(result);
+        Assert.Equal(55, entity.Id);
     }
 
     [Fact]
@@ -385,5 +396,14 @@ public class TableGatewayCreateAsyncStateMachineTests
         var result = await helper.CreateAsync(entity, context);
 
         Assert.True(result);
+        var bound = _factory.Connections.Concat(_factory.CreatedConnections)
+            .SelectMany(c => c.ExecutedNonQueryCommands.Concat(c.ExecutedReaderCommands))
+            .SelectMany(c => c.Parameters)
+            .Select(p => p.Value)
+            .ToList();
+        Assert.Contains("Test", bound);
+        // SQLite binds a decimal as a REAL when a double holds it exactly, so 95.5 arrives as 95.5d.
+        Assert.Contains(95.5d, bound);
+        Assert.Contains(true, bound);
     }
 }

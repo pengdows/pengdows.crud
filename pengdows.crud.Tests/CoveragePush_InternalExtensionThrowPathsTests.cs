@@ -84,6 +84,7 @@ public class CoveragePush_InternalExtensionThrowPathsTests
         // Just ensure it doesn't throw and returns a valid bool
         var result = dialect.ShouldDisablePrepareOn(ex);
         Assert.IsType<bool>(result);
+        Assert.True(result);
     }
 
     [Fact]
@@ -98,5 +99,6 @@ public class CoveragePush_InternalExtensionThrowPathsTests
         var table = dialect.GetDataSourceInformationSchema(conn);
         // The result may be null or empty for fakeDb, but must not throw
         Assert.True(table == null || table.GetType().Name == "DataTable");
+        Assert.NotNull(table);
     }
 }

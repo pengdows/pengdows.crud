@@ -51,19 +51,19 @@ public class AuditFieldLogicTests : SqlLiteContextTestBase
     [Fact]
     public async Task TimeOnlyAuditFields_NoResolver_ShouldWork()
     {
-        // Arrange
         TypeMap.Register<TimeOnlyAuditEntity>();
         var helper = new TableGateway<TimeOnlyAuditEntity, int>(Context); // No audit resolver
 
         await CreateTimeOnlyAuditTable();
 
-        // Act & Assert - Should not throw
+        var before = DateTime.UtcNow.AddSeconds(-5);
         var entity = new TimeOnlyAuditEntity { Name = Guid.NewGuid().ToString() };
         var success = await helper.CreateAsync(entity, Context);
+        var after = DateTime.UtcNow.AddSeconds(5);
 
         Assert.True(success);
-        Assert.True(entity.CreatedOn > DateTime.MinValue);
-        Assert.True(entity.LastUpdatedOn > DateTime.MinValue);
+        Assert.InRange(entity.CreatedOn, before, after);
+        Assert.InRange(entity.LastUpdatedOn, before, after);
     }
 
     [Fact]

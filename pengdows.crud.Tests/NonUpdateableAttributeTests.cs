@@ -24,12 +24,4 @@ public class NonUpdateableAttributeTests
         Assert.True(usage.Inherited);
     }
 
-    [Fact]
-    public void ShouldHave_NonUpdateableAttribute()
-    {
-        var prop = typeof(TestTable).GetProperty("NonUpdateableColumn");
-
-        var attr = prop?.GetCustomAttribute<NonUpdateableAttribute>();
-        Assert.NotNull(attr);
-    }
 }

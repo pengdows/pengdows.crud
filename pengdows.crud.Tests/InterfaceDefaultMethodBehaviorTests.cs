@@ -66,18 +66,6 @@ public class InterfaceDefaultMethodBehaviorTests
     }
 
     [Fact]
-    public void PrepareStatements_DefaultsFromDataSourceInfo()
-    {
-        var dataSourceInfo = new Mock<IDataSourceInformation>();
-        dataSourceInfo.SetupGet(d => d.DefaultPrepareStatements).Returns(true);
-
-        var context = new Mock<IDatabaseContext> { CallBase = true };
-        context.SetupGet(c => c.DataSourceInfo).Returns(dataSourceInfo.Object);
-        // DefaultPrepareStatements is no longer exposed on IDatabaseContext,
-        // but we can assert on the mock setup if needed, or remove this test.
-    }
-
-    [Fact]
     public void ISqlDialect_DefaultMembers_ExecuteBranches()
     {
         // RenderJsonArgument and RenderMergeSource live on IInternalSqlDialect; mock that.

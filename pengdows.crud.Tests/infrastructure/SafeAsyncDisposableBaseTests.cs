@@ -66,6 +66,9 @@ public class SafeAsyncDisposableBaseTests
         var disposable = new TestAsyncDisposable();
 
         disposable.CallThrowIfDisposed();
+
+        Assert.False(disposable.IsDisposed);
+        Assert.Equal(0, disposable.DisposeManagedCallCount);
     }
 
     [Fact]

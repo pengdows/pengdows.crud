@@ -19,14 +19,6 @@ public class ReusableAsyncLockerTests
         Assert.Throws<ArgumentNullException>(() => new ReusableAsyncLocker(null!));
     }
 
-    [Fact]
-    public void Constructor_ValidSemaphore_DoesNotThrow()
-    {
-        using var sem = new SemaphoreSlim(1, 1);
-        var locker = new ReusableAsyncLocker(sem);
-        Assert.NotNull(locker);
-    }
-
     // ---------------------------------------------------------------
     // Lock (synchronous)
     // ---------------------------------------------------------------
@@ -505,6 +497,7 @@ public class ReusableAsyncLockerTests
 
         var result = await locker.TryLockAsync(TimeSpan.Zero);
         Assert.True(result);
+        Assert.Equal(0, sem.CurrentCount);
 
         await locker.DisposeAsync();
     }

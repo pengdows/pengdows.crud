@@ -80,27 +80,6 @@ public class ThreadingTests
     }
 
     [Fact]
-    public void RealAsyncLocker_Constructor_WithSemaphore_Creates()
-    {
-        using var semaphore = new SemaphoreSlim(1, 1);
-
-        using var locker = new RealAsyncLocker(semaphore);
-
-        Assert.NotNull(locker);
-    }
-
-    [Fact]
-    public void RealAsyncLocker_Constructor_WithSemaphoreAndLogger_Creates()
-    {
-        using var semaphore = new SemaphoreSlim(1, 1);
-        var logger = new TestLogger();
-
-        using var locker = new RealAsyncLocker(semaphore, logger);
-
-        Assert.NotNull(locker);
-    }
-
-    [Fact]
     public async Task RealAsyncLocker_LockAsync_AcquiresLock()
     {
         using var semaphore = new SemaphoreSlim(1, 1);

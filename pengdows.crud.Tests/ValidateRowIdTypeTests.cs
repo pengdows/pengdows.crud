@@ -16,21 +16,6 @@ public class ValidateRowIdTypeTests : SqlLiteContextTestBase
         TypeMap.Register<SimpleEntity>();
     }
 
-    /*
-    [Theory]
-    [InlineData(typeof(int))]
-    [InlineData(typeof(long))]
-    [InlineData(typeof(Guid))]
-    [InlineData(typeof(string))]
-    [InlineData(typeof(int?))]
-    [InlineData(typeof(Guid?))]
-    public void Constructor_SupportedTypes_DoesNotThrow(Type idType)
-    {
-        var helperType = typeof(TableGateway<,>).MakeGenericType(typeof(SimpleEntity), idType);
-        var helper = Activator.CreateInstance(helperType, Context);
-        Assert.NotNull(helper);
-    }*/
-
     [Fact]
     public void Constructor_UnsupportedType_Throws()
     {

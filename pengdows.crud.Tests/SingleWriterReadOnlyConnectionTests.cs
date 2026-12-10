@@ -53,20 +53,18 @@ public class SingleWriterReadOnlyConnectionTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var ctx = CreateContext(factory);
 
-        // Get and release write connection
         var write = ctx.GetConnection(ExecutionType.Write);
         await write.OpenAsync();
-        // It's okay if query_only=OFF is applied as part of the baseline/reset logic
+        var writeUnderlying = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)write).UnderlyingConnection;
         ctx.CloseAndDisposeConnection(write);
 
-        // Now get read connection
         var read = ctx.GetConnection(ExecutionType.Read);
         await read.OpenAsync();
+        var readUnderlying = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)read).UnderlyingConnection;
         ctx.CloseAndDisposeConnection(read);
 
-        // SQLite read-only is enforced via Mode=ReadOnly in the connection string
-        var readConn = factory.CreatedConnections.FirstOrDefault(c => c.ConnectionStringHistory.Any(cs =>
-            cs.Contains("Mode=ReadOnly", StringComparison.OrdinalIgnoreCase)));
-        Assert.NotNull(readConn);
+        // Control: the read connection is the one that carries Mode=ReadOnly.
+        Assert.Contains(readUnderlying.ConnectionStringHistory, cs => cs.Contains("Mode=ReadOnly", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(writeUnderlying.ConnectionStringHistory, cs => cs.Contains("Mode=ReadOnly", StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -121,7 +121,7 @@ SqlServer snapshot=True rcsi=True
 Oracle snapshot=False rcsi=False
   levels: ReadCommitted,Serializable
   SafeNonBlockingReads: ReadCommitted degraded=False | tx ReadCommitted
-  StrictConsistency: Serializable degraded=False | tx Serializable
+  StrictConsistency: Serializable degraded=True | tx throws TransactionModeNotSupportedException
   FastWithRisks: ReadCommitted degraded=False | tx ReadCommitted
   atLeast ReadUncommitted: ReadCommitted
   atLeast ReadCommitted: ReadCommitted
@@ -131,7 +131,7 @@ Oracle snapshot=False rcsi=False
 Oracle snapshot=False rcsi=True
   levels: ReadCommitted,Serializable
   SafeNonBlockingReads: ReadCommitted degraded=False | tx ReadCommitted
-  StrictConsistency: Serializable degraded=False | tx Serializable
+  StrictConsistency: Serializable degraded=True | tx throws TransactionModeNotSupportedException
   FastWithRisks: ReadCommitted degraded=False | tx ReadCommitted
   atLeast ReadUncommitted: ReadCommitted
   atLeast ReadCommitted: ReadCommitted
@@ -141,7 +141,7 @@ Oracle snapshot=False rcsi=True
 Oracle snapshot=True rcsi=False
   levels: ReadCommitted,Serializable
   SafeNonBlockingReads: ReadCommitted degraded=False | tx ReadCommitted
-  StrictConsistency: Serializable degraded=False | tx Serializable
+  StrictConsistency: Serializable degraded=True | tx throws TransactionModeNotSupportedException
   FastWithRisks: ReadCommitted degraded=False | tx ReadCommitted
   atLeast ReadUncommitted: ReadCommitted
   atLeast ReadCommitted: ReadCommitted
@@ -151,7 +151,7 @@ Oracle snapshot=True rcsi=False
 Oracle snapshot=True rcsi=True
   levels: ReadCommitted,Serializable
   SafeNonBlockingReads: ReadCommitted degraded=False | tx ReadCommitted
-  StrictConsistency: Serializable degraded=False | tx Serializable
+  StrictConsistency: Serializable degraded=True | tx throws TransactionModeNotSupportedException
   FastWithRisks: ReadCommitted degraded=False | tx ReadCommitted
   atLeast ReadUncommitted: ReadCommitted
   atLeast ReadCommitted: ReadCommitted

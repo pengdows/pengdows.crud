@@ -8,6 +8,7 @@ using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
 using pengdows.crud.wrappers;
 using Xunit;
+using pengdows.crud.threading;
 
 #endregion
 
@@ -33,26 +34,6 @@ public class SqlContainerAndTypeMapSupplementalTests : SqlLiteContextTestBase
 
         // Assert
         Assert.NotNull(connectionString);
-    }
-
-    [Fact]
-    public void CreatedByAttribute_CanBeInstantiated()
-    {
-        // Act
-        var attribute = new CreatedByAttribute();
-
-        // Assert
-        Assert.NotNull(attribute);
-    }
-
-    [Fact]
-    public void CreatedOnAttribute_CanBeInstantiated()
-    {
-        // Act
-        var attribute = new CreatedOnAttribute();
-
-        // Assert
-        Assert.NotNull(attribute);
     }
 
     [Fact]
@@ -180,16 +161,12 @@ public class SqlContainerAndTypeMapSupplementalTests : SqlLiteContextTestBase
     [Fact]
     public void WrappedConnection_GetLock_ReturnsLock()
     {
-        // Test TrackedConnection lock functionality
-        // Arrange
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         var connection = factory.CreateConnection();
         var tracked = new TrackedConnection(connection);
 
-        // Act
         var lockObj = tracked.GetLock();
 
-        // Assert
-        Assert.NotNull(lockObj);
+        Assert.Same(NoOpAsyncLocker.Instance, lockObj);
     }
 }

@@ -32,7 +32,7 @@ pengdows.crud supports 23 directly supported database products via the `Supporte
 
 > **SQL-92 fallback:** If dialect detection cannot identify the connected product, pengdows.crud falls back to a conservative SQL-92 compatible dialect. SQL-92 is a fallback behavior, not a distinct supported database product, and has no `SupportedDatabase` enum value.
 
-> **Spanner drivers:** Spanner is supported only through its PostgreSQL interface, over Npgsql or PGAdapter (`SupportedDatabase.Spanner`). The native .NET ADO.NET provider `Google.Cloud.Spanner.Data` is **not supported**: it does not yet satisfy the ADO.NET contract pengdows.crud requires (conformance tests show violations that prevent reliable provider substitution), and pengdows.crud adds no provider-specific workarounds for it. The defects were reported to `googleapis/google-cloud-dotnet` (#16037, #16041–#16056). The maintainer has not accepted them as proposed. She says the library does not aim to conform to the third-party conformance suite, sets a high bar for behavior changes, disputes the contract reading for some of the cases, and asks for production repros rather than emulator ones; the PRs are still waiting on the multi-approver review Google requires, so none has merged. The record is in [docs/UPSTREAM.md](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance/blob/main/docs/UPSTREAM.md) in the conformance repo. Support will be reconsidered once the fixes are merged and verified against production Spanner.
+> **Spanner drivers:** Spanner is supported only through its PostgreSQL interface, over Npgsql or PGAdapter (`SupportedDatabase.Spanner`). The native .NET ADO.NET provider `Google.Cloud.Spanner.Data` is **not supported**: it does not yet satisfy the ADO.NET contract pengdows.crud requires (conformance tests show violations that prevent reliable provider substitution), and pengdows.crud adds no provider-specific workarounds for it. The defects were reported to `googleapis/google-cloud-dotnet` as pull requests: #16037, #16044, #16045, #16046, #16048, #16050, #16052, #16054 and #16056. On 2026-10-29 the maintainer closed #16037 without merging, because it bundles several unrelated changes. She asked for one issue per change, each with evidence from official Microsoft documentation and an analysis of whether the change could break existing users, followed by targeted PRs. She also requires a Google CLA before any contribution is accepted. As of 2026-12-09 the other eight PRs are still open and none has merged. Support will be reconsidered once the fixes are merged and verified against production Spanner. The record is in [docs/UPSTREAM.md](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance/blob/main/docs/UPSTREAM.md) in the conformance repo.
 
 > **Aurora variants:** `AuroraMySql` and `AuroraPostgreSql` are managed AWS services with no Docker image. They are detection labels: `DatabaseDetectionService` reports them as the context's `Product`, and everything else behaves exactly as MySQL/PostgreSQL — the same dialect class, session settings, isolation levels, type mappings (JSON, arrays, ranges, network types) and exception translation. Code that branches on the engine should treat both values alike (e.g. `Product is SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql`). Until 2.0.6 some of that did not hold: isolation levels, advanced-type mappings and read coercion were keyed on `MySql`/`PostgreSql` only (VAR-001). No separate integration suite is required; 3.0 folds the two values into `MySql`/`PostgreSql` (VAR-002).
 
@@ -206,7 +206,41 @@ The following features have no version gate in the dialect code but require a mi
 |--------|---------|-----|
 | MySqlConnector | 2.6.1 | 2.3.0 through 2.6.0 fail a prepared `INSERT ... RETURNING` executed a second time on MariaDB, whatever the parameter values ("Expected result set to have 0 columns, but it contains 1 columns"), and close the connection. pengdows.crud prepares statements on MySqlConnector, so any repeated insert hits it. 2.2.7 and older don't have the bug but are below the minimum too. Confirmed live on MariaDB 11.4.13, 2026-10-22. Every 2.x release reports assembly version 2.0.0.0, so the file version is compared. |
 | pengdows.flatfile | 0.2.1-preview.29 | Earlier releases store a DAY TO SECOND INTERVAL literal written into an INTERVAL column as the text of the engine's IntervalValue, which every later read fails to parse (pengdows/pengdows.flatfile daceb58). Before preview.6, releases refuse DateOnly/TimeOnly parameters and cannot compare a DateTime or TimeSpan with a DATE or TIME column, so a DATE or TIME column cannot be filtered; preview.2 to preview.5 also wrote a TIME outside a day and then failed every read of the table (pengdows/pengdows.flatfile#1). Every 0.2.1 preview reports file version 0.2.1.0, so the informational version is compared, prerelease-aware. |
-| MySql.Data | none | Allowed. It fails parts of the ADO.NET contract (`StateChange` reports `Open → Open`, reader access before `Read` doesn't throw, parameter defaults are wrong, async commands can hang past their timeout, a `BINARY(16)` Guid threw reading COR-014), none of which pengdows.crud depends on any more or corrupts data. Its backslash-escaped text parameters (BP-115) are worked around by dropping `NO_BACKSLASH_ESCAPES` from the session settings. MySqlConnector remains the recommended driver (it prepares server-side). |
+| MySql.Data | none (not supported) | Not supported; see [Unsupported ADO.NET Providers](#unsupported-ado-net-providers). Its known ADO.NET contract failures (`StateChange` reports `Open → Open`, reader access before `Read` doesn't throw, parameter defaults are wrong, async commands can hang past their timeout, a `BINARY(16)` Guid threw reading COR-014) are not a version floor, so there is no minimum to enforce. MySqlConnector is the supported MySQL driver. |
+
+## Unsupported ADO.NET Providers
+
+These providers are **not supported** by pengdows.crud. Using one is not a supported configuration, and the test evidence for it does not count toward support:
+
+| Provider | Product | Status |
+|----------|---------|--------|
+| `MySql.Data` | MySQL, MariaDB | Not supported. It runs, but slowly, and it has fidelity problems in the ADO.NET contract. Use MySqlConnector. |
+| `System.Data.SQLite` | SQLite | Not supported. It runs, but it is slower and less faithful than Microsoft.Data.Sqlite. Use Microsoft.Data.Sqlite. |
+| `Google.Cloud.Spanner.Data` (official Google Spanner .NET provider) | Google Cloud Spanner | Not supported and unusable: it fails in practice. Spanner is supported only through its PostgreSQL interface, over Npgsql or PGAdapter (see the Spanner note above). |
+
+"Connects and runs some statements" does not make a provider supported. These providers may appear to work for simple cases, but the results they produce are not guaranteed to match the contract pengdows.crud depends on.
+
+A provider can be supported only after it passes the ADO.NET conformance suite at [pengdows/pengdows.AdoNetApiTest.conformance](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance) with no failures that pengdows.crud requires. A provider that passes only the parts it needs, or passes connectivity and CRUD alone, does not qualify. Until then, pengdows.crud does not add workarounds for these providers, and defects found in them are not treated as pengdows.crud bugs.
+
+### Upstream contribution status
+
+Status of the ADO.NET and provider fixes filed upstream by the maintainer, checked on 2026-12-09. "Merged" means the fix is in the upstream default branch. A fix can land under a different PR or commit than the one originally filed, so the counts below are per filed PR.
+
+| Project | Merged | Open | Closed without merge | Notes |
+|---------|--------|------|----------------------|-------|
+| DuckDB.NET | 16 | 0 | 1 | Includes the GetOrdinal fallback and the BLOB and decimal fixes. |
+| Microsoft `dotnet/efcore` (SQLite) | 6 | 0 | 1 | Includes the GetOrdinal exception change (#39353). |
+| Microsoft `dotnet/SqlClient` | 1 | 0 | 0 | RemoveAt exception type (#4874). |
+| Microsoft `dotnet/runtime` (OleDb) | 0 | 3 | 0 | |
+| YDB .NET SDK | 3 | 3 | 0 | |
+| Firebird NETProvider | 1 | 3 | 2 | |
+| Spanner (`googleapis/google-cloud-dotnet`) | 0 | 8 | 1 | See the Spanner note above. |
+| Sybase ASE (AdoNetCore.AseClient) | 0 | 10 | 1 | |
+| Npgsql | 0 | 3 | 0 | |
+| Dapper | 0 | 0 | 19 | Five of the filed PRs (#2264, #2257, #2247, #2254, #2251) were landed by the maintainer in #2272 (2026-11-20), which credits them. |
+| MySql.Data (`mysql/mysql-connector-net`) | 0 | 0 | 24 | Closed as duplicates, or assigned to MySQL's internal bug queue. No public commit references those bugs, so whether the fixes shipped is unverified. |
+| MySqlConnector | 0 | 0 | 1 | #1680 was closed as superseded by #1681, which merged. |
+| Conformance suite (`mysql-net/AdoNetApiTest`) | 0 | 0 | 1 | |
 
 ## Default Pool Sizes (Provider vs Practical)
 

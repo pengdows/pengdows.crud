@@ -13,6 +13,7 @@ namespace pengdows.crud;
 /// Handles parameter creation, connection lifetime, quoting logic,
 /// transaction configuration, and dialect-specific behavior.
 /// </summary>
+[Obsolete("Renamed to IExecutionContext in 3.0; this name is removed in 3.0.", false)]
 public interface IDatabaseContext : ISafeAsyncDisposableBase
 {
     /// <summary>

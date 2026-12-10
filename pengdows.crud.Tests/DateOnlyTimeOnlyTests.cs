@@ -102,8 +102,7 @@ public sealed class DateOnlyTimeOnlyTests
     [InlineData(DbType.Object)]
     public void Validator_AcceptsDateOnly_ForDateTypes(DbType dbType)
     {
-        DbTypeValidator.Validate(dbType, typeof(DateOnly));
-        DbTypeValidator.Validate(dbType, (object)SampleDate);
+        Assert.True(DbTypeValidator.IsCompatible(dbType, (object)SampleDate));
     }
 
     [Theory]
@@ -111,8 +110,7 @@ public sealed class DateOnlyTimeOnlyTests
     [InlineData(DbType.Object)]
     public void Validator_AcceptsTimeOnly_ForTimeTypes(DbType dbType)
     {
-        DbTypeValidator.Validate(dbType, typeof(TimeOnly));
-        DbTypeValidator.Validate(dbType, (object)SampleTime);
+        Assert.True(DbTypeValidator.IsCompatible(dbType, (object)SampleTime));
     }
 
     [Theory]
