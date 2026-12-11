@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using pengdows.crud.attributes;
 using pengdows.crud.enums;
+using pengdows.crud.fakeDb;
 using pengdows.crud.infrastructure;
 using Xunit;
 
@@ -246,6 +247,15 @@ public class RetrieveStreamAsyncTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var context = new DatabaseContext("Data Source=:memory:", factory);
         var helper = new TableGateway<TestEntity, int>(context);
+        var connection = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)
+            context.GetConnection(ExecutionType.Read, false)).UnderlyingConnection;
+        var readerResult = new pengdows.crud.fakeDb.fakeDbDataReader(Enumerable.Range(1, 10).Select(id => new Dictionary<string, object>
+        {
+            ["id"] = id,
+            ["name"] = $"name-{id}",
+            ["value"] = id * 10
+        }));
+        connection.EnqueueReaderResult(readerResult);
 
         // Use only 10 IDs to stay within SQLite's parameter limits
         var ids = Enumerable.Range(1, 10).ToArray();
@@ -262,7 +272,9 @@ public class RetrieveStreamAsyncTests
         }
 
         // Assert - Should stop early
-        Assert.True(processedCount <= 5, "Should stop early when breaking from loop");
+        Assert.Equal(5, processedCount);
+        Assert.True(readerResult.IsClosed);
+        Assert.True(readerResult.Read(), "The reader should still have rows after enumeration is disposed.");
     }
 
     [Fact]
@@ -273,6 +285,12 @@ public class RetrieveStreamAsyncTests
         await using var context1 = new DatabaseContext("Data Source=:memory:", factory);
         await using var context2 = new DatabaseContext("Data Source=:memory:", factory);
         var helper = new TableGateway<TestEntity, int>(context1);
+        var customConnection = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)
+            context2.GetConnection(ExecutionType.Read, false)).UnderlyingConnection;
+        customConnection.EnqueueReaderResult(new[]
+        {
+            new Dictionary<string, object?> { ["id"] = 42, ["name"] = "custom", ["value"] = 7 }
+        });
 
         var ids = new[] { 1, 2 };
 
@@ -284,7 +302,7 @@ public class RetrieveStreamAsyncTests
         }
 
         // Assert - Should complete successfully with custom context
-        Assert.True(count >= 0);
+        Assert.Equal(1, count);
     }
 
     [Fact]
@@ -294,6 +312,12 @@ public class RetrieveStreamAsyncTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var context = new DatabaseContext("Data Source=:memory:", factory);
         var helper = new TableGateway<TestEntity, int>(context);
+        var connection = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)
+            context.GetConnection(ExecutionType.Read, false)).UnderlyingConnection;
+        connection.EnqueueReaderResult(new[]
+        {
+            new Dictionary<string, object?> { ["id"] = 42, ["name"] = "default", ["value"] = 7 }
+        });
 
         var ids = new[] { 1 };
 
@@ -305,7 +329,7 @@ public class RetrieveStreamAsyncTests
         }
 
         // Assert
-        Assert.True(count >= 0); // Should complete successfully
+        Assert.Equal(1, count);
     }
 
     [Fact]
@@ -315,6 +339,14 @@ public class RetrieveStreamAsyncTests
         var factory = new fakeDbFactory(SupportedDatabase.Sqlite);
         await using var context = new DatabaseContext("Data Source=:memory:", factory);
         var helper = new TableGateway<TestEntity, int>(context);
+        var connection = (fakeDbConnection)((pengdows.crud.@internal.IInternalConnectionWrapper)
+            context.GetConnection(ExecutionType.Read, false)).UnderlyingConnection;
+        connection.EnqueueReaderResult(Enumerable.Range(1, 20).Select(id => new Dictionary<string, object?>
+        {
+            ["id"] = id,
+            ["name"] = $"name-{id}",
+            ["value"] = id * 10
+        }));
 
         // Use 20 IDs to stay within SQLite limits while still testing streaming behavior
         var ids = Enumerable.Range(1, 20).ToArray();
@@ -331,6 +363,6 @@ public class RetrieveStreamAsyncTests
         }
 
         // Assert
-        Assert.True(results.Count <= 10, "Should stop early without processing all IDs");
+        Assert.Equal(10, results.Count);
     }
 }
