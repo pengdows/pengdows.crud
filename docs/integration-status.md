@@ -17,26 +17,26 @@ Access runs only on Windows.
 
 | Database | net8.0 | net10.0 |
 |---|---|---|
-| Sqlite | 159 pass, 0 fail, 0 skip · 2026-12-10 12:56Z · 6e28152d+ | 159 pass, 0 fail, 0 skip · 2026-12-10 13:24Z · 6e28152d+ |
-| PostgreSql | 192 pass, 0 fail, 0 skip · 2026-12-10 12:56Z · 6e28152d+ | 192 pass, 0 fail, 0 skip · 2026-12-10 13:23Z · 6e28152d+ |
-| SqlServer | 162 pass, 0 fail, 0 skip · 2026-12-10 12:50Z · 6e28152d+ | 162 pass, 0 fail, 0 skip · 2026-12-10 13:18Z · 6e28152d+ |
-| MySql | 170 pass, 0 fail, 0 skip · 2026-12-10 12:55Z · 6e28152d+ | 170 pass, 0 fail, 0 skip · 2026-12-10 13:23Z · 6e28152d+ |
-| MariaDb | 170 pass, 0 fail, 0 skip · 2026-12-10 12:55Z · 6e28152d+ | 170 pass, 0 fail, 0 skip · 2026-12-10 13:23Z · 6e28152d+ |
-| Firebird | 158 pass, 0 fail, 0 skip · 2026-12-10 12:46Z · 6e28152d+ | 158 pass, 0 fail, 0 skip · 2026-12-10 13:14Z · 6e28152d+ |
-| CockroachDb | 188 pass, 0 fail, 0 skip · 2026-12-10 12:52Z · 6e28152d+ | 188 pass, 0 fail, 0 skip · 2026-12-10 13:19Z · 6e28152d+ |
-| DuckDB | 158 pass, 0 fail, 0 skip · 2026-12-10 12:55Z · 6e28152d+ | 158 pass, 0 fail, 0 skip · 2026-12-10 13:22Z · 6e28152d+ |
-| Oracle | 160 pass, 0 fail, 0 skip · 2026-12-10 12:53Z · 6e28152d+ | 160 pass, 0 fail, 0 skip · 2026-12-10 13:21Z · 6e28152d+ |
-| YugabyteDb | 192 pass, 0 fail, 0 skip · 2026-12-10 12:49Z · 6e28152d+ | 192 pass, 0 fail, 0 skip · 2026-12-10 13:16Z · 6e28152d+ |
-| TiDb | 170 pass, 0 fail, 0 skip · 2026-12-10 12:57Z · 6e28152d+ | 170 pass, 0 fail, 0 skip · 2026-12-10 13:24Z · 6e28152d+ |
-| FlatFile | 158 pass, 0 fail, 0 skip · 2026-12-10 12:57Z · 6e28152d+ | 158 pass, 0 fail, 0 skip · 2026-12-10 13:25Z · 6e28152d+ |
-| Db2 | 158 pass, 0 fail, 0 skip · 2026-12-10 12:44Z · 6e28152d+ | 158 pass, 0 fail, 0 skip · 2026-12-10 13:12Z · 6e28152d+ |
-| Informix | 159 pass, 0 fail, 0 skip · 2026-12-10 12:57Z · 6e28152d+ | 159 pass, 0 fail, 0 skip · 2026-12-10 13:25Z · 6e28152d+ |
-| SybaseASE | 158 pass, 0 fail, 0 skip · 2026-12-10 12:52Z · 6e28152d+ | 158 pass, 0 fail, 0 skip · 2026-12-10 13:20Z · 6e28152d+ |
-| Spanner | 158 pass, 0 fail, 0 skip · 2026-12-10 13:06Z · 6e28152d+ | 158 pass, 0 fail, 0 skip · 2026-12-10 13:35Z · 6e28152d+ |
-| SingleStore | 170 pass, 0 fail, 0 skip · 2026-12-10 14:22Z · 6e28152d+ | 170 pass, 0 fail, 0 skip · 2026-12-10 14:23Z · 6e28152d+ |
+| Sqlite | 159 pass, 0 fail, 0 skip · 2026-12-12 13:34Z · 821672e7+ | 159 pass, 0 fail, 0 skip · 2026-12-12 13:56Z · 821672e7+ |
+| PostgreSql | 192 pass, 0 fail, 0 skip · 2026-12-12 13:34Z · 821672e7+ | 192 pass, 0 fail, 0 skip · 2026-12-12 13:56Z · 821672e7+ |
+| SqlServer | 162 pass, 0 fail, 0 skip · 2026-12-12 13:24Z · 821672e7+ | 162 pass, 0 fail, 0 skip · 2026-12-12 13:50Z · 821672e7+ |
+| MySql | 170 pass, 0 fail, 0 skip · 2026-12-12 13:32Z · 821672e7+ | 170 pass, 0 fail, 0 skip · 2026-12-12 13:55Z · 821672e7+ |
+| MariaDb | 170 pass, 0 fail, 0 skip · 2026-12-12 13:33Z · 821672e7+ | 170 pass, 0 fail, 0 skip · 2026-12-12 13:55Z · 821672e7+ |
+| Firebird | 158 pass, 0 fail, 0 skip · 2026-12-12 13:15Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 13:45Z · 821672e7+ |
+| CockroachDb | 188 pass, 0 fail, 0 skip · 2026-12-12 13:25Z · 821672e7+ | 188 pass, 0 fail, 0 skip · 2026-12-12 13:51Z · 821672e7+ |
+| DuckDB | 158 pass, 0 fail, 0 skip · 2026-12-12 13:31Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 13:54Z · 821672e7+ |
+| Oracle | 161 pass, 0 fail, 0 skip · 2026-12-12 13:29Z · 821672e7+ | 161 pass, 0 fail, 0 skip · 2026-12-12 13:52Z · 821672e7+ |
+| YugabyteDb | 192 pass, 0 fail, 0 skip · 2026-12-12 13:17Z · 821672e7+ | 192 pass, 0 fail, 0 skip · 2026-12-12 13:48Z · 821672e7+ |
+| TiDb | 170 pass, 0 fail, 0 skip · 2026-12-12 13:34Z · 821672e7+ | 170 pass, 0 fail, 0 skip · 2026-12-12 13:56Z · 821672e7+ |
+| FlatFile | 158 pass, 0 fail, 0 skip · 2026-12-12 13:35Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 14:00Z · 821672e7+ |
+| Db2 | 158 pass, 0 fail, 0 skip · 2026-12-12 13:12Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 13:43Z · 821672e7+ |
+| Informix | 159 pass, 0 fail, 0 skip · 2026-12-12 13:35Z · 821672e7+ | 159 pass, 0 fail, 0 skip · 2026-12-12 13:57Z · 821672e7+ |
+| SybaseASE | 158 pass, 0 fail, 0 skip · 2026-12-12 13:27Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 13:51Z · 821672e7+ |
+| Spanner | 158 pass, 0 fail, 0 skip · 2026-12-12 13:33Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 14:06Z · 821672e7+ |
+| SingleStore | 170 pass, 0 fail, 0 skip · 2026-12-12 13:30Z · 821672e7+ | 170 pass, 0 fail, 0 skip · 2026-12-12 13:53Z · 821672e7+ |
 | Snowflake | 158 pass, 0 fail, 0 skip · 2026-12-01 20:07Z · 6effe3d6+ | 158 pass, 0 fail, 0 skip · 2026-12-01 20:28Z · 6effe3d6+ |
-| SapHana | 158 pass, 0 fail, 0 skip · 2026-12-10 12:41Z · 6e28152d+ | 158 pass, 0 fail, 0 skip · 2026-12-10 13:09Z · 6e28152d+ |
-| InterBase | 158 pass, 0 fail, 0 skip · 2026-11-30 22:14Z · 2f8b2fec | 158 pass, 0 fail, 0 skip · 2026-11-30 22:17Z · 2f8b2fec |
+| SapHana | 158 pass, 0 fail, 0 skip · 2026-12-12 13:09Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 13:41Z · 821672e7+ |
+| InterBase | 158 pass, 0 fail, 0 skip · 2026-12-12 13:38Z · 821672e7+ | 158 pass, 0 fail, 0 skip · 2026-12-12 14:00Z · 821672e7+ |
 | Access | 158 pass, 0 fail, 0 skip · 2026-12-11 17:19Z · 22a58461 | 158 pass, 0 fail, 0 skip · 2026-12-11 17:21Z · 22a58461 |
 | AuroraPostgreSql | 193 pass, 0 fail, 0 skip · 2026-12-10 15:29Z · 6e28152d+ | 193 pass, 0 fail, 0 skip · 2026-12-10 15:44Z · 6e28152d+ |
 | AuroraMySql | 171 pass, 0 fail, 0 skip · 2026-12-10 15:34Z · 6e28152d+ | 171 pass, 0 fail, 0 skip · 2026-12-10 15:48Z · 6e28152d+ |
