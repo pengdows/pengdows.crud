@@ -36,6 +36,20 @@ public sealed class PublicApiReasonsTests
         }
     }
 
+    [Fact]
+    public void FakeDbEnlistedTransaction_HasARecordedReason()
+    {
+        // Added in 2.0.7 (REVIEW_POLICY 4D: every entry added from 2.0.7 on needs its reason here).
+        var root = Root();
+        var unshipped = File.ReadAllLines(Path.Combine(root, "pengdows.crud.fakeDb", "PublicAPI.Unshipped.txt"));
+        var reasons = File.ReadAllLines(Path.Combine(root, "pengdows.crud.fakeDb", "PublicAPI.Unshipped.reasons.txt"));
+        const string member = "fakeDbConnection.EnlistedTransaction";
+
+        Assert.Contains(unshipped, line => line.StartsWith("pengdows.crud.fakeDb." + member + ".get ", StringComparison.Ordinal));
+        var reason = reasons.FirstOrDefault(r => r.StartsWith(member + ": ", StringComparison.Ordinal));
+        Assert.True(reason != null && reason.Length > member.Length + 2, $"no recorded reason for {member}");
+    }
+
     private static string Root()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

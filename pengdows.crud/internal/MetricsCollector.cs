@@ -23,7 +23,6 @@
 // - ToMilliseconds(): Converts Stopwatch ticks to milliseconds.
 // =============================================================================
 
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using pengdows.crud.enums;
 using pengdows.crud.metrics;
@@ -52,7 +51,14 @@ internal sealed class MetricsCollector
     private long _connectionsOpened;
     private long _connectionsClosed;
     private long _longLivedConnections;
-    private readonly ConcurrentDictionary<object, long> _liveLeases = new(ReferenceEqualityComparer.Instance);
+
+    // Held leases. A root collector and its children share one table; each lease is tracked once, under its owner.
+    private readonly LiveLeaseTable _liveLeases;
+    private readonly int _ownerId = Interlocked.Increment(ref s_nextOwnerId);
+    private static int s_nextOwnerId;
+
+    /// <summary>Returned by <see cref="ConnectionOpened(object, long)"/> when the lease has no acquire stamp to age it by.</summary>
+    internal const int UntrackedLeaseSlot = -2;
 
     private long _commandsExecuted;
     private long _commandsFailed;
@@ -82,6 +88,7 @@ internal sealed class MetricsCollector
     {
         _options = options ?? MetricsOptions.Default;
         _parent = parent;
+        _liveLeases = parent?._liveLeases ?? new LiveLeaseTable();
         if (_options.EnableApproxPercentiles)
         {
             _percentileRing = new PercentileRing(_options.PercentileWindowSize);
@@ -113,17 +120,20 @@ internal sealed class MetricsCollector
 
     /// <summary>
     /// Counts a lease and records it as live, so <see cref="LongLivedConnections"/> can classify it while it is still held.
+    /// Returns the slot the lease was recorded in; pass it back to <see cref="ConnectionClosed(object, int, double)"/>.
     /// </summary>
-    internal void ConnectionOpened(object lease, long acquiredAt)
+    internal int ConnectionOpened(object lease, long acquiredAt)
     {
-        _parent?.ConnectionOpened(lease, acquiredAt);
+        _parent?.ConnectionOpened();
         CountOpened();
-        if (acquiredAt > 0)
+        if (acquiredAt <= 0)
         {
-            // Stamped on Stopwatch, the clock CountLiveLongLived reads. acquiredAt comes from the governor's injected clock,
-            // whose origin need not match Stopwatch's, so it cannot be used to age the lease here.
-            _liveLeases[lease] = Stopwatch.GetTimestamp();
+            return UntrackedLeaseSlot;
         }
+
+        // Stamped on Stopwatch, the clock CountLiveLongLived reads. acquiredAt comes from the governor's injected clock,
+        // whose origin need not match Stopwatch's, so it cannot be used to age the lease here.
+        return _liveLeases.Track(lease, Stopwatch.GetTimestamp(), _ownerId);
     }
 
     private void CountOpened()
@@ -143,15 +153,15 @@ internal sealed class MetricsCollector
     /// <summary>
     /// Counts a released lease and removes it from the live set. The lease is counted once as released, never as live too.
     /// </summary>
-    internal void ConnectionClosed(object lease, double holdDurationMs)
+    internal void ConnectionClosed(object lease, int slot, double holdDurationMs)
     {
-        _parent?.ConnectionClosed(lease, holdDurationMs);
         // Dropped from the live set first, then counted as released. A snapshot in between can miss the lease for a moment,
         // but never counts it twice: counting first would let a snapshot see it as both released and live.
-        _liveLeases.TryRemove(lease, out _);
+        _liveLeases.Untrack(lease, slot);
 #if PENGDOWS_CRUD_TEST_HOOKS
         TestOnlyBetweenLiveRemovalAndReleasedCount?.Invoke();
 #endif
+        _parent?.ConnectionClosed(holdDurationMs);
         CountClosed(holdDurationMs);
     }
 
@@ -419,23 +429,10 @@ internal sealed class MetricsCollector
     /// </summary>
     private long CountLiveLongLived()
     {
-        if (_liveLeases.IsEmpty)
-        {
-            return 0;
-        }
-
         var thresholdMs = _options.LongConnectionThreshold.TotalMilliseconds;
         var now = Stopwatch.GetTimestamp();
-        long count = 0;
-        foreach (var entry in _liveLeases)
-        {
-            if (ToMilliseconds(now - entry.Value) >= thresholdMs)
-            {
-                count++;
-            }
-        }
-
-        return count;
+        // The root counts every held lease in the shared table; a child counts only the leases it owns.
+        return _liveLeases.CountLongLived(_parent == null ? null : _ownerId, thresholdMs, now);
     }
 
     internal MetricsSnapshot CreateSnapshot()

@@ -74,13 +74,13 @@ public class LiveLeaseLongLivedMetricsTests
     {
         var collector = new MetricsCollector(new MetricsOptions { LongConnectionThreshold = TimeSpan.FromTicks(1) });
         var lease = new object();
-        collector.ConnectionOpened(lease, Stopwatch.GetTimestamp() - Stopwatch.Frequency);
+        var slot = collector.ConnectionOpened(lease, Stopwatch.GetTimestamp() - Stopwatch.Frequency);
 
         long? seenInWindow = null;
         collector.TestOnlyBetweenLiveRemovalAndReleasedCount =
             () => seenInWindow = collector.CreateSnapshot().LongLivedConnections;
 
-        collector.ConnectionClosed(lease, 1000d);
+        collector.ConnectionClosed(lease, slot, 1000d);
 
         // Inside the window the lease is at most one of live or released (briefly neither). Counting it as both gives 2.
         Assert.True(seenInWindow <= 1, $"snapshot inside the release window counted one lease as {seenInWindow}");

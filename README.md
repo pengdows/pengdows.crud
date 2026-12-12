@@ -7,7 +7,7 @@
 
 What is new in each release: [CHANGELOG.md](CHANGELOG.md).
 
-`pengdows.crud` is a SQL-first data access library for .NET 8+. It favors explicit SQL, inspectable command builders, and provider-aware execution over ORM-style query generation.
+`pengdows.crud` is a SQL-first data access library for .NET 8+. It favors explicit SQL, inspectable command builders, and provider-aware execution over ORM-style query generation. The 2.0.x release line is the last line to target .NET 8; 3.0 and later will require a newer .NET version.
 
 No LINQ. No tracking. No hidden unit of work.
 
@@ -67,7 +67,7 @@ The repository contains concrete support for:
 
 When product detection cannot identify the connected database, the library falls back to a conservative SQL-92 dialect.
 
-**Not supported providers:** `MySql.Data`, `System.Data.SQLite` and the official Google Spanner .NET provider (`Google.Cloud.Spanner.Data`) are not supported. A provider becomes supported only after it passes the [ADO.NET conformance suite](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance). See [Unsupported ADO.NET Providers](docs/supported-databases.md#unsupported-ado-net-providers).
+**Not supported providers:** `MySql.Data` is refused: a context created with it throws `NotSupportedException`, at every version. `System.Data.SQLite` and the official Google Spanner .NET provider (`Google.Cloud.Spanner.Data`) are not supported but are not refused. A provider becomes supported only after it passes the [ADO.NET conformance suite](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance). See [Unsupported ADO.NET Providers](docs/supported-databases.md#unsupported-ado-net-providers).
 
 ### New in 2.0.6: nine more databases
 

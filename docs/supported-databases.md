@@ -206,7 +206,7 @@ The following features have no version gate in the dialect code but require a mi
 |--------|---------|-----|
 | MySqlConnector | 2.6.1 | 2.3.0 through 2.6.0 fail a prepared `INSERT ... RETURNING` executed a second time on MariaDB, whatever the parameter values ("Expected result set to have 0 columns, but it contains 1 columns"), and close the connection. pengdows.crud prepares statements on MySqlConnector, so any repeated insert hits it. 2.2.7 and older don't have the bug but are below the minimum too. Confirmed live on MariaDB 11.4.13, 2026-10-22. Every 2.x release reports assembly version 2.0.0.0, so the file version is compared. |
 | pengdows.flatfile | 0.2.1-preview.29 | Earlier releases store a DAY TO SECOND INTERVAL literal written into an INTERVAL column as the text of the engine's IntervalValue, which every later read fails to parse (pengdows/pengdows.flatfile daceb58). Before preview.6, releases refuse DateOnly/TimeOnly parameters and cannot compare a DateTime or TimeSpan with a DATE or TIME column, so a DATE or TIME column cannot be filtered; preview.2 to preview.5 also wrote a TIME outside a day and then failed every read of the table (pengdows/pengdows.flatfile#1). Every 0.2.1 preview reports file version 0.2.1.0, so the informational version is compared, prerelease-aware. |
-| MySql.Data | none (not supported) | Not supported; see [Unsupported ADO.NET Providers](#unsupported-ado-net-providers). Its known ADO.NET contract failures (`StateChange` reports `Open → Open`, reader access before `Read` doesn't throw, parameter defaults are wrong, async commands can hang past their timeout, a `BINARY(16)` Guid threw reading COR-014) are not a version floor, so there is no minimum to enforce. MySqlConnector is the supported MySQL driver. |
+| MySql.Data | none (refused) | Refused at every version: `DatabaseContext` throws `NotSupportedException` before it opens a connection. Its known ADO.NET contract failures (`StateChange` reports `Open → Open`, reader access before `Read` doesn't throw, parameter defaults are wrong, async commands can hang past their timeout, a `BINARY(16)` Guid threw reading COR-014) are why it is refused; no version passes, so there is no minimum to enforce. MySqlConnector is the supported MySQL driver. See [Unsupported ADO.NET Providers](#unsupported-ado-net-providers). |
 
 ## Unsupported ADO.NET Providers
 
@@ -214,8 +214,8 @@ These providers are **not supported** by pengdows.crud. Using one is not a suppo
 
 | Provider | Product | Status |
 |----------|---------|--------|
-| `MySql.Data` | MySQL, MariaDB | Not supported. It runs, but slowly, and it has fidelity problems in the ADO.NET contract. Use MySqlConnector. |
-| `System.Data.SQLite` | SQLite | Not supported. It runs, but it is slower and less faithful than Microsoft.Data.Sqlite. Use Microsoft.Data.Sqlite. |
+| `MySql.Data` | MySQL, MariaDB | Refused at every version: `DatabaseContext` throws `NotSupportedException`. It fails parts of the ADO.NET contract and has fidelity problems. Use MySqlConnector. |
+| `System.Data.SQLite` | SQLite | Not supported, and not refused: pengdows.crud does not check for it. It runs, but it is slower and less faithful than Microsoft.Data.Sqlite, and it has not passed the conformance suite. Use Microsoft.Data.Sqlite. |
 | `Google.Cloud.Spanner.Data` (official Google Spanner .NET provider) | Google Cloud Spanner | Not supported and unusable: it fails in practice. Spanner is supported only through its PostgreSQL interface, over Npgsql or PGAdapter (see the Spanner note above). |
 
 "Connects and runs some statements" does not make a provider supported. These providers may appear to work for simple cases, but the results they produce are not guaranteed to match the contract pengdows.crud depends on.

@@ -936,7 +936,11 @@ internal sealed class PoolGovernor : IDisposable
         UpdatePeak(ref _peakInUse, inUse);
         Interlocked.Increment(ref _totalAcquired);
         var token = new PoolSlot.PoolSlotToken(this, waitStart, acquiredAt, releaseWriterTurnstileInterestOnRelease);
-        _leaseMetrics?.ConnectionOpened(token, acquiredAt);
+        if (_leaseMetrics != null)
+        {
+            token.LiveSlot = _leaseMetrics.ConnectionOpened(token, acquiredAt);
+        }
+
         _onLeaseAcquired?.Invoke();
         return new PoolSlot(token);
     }
@@ -989,7 +993,7 @@ internal sealed class PoolGovernor : IDisposable
 
             // Last, so a metrics fault cannot skip the hold decrement above. Recorded even when the release threw,
             // so a failed release never leaves its lease counted as live.
-            _leaseMetrics?.ConnectionClosed(lease, acquiredAt > 0
+            _leaseMetrics?.ConnectionClosed(lease, lease.LiveSlot, acquiredAt > 0
                 ? MetricsCollector.ToMilliseconds(_timeProvider.GetTimestamp() - acquiredAt)
                 : 0d);
         }

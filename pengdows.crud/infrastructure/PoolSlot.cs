@@ -13,6 +13,7 @@
 // =============================================================================
 
 using System.Diagnostics;
+using pengdows.crud.@internal;
 
 namespace pengdows.crud.infrastructure;
 
@@ -43,6 +44,16 @@ internal readonly struct PoolSlot : IDisposable, IAsyncDisposable
         private readonly long _acquiredAt;
         private readonly bool _releaseWriterTurnstileInterest;
         private int _released;
+
+        // A short, not an int: the token must stay 48 bytes (PoolGovernorAllocationTests). Slots are -2..63.
+        private short _liveSlot = (short)MetricsCollector.UntrackedLeaseSlot;
+
+        /// <summary>The slot this lease holds in the metrics live-lease table, set when the lease is recorded.</summary>
+        internal int LiveSlot
+        {
+            get => _liveSlot;
+            set => _liveSlot = (short)value;
+        }
 
         internal PoolSlotToken(PoolGovernor governor, long waitStart, long acquiredAt, bool releaseWriterTurnstileInterest)
         {

@@ -1,6 +1,8 @@
 using BenchmarkDotNet.Attributes;
 using pengdows.crud.enums;
 using pengdows.crud.infrastructure;
+using pengdows.crud.@internal;
+using pengdows.crud.metrics;
 
 namespace CrudBenchmarks;
 
@@ -19,10 +21,15 @@ public class PoolGovernorAcquireBenchmarks
     [Params(false, true)]
     public bool WithTurnstile { get; set; }
 
+    // Production governors carry a MetricsCollector, which records every lease (open and close) on the acquire path.
+    // Without it the benchmark measures a governor with no lease bookkeeping at all.
+    [Params(false, true)]
+    public bool WithLeaseMetrics { get; set; }
+
     private AcquireRig _rig = null!;
 
     [GlobalSetup]
-    public void Setup() => _rig = AcquireRig.Create(WithTurnstile);
+    public void Setup() => _rig = AcquireRig.Create(WithTurnstile, WithLeaseMetrics);
 
     [GlobalCleanup]
     public void Cleanup() => _rig.Dispose();
@@ -49,19 +56,21 @@ internal sealed class AcquireRig : IDisposable
         _turnstile = turnstile;
     }
 
-    internal static AcquireRig Create(bool withTurnstile)
+    internal static AcquireRig Create(bool withTurnstile, bool withLeaseMetrics = false)
     {
+        var metrics = withLeaseMetrics ? new MetricsCollector(MetricsOptions.Default) : null;
         if (!withTurnstile)
         {
             return new AcquireRig(
-                new PoolGovernor(PoolLabel.Reader, "acquire-bench", Slots, TimeSpan.FromSeconds(30)), null);
+                new PoolGovernor(PoolLabel.Reader, "acquire-bench", Slots, TimeSpan.FromSeconds(30),
+                    leaseMetrics: metrics), null);
         }
 
         // A writer that holds the turnstile for the life of its slot: how SingleWriter serializes writes.
         var turnstile = new SemaphoreSlim(1, 1);
         return new AcquireRig(
             new PoolGovernor(PoolLabel.Writer, "acquire-bench", Slots, TimeSpan.FromSeconds(30),
-                turnstile: turnstile, holdTurnstile: true), turnstile);
+                turnstile: turnstile, holdTurnstile: true, leaseMetrics: metrics), turnstile);
     }
 
     internal bool HasTurnstile => _turnstile != null;

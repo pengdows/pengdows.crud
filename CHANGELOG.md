@@ -29,6 +29,9 @@ existing implementers (and the packages that consume them) keep compiling and ge
   it is enforced, or a different profile.
 - `LongLivedConnections` now also counts a lease that is still held past `LongConnectionThreshold`. It used to count a
   long-lived lease only once it was released.
+- `MySql.Data` is refused at every version: a `DatabaseContext` created with it throws `NotSupportedException` before it
+  opens a connection. It fails parts of the ADO.NET contract pengdows.crud relies on. MySqlConnector is the supported
+  MySQL driver. `System.Data.SQLite` is not supported but is not refused.
 
 ### Fixed
 - A release that fails after its permit is returned still records the lease as closed. Before, the lease stayed counted
@@ -41,8 +44,8 @@ existing implementers (and the packages that consume them) keep compiling and ge
 - `IDatabaseContext` is marked `[Obsolete]` as a warning (not an error). It is renamed to `IExecutionContext` in 3.0 and
   removed there. Consumers with `TreatWarningsAsErrors` see CS0618 on every use until they migrate.
 - The `ISqlDialect` SQL-fragment members above are public for pengdows.hangfire, which builds its own SQL from them. The
-  reason is recorded here, not in `PublicAPI.Unshipped.txt`, because the Roslyn public API analyzer rejects comments in
-  that file (RS0017).
+  reason is recorded in the sibling `PublicAPI.Unshipped.reasons.txt`, not in `PublicAPI.Unshipped.txt`, because the
+  Roslyn public API analyzer rejects comment lines in that file (RS0017).
 
 ## [2.0.6] - unreleased
 
