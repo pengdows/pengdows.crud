@@ -37,17 +37,17 @@ public sealed class PublicApiReasonsTests
     }
 
     [Fact]
-    public void FakeDbEnlistedTransaction_HasARecordedReason()
+    public void FakeDbEnlistedTransaction_IsNotPublic_BecauseTheMemberIsRemovedFromThePublicSurfaceIn3_0()
     {
-        // Added in 2.0.7 (REVIEW_POLICY 4D: every entry added from 2.0.7 on needs its reason here).
+        // Added in 2.0.7 and made internal before release: 3.0 does not ship it, so shipping it in 2.0.7 would be a
+        // removal with no warning. It is a test-check helper; fakeDb's InternalsVisibleTo lets the tests read it.
         var root = Root();
         var unshipped = File.ReadAllLines(Path.Combine(root, "pengdows.crud.fakeDb", "PublicAPI.Unshipped.txt"));
         var reasons = File.ReadAllLines(Path.Combine(root, "pengdows.crud.fakeDb", "PublicAPI.Unshipped.reasons.txt"));
         const string member = "fakeDbConnection.EnlistedTransaction";
 
-        Assert.Contains(unshipped, line => line.StartsWith("pengdows.crud.fakeDb." + member + ".get ", StringComparison.Ordinal));
-        var reason = reasons.FirstOrDefault(r => r.StartsWith(member + ": ", StringComparison.Ordinal));
-        Assert.True(reason != null && reason.Length > member.Length + 2, $"no recorded reason for {member}");
+        Assert.DoesNotContain(unshipped, line => line.Contains(member, StringComparison.Ordinal));
+        Assert.DoesNotContain(reasons, line => line.StartsWith(member + ":", StringComparison.Ordinal));
     }
 
     private static string Root()

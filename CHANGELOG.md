@@ -43,6 +43,11 @@ existing implementers (and the packages that consume them) keep compiling and ge
 ### Deprecated
 - `IDatabaseContext` is marked `[Obsolete]` as a warning (not an error). It is renamed to `IExecutionContext` in 3.0 and
   removed there. Consumers with `TreatWarningsAsErrors` see CS0618 on every use until they migrate.
+- `IDatabaseContextFactory.CreateAsync` returns `IExecutionContext` in 3.0 instead of `IDatabaseContext`. Implementers and
+  callers that name the return type break at that point. Nothing changes in 2.0.7; the `IDatabaseContext` warning above
+  is the migration signal.
+- `System.Data.SQLite` is deprecated and is refused in 3.0: a `DatabaseContext` created with it will throw at construction,
+  as `MySql.Data` does now. Move to Microsoft.Data.Sqlite before upgrading to 3.0.
 - The `ISqlDialect` SQL-fragment members above are public for pengdows.hangfire, which builds its own SQL from them. The
   reason is recorded in the sibling `PublicAPI.Unshipped.reasons.txt`, not in `PublicAPI.Unshipped.txt`, because the
   Roslyn public API analyzer rejects comment lines in that file (RS0017).

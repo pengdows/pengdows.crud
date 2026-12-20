@@ -29,6 +29,28 @@ public sealed class ChangelogTwoZeroSevenTests
     }
 
     [Fact]
+    public void Changelog207_AnnouncesTheSystemDataSqlite3_0RefusalUnderDeprecated()
+    {
+        // 3.0 refuses System.Data.SQLite (SystemDataSqliteRemovedIn3_0Tests); 2.0.7 must say so before it happens.
+        var section = Section207();
+        var deprecated = Subsection(section, "### Deprecated");
+
+        Assert.Contains("System.Data.SQLite", deprecated);
+        Assert.Contains("3.0", deprecated);
+    }
+
+    [Fact]
+    public void Changelog207_AnnouncesTheFactoryReturnTypeChangeUnderDeprecated()
+    {
+        // 3.0 changes IDatabaseContextFactory.CreateAsync to return IExecutionContext; implementers break on the type.
+        var section = Section207();
+        var deprecated = Subsection(section, "### Deprecated");
+
+        Assert.Contains("IDatabaseContextFactory.CreateAsync", deprecated);
+        Assert.Contains("IExecutionContext", deprecated);
+    }
+
+    [Fact]
     public void Readme_StatesWhichProvidersAreRefusedAndWhichAreOnlyUnsupported()
     {
         var readme = File.ReadAllText(Path.Combine(Root(), "README.md"));
@@ -46,6 +68,14 @@ public sealed class ChangelogTwoZeroSevenTests
         Assert.True(start >= 0, "CHANGELOG.md has no 2.0.7 section.");
         var next = changelog.IndexOf("\n## [", start + 1, StringComparison.Ordinal);
         return next < 0 ? changelog[start..] : changelog[start..next];
+    }
+
+    private static string Subsection(string section, string heading)
+    {
+        var start = section.IndexOf(heading, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"The 2.0.7 section has no '{heading}' subsection.");
+        var next = section.IndexOf("\n### ", start + heading.Length, StringComparison.Ordinal);
+        return next < 0 ? section[start..] : section[start..next];
     }
 
     private static string Line(string text, string startsWith)

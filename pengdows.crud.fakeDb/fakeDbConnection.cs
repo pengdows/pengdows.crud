@@ -771,7 +771,7 @@ public class fakeDbConnection : DbConnection, IFakeDbConnection
     }
 
     /// <summary>The transaction most recently passed to <see cref="EnlistTransaction"/>, or null.</summary>
-    public System.Transactions.Transaction? EnlistedTransaction { get; private set; }
+    internal System.Transactions.Transaction? EnlistedTransaction { get; private set; }
 
     private fakeDbDriverQuirks? _driverQuirks;
 
