@@ -53,7 +53,7 @@
 
   <ItemGroup>
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
-    <PackageReference Include="log4net" Version="3.4.0" />
+    <PackageReference Include="log4net" Version="3.6.0" />
   </ItemGroup>
 
   <!-- Every net8.0-only PackageReference lives in this one ItemGroup — the net8.0 counterpart of
