@@ -123,16 +123,6 @@ and `pengdows.crud.fakeDb`). Full detail: [docs/release-notes-2.0.6.md](docs/rel
 - Every read path now converts values the same way (one type system), and fakeDb behavior is closer to the real
   providers it emulates.
 
-### Documentation
-- README opening now positions the library as database-first, SQL-first data access built for DBAs and SaaS platforms.
-  It leads with the execution work the library owns (connections, stored procedures, isolation, special types, audit
-  fields, dialect-aware `WHERE` clauses, and cleanup) and links [llms.txt](llms.txt) near the top. The NuGet package
-  description matches that positioning.
-- [llms.txt](llms.txt) links the current December 2026 performance results and other previously unindexed docs, moves
-  the product-thesis pointer to the top, and relocates the in-memory and sentinel notes next to connection modes.
-  [llms-full.txt](llms-full.txt) now inlines every repository document the index links to, including the previously
-  missing pooling, release-guarantee, integration-status, and benchmark pages.
-
 ## [2.0.5] - 2026-04-17
 
 ### Added

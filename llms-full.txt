@@ -1040,6 +1040,9 @@ bash run-integration-tests.sh
 # Fold the run's results into docs/integration-status.md
 python3 tools/record-integration-run.py
 
+# Regenerate llms-full.txt after changing llms.txt or any doc it links to
+python3 tools/generate-llms-full.py
+
 # Regenerate API baseline (run after intentional interface changes; the abstractions build
 # and CI run the same tool with --verify instead of --generate)
 dotnet run --project tools/interface-api-check/InterfaceApiCheck.csproj -c Release -- \
@@ -7822,16 +7825,6 @@ and `pengdows.crud.fakeDb`). Full detail: [docs/release-notes-2.0.6.md](docs/rel
 - Every read path now converts values the same way (one type system), and fakeDb behavior is closer to the real
   providers it emulates.
 
-### Documentation
-- README opening now positions the library as database-first, SQL-first data access built for DBAs and SaaS platforms.
-  It leads with the execution work the library owns (connections, stored procedures, isolation, special types, audit
-  fields, dialect-aware `WHERE` clauses, and cleanup) and links [llms.txt](llms.txt) near the top. The NuGet package
-  description matches that positioning.
-- [llms.txt](llms.txt) links the current December 2026 performance results and other previously unindexed docs, moves
-  the product-thesis pointer to the top, and relocates the in-memory and sentinel notes next to connection modes.
-  [llms-full.txt](llms-full.txt) now inlines every repository document the index links to, including the previously
-  missing pooling, release-guarantee, integration-status, and benchmark pages.
-
 ## [2.0.5] - 2026-04-17
 
 ### Added
@@ -13229,6 +13222,9 @@ dotnet run -f net10.0 --project tools/verify-novendor
 
 # Pack (NuGet)
 dotnet pack <project>.csproj -c Release
+
+# Regenerate llms-full.txt after changing llms.txt or any doc it links to
+python3 tools/generate-llms-full.py
 ```
 
 - `testbed` is the integration testing app; treat it as part of the primary verification flow.
@@ -14029,6 +14025,9 @@ dotnet run --project tools/interface-api-check/InterfaceApiCheck.csproj -c Relea
 
 # Verify no vendor directories committed
 dotnet run -f net10.0 --project tools/verify-novendor
+
+# Regenerate llms-full.txt after changing llms.txt or any doc it links to
+python3 tools/generate-llms-full.py
 
 # Benchmarks
 dotnet run -f net10.0 --project benchmarks/CrudBenchmarks -- --filter '*MyBenchmark*'

@@ -56,6 +56,9 @@ dotnet run -f net10.0 --project tools/verify-novendor
 
 # Pack (NuGet)
 dotnet pack <project>.csproj -c Release
+
+# Regenerate llms-full.txt after changing llms.txt or any doc it links to
+python3 tools/generate-llms-full.py
 ```
 
 - `testbed` is the integration testing app; treat it as part of the primary verification flow.

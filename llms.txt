@@ -63,15 +63,23 @@ and [`benchmarks/README.md`](benchmarks/README.md). December remeasured SQLite s
 cost and overload, PostgreSQL connection limits, and SQL Server / MySQL saturation; it did not
 repeat the PostgreSQL or SQL Server equal-footing CRUD matrix.
 
-The latest checked-in equal-footing CRUD comparison for PostgreSQL and SQL Server is still the
+The latest checked-in equal-footing comparison that covers both PostgreSQL and SQL Server is the
 October 2026 row-scaling run (same SQL, a pooled connection opened per call, every column mapped).
-In that run pengdows.crud is **within about 7% of Dapper** on every CRUD scenario at 1 to 100
-records, level up to 1,000 rows, and on 10,000-row reads takes 0.77 to 0.86 of Dapper's time with
-25 to 31% less memory. See
+That run measures two read queries, ReadList and FilteredQuery, on both engines. Up to 1,000 rows
+pengdows.crud and Dapper are level, within about 4% either way, apart from one noisy PostgreSQL
+ReadList cell at 1 row. At 10,000 rows pengdows takes 0.77 to 0.86 of Dapper's time with 25 to 31%
+less memory. The source records two runs and reports the second. See
 [`row-scaling-2026-10-19.md`](benchmarks/CrudBenchmarks/results/row-scaling-2026-10-19.md) for the
-workload, numbers, and limitations, and
+workload, numbers, and limitations.
+
+The "within about 7% of Dapper on every CRUD scenario at 1 to 100 records" figure is from the
+October 2026 PostgreSQL equal-footing rerun, not from the row-scaling run. That rerun's committed
+summary is in the same row-scaling file (pengdows / Dapper 0.940 to 1.067); the ratio file itself
+is git-ignored. A later 2026-11-27 PostgreSQL equal-footing run is summarized in
+[`benchmarks/README.md`](benchmarks/README.md) (pengdows ÷ Dapper 0.959 to 1.031); its full ratio
+report is also git-ignored and is not a checked-in result file. See
 [`postgres-mixed-storm-run-2026-10-19.md`](benchmarks/CrudBenchmarks/results/postgres-mixed-storm-run-2026-10-19.md)
-for the same libraries under a connection storm. Those October figures are also single runs.
+for the same libraries under a connection storm.
 
 The practical choice is therefore not “the incumbent DAL is fast, pengdows is a heavy abstraction.”
 It is:
@@ -386,12 +394,18 @@ for the comparison methodology and limitations.
   figures for the 2.0.6 code are in [`docs/perf/results-2026-12.md`](docs/perf/results-2026-12.md),
   which supersedes the older SQLite and PostgreSQL figures. Almost every December number is from a
   single run, on one machine, with no reported variance; treat differences of about 10–20% as
-  unproven. December did not repeat the PostgreSQL or SQL Server equal-footing CRUD matrix: the
-  2026-11-27 PostgreSQL equal-footing run remains the latest checked-in CRUD comparison for that
-  engine (Pengdows ÷ Dapper 0.96 to 1.03 across operations and record counts), and EF Core is 1.2x
-  to 1.7x slower on the 2026-10-19 cross-framework ratios. Older SQLite ratios from 2026-10-03 and
-  2026-10-13, which showed pengdows.crud slower than per-operation Dapper, are history. A pinned
-  writer can still be faster than a governed per-operation write. Start with
+  unproven. December did not repeat the PostgreSQL or SQL Server equal-footing CRUD matrix. The
+  latest checked-in PostgreSQL CRUD summary is the 2026-10-19 equal-footing rerun in
+  [`benchmarks/CrudBenchmarks/results/row-scaling-2026-10-19.md`](benchmarks/CrudBenchmarks/results/row-scaling-2026-10-19.md)
+  (pengdows / Dapper 0.940 to 1.067 at 1, 10 and 100 records; EF Core 1.20 to 1.70 times slower).
+  The later 2026-11-27 PostgreSQL equal-footing run is summarized in
+  [`benchmarks/README.md`](benchmarks/README.md) (pengdows ÷ Dapper 0.959 to 1.031); its full
+  ratio report is git-ignored and is not a checked-in result file. SQL Server equal-footing CRUD
+  ratios have no committed result file. The checked-in PostgreSQL and SQL Server read comparison
+  is the 2026-10-19 row-scaling run: two queries, within about 4% of Dapper up to 1,000 rows.
+  Older SQLite ratios from 2026-10-03 and 2026-10-13, which showed pengdows.crud slower than
+  per-operation Dapper, are history. A pinned writer can still be faster than a governed
+  per-operation write. Start with
   [`benchmarks/CrudBenchmarks/README.md`](benchmarks/CrudBenchmarks/README.md) and the dated result
   files before quoting any ratio.
 - [`docs/perf/benchmark-evaluation.md`](docs/perf/benchmark-evaluation.md) — older SQLite and
@@ -585,8 +599,6 @@ for the comparison methodology and limitations.
 - [`docs/positioning/implementation-evidence.md`](docs/positioning/implementation-evidence.md)
   — the *volatile* companion to the thesis: exact numeric limits, package/publish state,
   instrument names — kept separate so the thesis itself doesn't go stale on every release.
-- [`docs/positioning/concurrency-contract.md`](docs/positioning/concurrency-contract.md)
-  — the test-backed concurrency contract behind thesis principles 2 and 5.
 - [`docs/perf/results-2026-12.md`](docs/perf/results-2026-12.md) — December 2026 SQLite,
   PostgreSQL connection-limit, and SQL Server / MySQL overload results for the current code.
   Single-run caveat applies.
