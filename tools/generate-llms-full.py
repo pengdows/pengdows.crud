@@ -46,7 +46,7 @@ def linked_sources(index_text: str) -> list[str]:
     links: list[str] = []
     for match in LINK_RE.finditer(index_text):
         link = match.group(1)
-        if link.startswith("http://") or link.startswith("https://"):
+        if "://" in link or link.startswith("mailto:"):
             continue
         if link in SKIP:
             continue

@@ -13156,6 +13156,31 @@ if (result.Status == ScalarStatus.None)    { /* no rows returned */ }
 - Repo docs: [docs/](./docs)
 - Wiki: https://github.com/pengdows/pengdows.crud/wiki
 
+## Ecosystem
+
+These projects sit around pengdows.crud. Only some of them share its execution machinery.
+
+**Built on pengdows.crud**
+
+- [`pengdows.poco.mint.cli`](https://www.nuget.org/packages/pengdows.poco.mint.cli) — schema-first entity generation. The database remains the source of truth; the tool inspects a live schema and emits attributed POCOs for this library.
+- [`pengdows.hangfire`](https://github.com/pengdows/pengdows.hangfire) — SQL-first Hangfire job storage that consumes pengdows.crud.
+
+**Companion packages from this repository**
+
+- [`pengdows.crud.fakeDb`](https://www.nuget.org/packages/pengdows.crud.fakeDb) — fake ADO.NET provider for unit tests ([testing with fakeDb](docs/testing-with-fakedb.md)).
+- [`pengdows.crud.analyzers`](https://www.nuget.org/packages/pengdows.crud.analyzers) — Roslyn rules for gateway misuse.
+- [`pengdows.crud.opentelemetry`](https://www.nuget.org/packages/pengdows.crud.opentelemetry) — OpenTelemetry metrics adapter over `MetricsUpdated`.
+- [`pengdows.crud.abstractions`](https://www.nuget.org/packages/pengdows.crud.abstractions) — public interfaces and enums.
+
+**Standalone siblings**
+
+- [`pengdows.stormgate`](pengdows.stormgate/README.md) and [`pengdows.stormgate.EntityFrameworkCore`](pengdows.stormgate.EntityFrameworkCore/README.md) — ADO.NET connection-admission control for applications that are not moving to pengdows.crud. These packages ship from this repository but are not wired into `DatabaseContext`.
+- [`pengdows.AdoNetApiTest.conformance`](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance) — an independent ADO.NET provider conformance suite. It grew out of testing pengdows.crud across providers and feeds fixes upstream.
+
+## Consulting
+
+Pengdows also takes on consulting and custom software work in database architecture and design, legacy modernization, and .NET data access. Details: [pengdows.com](https://www.pengdows.com/). Contact: [software@pengdows.com](mailto:software@pengdows.com).
+
 ## Support
 
 If this library saves you time, consider buying me a coffee.

@@ -651,6 +651,11 @@ every individual operation is faster than Dapper or EF Core.
   a substitute for `DbMode.SingleWriter`, which solves a different problem (write serialization
   on already-open connections against file-based SQLite/DuckDB).
 
+## Related independent tooling and contact
+
+- [pengdows.AdoNetApiTest.conformance](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance) — independent ADO.NET provider conformance suite that grew out of testing pengdows.crud across providers and feeds fixes upstream.
+- Consulting contact: [pengdows.com](https://www.pengdows.com/), `software@pengdows.com`.
+
 ## Optional
 
 - [`docs/api-supplements.md`](docs/api-supplements.md) / [`docs/llms-api-supplement.md`](docs/llms-api-supplement.md)

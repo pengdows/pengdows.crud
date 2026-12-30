@@ -330,7 +330,7 @@ public sealed class DocumentationConsistencyTests
         var linked = Regex.Matches(index, @"\]\(([^)#]+)(?:#[^)]+)?\)")
             .Cast<Match>()
             .Select(m => m.Groups[1].Value)
-            .Where(link => !(Uri.TryCreate(link, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
+            .Where(link => !(Uri.TryCreate(link, UriKind.Absolute, out _)))
             .Where(link => link is not "llms.txt" and not "llms-full.txt")
             .Distinct()
             .ToList();
