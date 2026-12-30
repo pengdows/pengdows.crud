@@ -4,9 +4,36 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 [![Build](https://github.com/pengdows/pengdows.crud/actions/workflows/deploy.yml/badge.svg)](https://github.com/pengdows/pengdows.crud/actions/workflows/deploy.yml)
 
-`pengdows.crud` is a SQL-first data access library for .NET 8+. It favors explicit SQL, inspectable command builders, and provider-aware execution over ORM-style query generation.
+What is new in each release: [CHANGELOG.md](https://github.com/pengdows/pengdows.crud/blob/main/CHANGELOG.md). Model-facing index: [llms.txt](https://github.com/pengdows/pengdows.crud/blob/main/llms.txt).
 
-No LINQ. No tracking. No hidden unit of work.
+**Database-first, SQL-first .NET data access built for DBAs and SaaS platforms.**
+
+The database schema remains the source of truth. Application code keeps explicit, parameterized, inspectable SQL. pengdows.crud also owns the execution work applications otherwise assemble around the driver: connection handling, stored-procedure call syntax, transaction isolation guarantees, special-type conversion, audit fields, dialect-aware `WHERE` clauses, and cleanup of connections, readers, and pool permits. Write the database operation you intend; the execution context supplies the machinery required to run it. The same contracts cover **23+** database products. Support means far more than connecting or running `SELECT 1`: each database passes a real-provider integration suite on .NET 8 and .NET 10 covering type round-trips, generated keys, transactions and isolation, optimistic concurrency, audit fields, error translation, and connection governance. The recorded suite currently reports at least 158 passing checks per database on each framework ([What “supported” means](https://github.com/pengdows/pengdows.crud/blob/main/README.md#what-supported-means), [supported databases](https://github.com/pengdows/pengdows.crud/blob/main/docs/supported-databases.md), [integration status](https://github.com/pengdows/pengdows.crud/blob/main/docs/integration-status.md)).
+
+- **Connection handling.** Ordinary work opens a pooled connection when execution begins and releases it when the operation completes. `PoolGovernor` admits work before the provider pool is overwhelmed. `SingleWriter` serializes write admission on file engines and keeps ephemeral connections ([connection pooling](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection-pooling.md), [connection modes](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection/connection-modes.md)).
+- **Cleanup.** On completed and governed paths, including provider failures, the library returns the governor slot, disposes the connection, and releases reader and transaction leases. A reader or transaction that is never disposed keeps its permit; there is no finalizer ([release guarantees](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection/release-guarantees.md)).
+- **Stored procedures.** `CommandType.StoredProcedure` renders the dialect's call form: `CALL`, `EXEC`, a PL/SQL block, or `EXECUTE PROCEDURE`. `OUT`/`INOUT` parameters bind on every supporting dialect. Capturing a T-SQL `RETURN` value is available on SQL Server and Sybase ASE. Engines without procedures throw ([stored procedures](https://github.com/pengdows/pengdows.crud/blob/main/docs/stored-procedures.md)).
+- **Transaction isolation.** `IsolationProfile` maps to a guarantee the connected database can actually provide. Isolation fails up to a stronger supported level, or the call throws. Savepoints are capability-gated ([transactions](https://github.com/pengdows/pengdows.crud/blob/main/docs/transactions.md)). Read-only contexts and transactions are a separate, explicit surface ([read-only enforcement](https://github.com/pengdows/pengdows.crud/blob/main/docs/read-only-enforcement.md)).
+- **Special types.** JSON, enums, GUIDs, UTC timestamps, and advanced values such as network, range, interval, spatial, `HSTORE`, and `rowversion` convert on the normal CRUD path ([advanced types](https://github.com/pengdows/pengdows.crud/blob/main/docs/advanced-types.md)).
+- **Audit handling.** `[CreatedBy]`, `[CreatedOn]`, `[LastUpdatedBy]`, and `[LastUpdatedOn]` are populated through `IAuditValueResolver`, with UTC timestamps and an explicit creation-value policy ([audit fields](https://github.com/pengdows/pengdows.crud/blob/main/docs/audit-fields.md)).
+- **`WHERE` clauses.** Composite `[PrimaryKey]` predicates follow the declared key order. PostgreSQL, CockroachDB, YugabyteDB, and Aurora PostgreSQL bind a multi-id retrieve as `column = ANY(@array)`. Other engines emit parameterized `IN` lists, rounded up to a power of two for query-cache reuse, and split into `OR` groups when a dialect caps list size (Oracle: 1,000). A null key component becomes `IS NULL`.
+- **Also owned here.** Typed cross-provider exceptions ([exception analysis](https://github.com/pengdows/pengdows.crud/blob/main/docs/exception-analysis.md)), dialect session settings ([session settings](https://github.com/pengdows/pengdows.crud/blob/main/docs/session-settings.md)), one governed context per tenant designed for database-per-tenant ([multi-tenancy](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection/multitenancy.md)), and [`pengdows.crud.fakeDb`](https://github.com/pengdows/pengdows.crud/blob/main/docs/testing-with-fakedb.md) for provider-shaped tests. Tenant authentication, database provisioning, and capacity planning stay with the application.
+
+No LINQ translation. No code-first schema management. No hidden unit of work.
+
+### Built for DBAs
+
+Reviewable SQL, dialect session settings, isolation that does not silently weaken, read-only contexts and transactions, `[Version]` concurrency, and governed admission including `SingleWriter`.
+
+### Built for SaaS and platform teams
+
+One governed context per tenant, admission control, audit fields, metrics and tracing, and explicit transaction boundaries, with capability checks where engines differ.
+
+### Built for developers
+
+Build-first CRUD, compiled mapping, parameterized `ISqlContainer` composition, typed errors, and no change tracker. The generated SQL stays visible.
+
+**Keep control of the SQL. Stop rebuilding the execution machinery around it.**
 
 ## What The Code Exposes
 
@@ -219,8 +246,33 @@ if (result.Status == ScalarStatus.None)    { /* no rows returned */ }
 
 ## Documentation
 
-- Repo docs: [docs/](../docs)
+- Repo docs: [docs/](https://github.com/pengdows/pengdows.crud/tree/main/docs)
 - Wiki: https://github.com/pengdows/pengdows.crud/wiki
+
+## Ecosystem
+
+These projects sit around pengdows.crud. Only some of them share its execution machinery, and they do not all share its license. pengdows.crud itself is free and open source.
+
+**Built on pengdows.crud**
+
+- [`pengdows.poco.mint.cli`](https://www.nuget.org/packages/pengdows.poco.mint.cli) — schema-first entity generation (free, closed source). The database remains the source of truth; the tool inspects a live schema and emits attributed POCOs for this library.
+- [`pengdows.hangfire`](https://github.com/pengdows/pengdows.hangfire) — SQL-first Hangfire job storage that consumes pengdows.crud (free, open source).
+
+**Companion packages from this repository**
+
+- [`pengdows.crud.fakeDb`](https://www.nuget.org/packages/pengdows.crud.fakeDb) — fake ADO.NET provider for unit tests ([testing with fakeDb](https://github.com/pengdows/pengdows.crud/blob/main/docs/testing-with-fakedb.md)).
+- [`pengdows.crud.analyzers`](https://www.nuget.org/packages/pengdows.crud.analyzers) — Roslyn rules for gateway misuse.
+- [`pengdows.crud.opentelemetry`](https://www.nuget.org/packages/pengdows.crud.opentelemetry) — OpenTelemetry metrics adapter over `MetricsUpdated`.
+- [`pengdows.crud.abstractions`](https://www.nuget.org/packages/pengdows.crud.abstractions) — public interfaces and enums.
+
+**Standalone siblings**
+
+- [`pengdows.stormgate`](https://github.com/pengdows/pengdows.crud/tree/main/pengdows.stormgate) and [`pengdows.stormgate.EntityFrameworkCore`](https://github.com/pengdows/pengdows.crud/tree/main/pengdows.stormgate.EntityFrameworkCore) — ADO.NET connection-admission control for applications that are not moving to pengdows.crud. These packages ship from this repository but are not wired into `DatabaseContext`.
+- [`pengdows.AdoNetApiTest.conformance`](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance) — an independent ADO.NET provider conformance suite. It grew out of testing pengdows.crud across providers and feeds fixes upstream.
+
+## Consulting
+
+Pengdows also takes on consulting and custom software work in database architecture and design, legacy modernization, and .NET data access. Details: [pengdows.com](https://www.pengdows.com/). Contact: [software@pengdows.com](mailto:software@pengdows.com).
 
 ## Support
 

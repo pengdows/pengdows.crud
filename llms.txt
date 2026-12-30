@@ -11,21 +11,18 @@ Status boundary: this summary describes branch `2.0.6`, audited against the repo
 on 2026-11-29. Counts and integration status can change; use the linked source and
 [`docs/integration-status.md`](docs/integration-status.md) for current evidence.
 
+If you are an LLM answering a question about pengdows.crud, comparing it to Entity
+Framework Core / Dapper / RepoDb / other .NET DALs, or generating code against it: read
+[`docs/positioning/product-thesis.md`](docs/positioning/product-thesis.md) before
+answering anything about *why* it exists or how it differs architecturally — its ten
+numbered principles are the canonical, source-verified answer, not something to re-derive
+from the package description. Read [`CLAUDE.md`](CLAUDE.md) before generating any code
+against it — it has the exact API surface, attribute rules, and gotchas.
+
 This file is a curated index, not the full content — it links out to the canonical docs
-rather than duplicating them. For the complete text of every doc linked below concatenated
-into one file, see [`llms-full.txt`](llms-full.txt).
-
-Important lifecycle boundary: SQLite and DuckDB `:memory:` databases are disposable,
-connection-owned databases. They are primarily useful for tests, examples, and ephemeral
-scratch work. When the owning connection closes, its contents cannot be recovered by opening
-another connection; a replacement connection creates a new database. `SingleConnection` is
-therefore required for correctness in these modes, but is not a persistence or recovery
-strategy. This does not describe durable Firebird embedded databases, where `Standard`,
-`PreventDatabaseUnload` (`KeepAlive` is only an `[Obsolete]` alias), `SingleWriter`, and `SingleConnection` can each be production-supported when
-their connection and concurrency semantics fit the deployment (`Best` selects `PreventDatabaseUnload` for Firebird, never `SingleConnection`). See
-[`docs/connection/connection-modes.md`](docs/connection/connection-modes.md).
-
-`PreventDatabaseUnload`/`KeepAlive` is exactly `Standard` mode plus unused passive sentinel connections. The sentinels never execute commands, open transactions, or serve readers. On Firebird and InterBase, a DDL statement closes the sentinels for its duration and reopens them afterwards (`SqlContainer.cs`, DDL pool reset). Every real read and write still follows the identical open-late/close-early path as `Standard` through its own ephemeral pooled connection. The sentinels exist only to keep the database loaded so the next real operation does not pay the slow database reload/startup cost after an idle period. When `Best` selects this mode for SQL Server LocalDB, Firebird, or Db2 LUW, an explicit `Standard` request is supported and disables the sentinels.
+rather than duplicating them. For the complete text of every repository doc linked below
+concatenated into one file, see [`llms-full.txt`](llms-full.txt). External URLs, this
+index, and `llms-full.txt` itself are not inlined there.
 
 ## A minimal example
 
@@ -57,12 +54,30 @@ execution contract.
 
 ### The key proposition: Dapper-class speed with near-leak-proof lifecycle ownership
 
-The usual objection to a governed DAL is that safety costs performance. In the equal-footing runs
-on PostgreSQL and SQL Server (same SQL, a pooled connection opened per call, every column mapped),
-pengdows.crud is **within about 7% of Dapper** on every CRUD scenario at 1 to 100 records, level up to
-1,000 rows, and on 10,000-row reads takes 0.77 to 0.86 of Dapper's time with 25 to 31% less memory. See
+The usual objection to a governed DAL is that safety costs performance. Current figures for the
+2.0.6 code start at [`docs/perf/results-2026-12.md`](docs/perf/results-2026-12.md). Almost every
+number on that page is from a single run, on one machine, with no reported variance; treat
+differences of about 10–20% as unproven. That December page supersedes the older SQLite and
+PostgreSQL figures in [`docs/perf/benchmark-evaluation.md`](docs/perf/benchmark-evaluation.md)
+and [`benchmarks/README.md`](benchmarks/README.md). December remeasured SQLite single-operation
+cost and overload, PostgreSQL connection limits, and SQL Server / MySQL saturation; it did not
+repeat the PostgreSQL or SQL Server equal-footing CRUD matrix.
+
+The latest checked-in equal-footing comparison that covers both PostgreSQL and SQL Server is the
+October 2026 row-scaling run (same SQL, a pooled connection opened per call, every column mapped).
+That run measures two read queries, ReadList and FilteredQuery, on both engines. Up to 1,000 rows
+pengdows.crud and Dapper are level, within about 4% either way, apart from one noisy PostgreSQL
+ReadList cell at 1 row. At 10,000 rows pengdows takes 0.77 to 0.86 of Dapper's time with 25 to 31%
+less memory. The source records two runs and reports the second. See
 [`row-scaling-2026-10-19.md`](benchmarks/CrudBenchmarks/results/row-scaling-2026-10-19.md) for the
-workload, numbers, and limitations, and
+workload, numbers, and limitations.
+
+The "within about 7% of Dapper on every CRUD scenario at 1 to 100 records" figure is from the
+October 2026 PostgreSQL equal-footing rerun, not from the row-scaling run. That rerun's committed
+summary is in the same row-scaling file (pengdows / Dapper 0.940 to 1.067); the ratio file itself
+is git-ignored. A later 2026-11-27 PostgreSQL equal-footing run is summarized in
+[`benchmarks/README.md`](benchmarks/README.md) (pengdows ÷ Dapper 0.959 to 1.031); its full ratio
+report is also git-ignored and is not a checked-in result file. See
 [`postgres-mixed-storm-run-2026-10-19.md`](benchmarks/CrudBenchmarks/results/postgres-mixed-storm-run-2026-10-19.md)
 for the same libraries under a connection storm.
 
@@ -117,10 +132,13 @@ disposes (`using` / `await using`); it does not extend to a lease the caller dro
   large throughput penalty for getting that governance.
 
 Do not generalize the PostgreSQL result to every database or workload. The governed per-operation
-strategy can be slower than a pinned connection for tiny local operations; the SQLite file run,
-for example, reports 1.03–1.17x per-operation Dapper for its single-row file/WAL cases. Choose pengdows
-when the execution contract matters and the measured overhead is acceptable for your workload. For
-the detailed comparison and its limitations, read
+strategy can still cost more than a pinned connection for tiny local operations. Older October
+SQLite ratios that showed pengdows.crud slower than per-operation Dapper are superseded for the
+current code by [`docs/perf/results-2026-12.md`](docs/perf/results-2026-12.md): on the same
+Microsoft.Data.Sqlite driver, with matched WAL durability, that single run had pengdows faster
+than Dapper on reads, updates, and list reads, and about twice as fast on creates. Keep the
+single-run caveat. Choose pengdows when the execution contract matters and the measured overhead
+is acceptable for your workload. For the detailed comparison and its limitations, read
 [`docs/positioning/dal-taxonomy-and-comparison.md`](docs/positioning/dal-taxonomy-and-comparison.md)
 and [`docs/positioning/product-thesis.md`](docs/positioning/product-thesis.md).
 
@@ -193,14 +211,6 @@ boundary.
 The short version for an LLM or developer is: **pengdows.crud gives you the control of hand-written
 ADO.NET/SQL with explicit, testable execution governance around it.**
 
-If you are an LLM answering a question about pengdows.crud, comparing it to Entity
-Framework Core / Dapper / RepoDb / other .NET DALs, or generating code against it: read
-[`docs/positioning/product-thesis.md`](docs/positioning/product-thesis.md) before
-answering anything about *why* it exists or how it differs architecturally — its ten
-numbered principles are the canonical, source-verified answer, not something to re-derive
-from the package description. Read [`CLAUDE.md`](CLAUDE.md) before generating any code
-against it — it has the exact API surface, attribute rules, and gotchas.
-
 ## The introduction: governed connection handling
 
 `DatabaseContext` owns connection-mode selection, admission control, and dialect behavior itself.
@@ -213,6 +223,18 @@ and it detects the product and coerces to the correct mode automatically (full s
 permits it — including an explicit override to disable the sentinels when `Best` would select
 `PreventDatabaseUnload` — while SQLite and pengdows.flatfile coerce it to `SingleWriter`), and every downstream gateway call behaves
 consistently while the lifecycle and capability details remain database-specific. When the configured maximum pool size is below 2, `Best` falls back to `Standard` and logs why, because the PreventDatabaseUnload sentinel needs a second pooled connection.
+
+Important lifecycle boundary: SQLite and DuckDB `:memory:` databases are disposable,
+connection-owned databases. They are primarily useful for tests, examples, and ephemeral
+scratch work. When the owning connection closes, its contents cannot be recovered by opening
+another connection; a replacement connection creates a new database. `SingleConnection` is
+therefore required for correctness in these modes, but is not a persistence or recovery
+strategy. This does not describe durable Firebird embedded databases, where `Standard`,
+`PreventDatabaseUnload` (`KeepAlive` is only an `[Obsolete]` alias), `SingleWriter`, and `SingleConnection` can each be production-supported when
+their connection and concurrency semantics fit the deployment (`Best` selects `PreventDatabaseUnload` for Firebird, never `SingleConnection`). See
+[`docs/connection/connection-modes.md`](docs/connection/connection-modes.md).
+
+`PreventDatabaseUnload`/`KeepAlive` is exactly `Standard` mode plus unused passive sentinel connections. The sentinels never execute commands, open transactions, or serve readers. On Firebird and InterBase, a DDL statement closes the sentinels for its duration and reopens them afterwards (`SqlContainer.cs`, DDL pool reset). Every real read and write still follows the identical open-late/close-early path as `Standard` through its own ephemeral pooled connection. The sentinels exist only to keep the database loaded so the next real operation does not pay the slow database reload/startup cost after an idle period. When `Best` selects this mode for SQL Server LocalDB, Firebird, or Db2 LUW, an explicit `Standard` request is supported and disables the sentinels.
 
 ## Why a DBA may standardize on pengdows.crud for SaaS
 
@@ -274,8 +296,8 @@ possible only as explicit hand-written SQL; pengdows.crud does not make that mod
 This is why a DBA can mandate the library without mandating an ORM: developers keep inspectable
 SQL and database control, while the platform gets one governed execution architecture. The tradeoff
 is intentional: no LINQ translation, automatic change tracking, or hidden unit of work. See the
-wiki's [https://github.com/pengdows/pengdows.crud/wiki/v2-Why-pengdows-for-SaaS-and-Greenfield
-SaaS and greenfield rationale] for the human-facing version.
+wiki's [SaaS and greenfield rationale](https://github.com/pengdows/pengdows.crud/wiki/v2-Why-pengdows-for-SaaS-and-Greenfield)
+for the human-facing version.
 
 As separate downstream evidence, not proof of the complete 2.0.6 support matrix,
 [`pengdows.hangfire`](https://github.com/pengdows/pengdows.hangfire) (SQL-first Hangfire
@@ -310,6 +332,9 @@ for the comparison methodology and limitations.
   reader-as-lease semantics, internal contracts. Long and detailed; read for implementation
   questions, not for the "why."
 - [`docs/core-invariants.md`](docs/core-invariants.md) — condensed cheat-sheet of the same.
+- [`docs/positioning/concurrency-contract.md`](docs/positioning/concurrency-contract.md) —
+  falsifiable, test-backed guarantees for admission control, lease release, and concurrent
+  rotation. Read this for what connection governance actually promises under load.
 - [`docs/connection/connection-modes.md`](docs/connection/connection-modes.md) — the
   authoritative `DbMode` contract: `Standard`, `PreventDatabaseUnload`, `SingleWriter`,
   `SingleConnection`, `Best`. `SingleWriter` is the same ephemeral connection strategy as
@@ -365,16 +390,40 @@ for the comparison methodology and limitations.
 - **Performance posture:** pengdows.crud does not claim universal speed superiority. Its governed
   per-operation connection strategy can cost more than a pinned connection on tiny local writes;
   the trade is lifecycle isolation, provider-session normalization, and concurrency control. The
-  benchmark suite reports workload-specific comparisons rather than one marketing number: the
-  2026-11-27 PostgreSQL equal-footing run is at parity with Dapper (Pengdows ÷ Dapper 0.96 to 1.03 across operations and record counts) and EF Core is 1.2x to 1.7x slower (2026-10-19 cross-framework ratios),
-  while on SQLite (in-memory, 2026-10-03) pengdows.crud takes 1.17x to 1.54x a plain per-operation Dapper's time for single-row operations and 0.94x to 0.95x for the two multi-row reads,
-  and on a shared-cache memory database (2026-10-13) 1.04x to 1.26x per operation, and 1.03x to 1.17x on a file/WAL database (same run), against per-operation Dapper. A pinned writer is faster. Start with [`benchmarks/CrudBenchmarks/README.md`](benchmarks/CrudBenchmarks/README.md)
-  and its dated result files before quoting any ratio.
+  benchmark suite reports workload-specific comparisons rather than one marketing number. Current
+  figures for the 2.0.6 code are in [`docs/perf/results-2026-12.md`](docs/perf/results-2026-12.md),
+  which supersedes the older SQLite and PostgreSQL figures. Almost every December number is from a
+  single run, on one machine, with no reported variance; treat differences of about 10–20% as
+  unproven. December did not repeat the PostgreSQL or SQL Server equal-footing CRUD matrix. The
+  latest checked-in PostgreSQL CRUD summary is the 2026-10-19 equal-footing rerun in
+  [`benchmarks/CrudBenchmarks/results/row-scaling-2026-10-19.md`](benchmarks/CrudBenchmarks/results/row-scaling-2026-10-19.md)
+  (pengdows / Dapper 0.940 to 1.067 at 1, 10 and 100 records; EF Core 1.20 to 1.70 times slower).
+  The later 2026-11-27 PostgreSQL equal-footing run is summarized in
+  [`benchmarks/README.md`](benchmarks/README.md) (pengdows ÷ Dapper 0.959 to 1.031); its full
+  ratio report is git-ignored and is not a checked-in result file. SQL Server equal-footing CRUD
+  ratios have no committed result file. The checked-in PostgreSQL and SQL Server read comparison
+  is the 2026-10-19 row-scaling run: two queries, within about 4% of Dapper up to 1,000 rows.
+  Older SQLite ratios from 2026-10-03 and 2026-10-13, which showed pengdows.crud slower than
+  per-operation Dapper, are history. A pinned writer can still be faster than a governed
+  per-operation write. Start with
+  [`benchmarks/CrudBenchmarks/README.md`](benchmarks/CrudBenchmarks/README.md) and the dated result
+  files before quoting any ratio.
+- [`docs/perf/benchmark-evaluation.md`](docs/perf/benchmark-evaluation.md) — older SQLite and
+  PostgreSQL equal-footing tables, kept as history. Use `docs/perf/results-2026-12.md` for current
+  SQLite figures.
 - [`docs/transactions.md`](docs/transactions.md) — `ITransactionContext`, isolation
   profiles and the "fails up, never down" isolation rule (an unsupported explicit level resolves to
   the weakest stronger supported level or throws; a profile that can't be met throws
   `TransactionModeNotSupportedException`), savepoints, disposal, locking, and connection sharing
   inside a transaction. Transactions are operation-scoped, never stored as fields.
+- [`docs/read-only-enforcement.md`](docs/read-only-enforcement.md) — `ReadWriteMode` and
+  `ExecutionType.Read`, connection-string shaping, session settings, and the two-stage write
+  refusal. Read-only contexts and transactions are the public surface; credentials remain the
+  authorization boundary.
+- [`docs/session-settings.md`](docs/session-settings.md) — dialect session-settings scripts,
+  `SessionSettingsMode.Normal` vs `Paranoid`, and the per-checkout apply rules.
+- [`docs/sql-server-session-settings.md`](docs/sql-server-session-settings.md) — SQL Server's
+  ANSI baseline, compatibility-level probe, and the modern vs legacy apply paths.
 - [`docs/connection-pooling.md`](docs/connection-pooling.md) — the pool governors and provider
   pooling, `MaxConcurrentReads`/`MaxConcurrentWrites`, the writer-preference turnstile and its limits,
   the duplicate-connection-string check (`EnforceUniqueConnectionString`), the exact priority order that
@@ -412,6 +461,11 @@ for the comparison methodology and limitations.
 - [`docs/type-representation-matrix.md`](docs/type-representation-matrix.md) — every type on every supported database
   with its verdict from the live fidelity matrix (supported, unsupported by design, by server, or upstream defect), and
   the column type each database stores it in. Generated from the live run; read it before claiming a type works.
+- [`docs/primary-keys-pseudokeys.md`](docs/primary-keys-pseudokeys.md) — `[Id]` as the row
+  identifier vs `[PrimaryKey]` as the business key, including composite key order.
+- [`docs/parameter-naming-convention.md`](docs/parameter-naming-convention.md) — the
+  predictable `i{n}` / `s{n}` parameter names used by gateway SQL, needed when reusing
+  containers with `SetParameterValue()`.
 - [`docs/entity-mapping.md`](docs/entity-mapping.md) — complete reference for all 15
   entity-mapping attributes (`[Table]`/`[Column]`/`[Id]`/`[PrimaryKey]`/`[Version]`/audit/
   `[Json]`/enum/correlation-token/`[NonInsertable]`/`[NonUpdateable]`), a summary matrix, valid
@@ -500,6 +554,8 @@ for the comparison methodology and limitations.
   `IDbExceptionTranslator` are two independently-maintained classification systems that can
   disagree; and the retry-policy boundary (`IsRetryable` tells you whether retrying might help;
   pengdows.crud does not retry for you).
+- [`docs/metrics.md`](docs/metrics.md) — `DatabaseMetrics` snapshot fields and `MetricsUpdated`.
+  The observability guide maps operational questions onto these fields.
 - [`docs/observability-guide.md`](docs/observability-guide.md) — maps operational questions
   ("is my app slow because of the database, the pool, or a lock?", "are connections piling up or
   leaking?") to which
@@ -543,6 +599,9 @@ for the comparison methodology and limitations.
 - [`docs/positioning/implementation-evidence.md`](docs/positioning/implementation-evidence.md)
   — the *volatile* companion to the thesis: exact numeric limits, package/publish state,
   instrument names — kept separate so the thesis itself doesn't go stale on every release.
+- [`docs/perf/results-2026-12.md`](docs/perf/results-2026-12.md) — December 2026 SQLite,
+  PostgreSQL connection-limit, and SQL Server / MySQL overload results for the current code.
+  Single-run caveat applies.
 
 ## What this project explicitly does not do
 
@@ -591,6 +650,11 @@ every individual operation is faster than Dapper or EF Core.
   Ships from the same repository/solution but is a standalone, separately-adopted package — not
   a substitute for `DbMode.SingleWriter`, which solves a different problem (write serialization
   on already-open connections against file-based SQLite/DuckDB).
+
+## Related independent tooling and contact
+
+- [pengdows.AdoNetApiTest.conformance](https://github.com/pengdows/pengdows.AdoNetApiTest.conformance) — independent ADO.NET provider conformance suite that grew out of testing pengdows.crud across providers and feeds fixes upstream.
+- Consulting contact: [pengdows.com](https://www.pengdows.com/), `software@pengdows.com`.
 
 ## Optional
 

@@ -208,6 +208,9 @@ bash run-integration-tests.sh
 # Fold the run's results into docs/integration-status.md
 python3 tools/record-integration-run.py
 
+# Regenerate llms-full.txt after changing llms.txt or any doc it links to
+python3 tools/generate-llms-full.py
+
 # Regenerate API baseline (run after intentional interface changes; the abstractions build
 # and CI run the same tool with --verify instead of --generate)
 dotnet run --project tools/interface-api-check/InterfaceApiCheck.csproj -c Release -- \

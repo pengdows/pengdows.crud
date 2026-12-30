@@ -314,6 +314,67 @@ public sealed class DocumentationConsistencyTests
         Assert.Contains("docs/connection/release-guarantees.md", File.ReadAllText(Path.Combine(root, "llms.txt")));
     }
 
+    // llms-full.txt claims to concatenate every repository doc llms.txt links to. A missing or stale
+    // copy is invisible to a reader of the index, so the corpus must stay in lockstep with those sources.
+    // Regenerate with: python3 tools/generate-llms-full.py
+    [Fact]
+    public void LlmsFull_ContainsEveryRepositoryDocLinkedFromTheIndex_AndMatchesCurrentFiles()
+    {
+        const string regenerate = "python3 tools/generate-llms-full.py";
+        var root = FindRepositoryRoot();
+        Assert.True(File.Exists(Path.Combine(root, "tools", "generate-llms-full.py")),
+            $"llms-full.txt generator is missing; expected tools/generate-llms-full.py. Run {regenerate} after restoring it.");
+        var index = File.ReadAllText(Path.Combine(root, "llms.txt"));
+        var full = File.ReadAllText(Path.Combine(root, "llms-full.txt"));
+
+        var linked = Regex.Matches(index, @"\]\(([^)#]+)(?:#[^)]+)?\)")
+            .Cast<Match>()
+            .Select(m => m.Groups[1].Value)
+            .Where(link => !(Uri.TryCreate(link, UriKind.Absolute, out _)))
+            .Where(link => link is not "llms.txt" and not "llms-full.txt")
+            .Distinct()
+            .ToList();
+
+        Assert.NotEmpty(linked);
+
+        var sources = Regex.Matches(full, @"(?m)^## Source: `([^`]+)`\r?\n")
+            .Cast<Match>()
+            .Select(m => m.Groups[1].Value)
+            .ToList();
+
+        foreach (var link in linked)
+        {
+            Assert.True(File.Exists(Path.Combine(root, link.Replace('/', Path.DirectorySeparatorChar))),
+                $"llms.txt link does not resolve: {link}");
+            Assert.True(sources.Contains(link),
+                $"llms-full.txt is missing {link}. Regenerate with: {regenerate}");
+        }
+
+        foreach (var source in sources)
+        {
+            var path = Path.Combine(root, source.Replace('/', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(path), $"llms-full.txt inlines a missing file: {source}");
+            var expected = File.ReadAllText(path).Replace("\r\n", "\n").TrimEnd('\n');
+            var marker = $"## Source: `{source}`\n";
+            var start = full.IndexOf(marker, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"llms-full.txt is missing the source header for {source}. Regenerate with: {regenerate}");
+            start += marker.Length;
+            var next = full.IndexOf("\n## Source: `", start, StringComparison.Ordinal);
+            var body = (next < 0 ? full[start..] : full[start..next]).Replace("\r\n", "\n");
+            if (body.EndsWith("\n---\n", StringComparison.Ordinal))
+            {
+                body = body[..^5];
+            }
+            else if (body.EndsWith("\n---", StringComparison.Ordinal))
+            {
+                body = body[..^4];
+            }
+
+            Assert.True(expected == body.TrimEnd('\n'),
+                $"llms-full.txt copy of {source} is stale. Regenerate with: {regenerate}");
+        }
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

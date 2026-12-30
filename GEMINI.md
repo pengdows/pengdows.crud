@@ -370,6 +370,9 @@ dotnet run --project tools/interface-api-check/InterfaceApiCheck.csproj -c Relea
 # Verify no vendor directories committed
 dotnet run -f net10.0 --project tools/verify-novendor
 
+# Regenerate llms-full.txt after changing llms.txt or any doc it links to
+python3 tools/generate-llms-full.py
+
 # Benchmarks
 dotnet run -f net10.0 --project benchmarks/CrudBenchmarks -- --filter '*MyBenchmark*'
 
