@@ -341,12 +341,12 @@ if (result.Status == ScalarStatus.None)    { /* no rows returned */ }
 
 ## Ecosystem
 
-These projects sit around pengdows.crud. Only some of them share its execution machinery.
+These projects sit around pengdows.crud. Only some of them share its execution machinery, and they do not all share its license. pengdows.crud itself is free and open source.
 
 **Built on pengdows.crud**
 
-- [`pengdows.poco.mint.cli`](https://www.nuget.org/packages/pengdows.poco.mint.cli) — schema-first entity generation. The database remains the source of truth; the tool inspects a live schema and emits attributed POCOs for this library.
-- [`pengdows.hangfire`](https://github.com/pengdows/pengdows.hangfire) — SQL-first Hangfire job storage that consumes pengdows.crud.
+- [`pengdows.poco.mint.cli`](https://www.nuget.org/packages/pengdows.poco.mint.cli) — schema-first entity generation (free, closed source). The database remains the source of truth; the tool inspects a live schema and emits attributed POCOs for this library.
+- [`pengdows.hangfire`](https://github.com/pengdows/pengdows.hangfire) — SQL-first Hangfire job storage that consumes pengdows.crud (free, open source).
 
 **Companion packages from this repository**
 
