@@ -4,9 +4,36 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 [![Build](https://github.com/pengdows/pengdows.crud/actions/workflows/deploy.yml/badge.svg)](https://github.com/pengdows/pengdows.crud/actions/workflows/deploy.yml)
 
-`pengdows.crud` is a SQL-first data access library for .NET 8+. It favors explicit SQL, inspectable command builders, and provider-aware execution over ORM-style query generation.
+What is new in each release: [CHANGELOG.md](https://github.com/pengdows/pengdows.crud/blob/main/CHANGELOG.md). Model-facing index: [llms.txt](https://github.com/pengdows/pengdows.crud/blob/main/llms.txt).
 
-No LINQ. No tracking. No hidden unit of work.
+**Database-first, SQL-first .NET data access built for DBAs and SaaS platforms.**
+
+The database schema remains the source of truth. Application code keeps explicit, parameterized, inspectable SQL. pengdows.crud also owns the execution work applications otherwise assemble around the driver: connection handling, stored-procedure call syntax, transaction isolation guarantees, special-type conversion, audit fields, dialect-aware `WHERE` clauses, and cleanup of connections, readers, and pool permits. Write the database operation you intend; the execution context supplies the machinery required to run it. The same contracts cover **23+** database products, each integration-tested ([supported databases](https://github.com/pengdows/pengdows.crud/blob/main/docs/supported-databases.md), [integration status](https://github.com/pengdows/pengdows.crud/blob/main/docs/integration-status.md)).
+
+- **Connection handling.** Ordinary work opens a pooled connection when execution begins and releases it when the operation completes. `PoolGovernor` admits work before the provider pool is overwhelmed. `SingleWriter` serializes write admission on file engines and keeps ephemeral connections ([connection pooling](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection-pooling.md), [connection modes](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection/connection-modes.md)).
+- **Cleanup.** On completed and governed paths, including provider failures, the library returns the governor slot, disposes the connection, and releases reader and transaction leases. A reader or transaction that is never disposed keeps its permit; there is no finalizer ([release guarantees](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection/release-guarantees.md)).
+- **Stored procedures.** `CommandType.StoredProcedure` renders the dialect's call form: `CALL`, `EXEC`, a PL/SQL block, or `EXECUTE PROCEDURE`. `OUT`/`INOUT` parameters bind on every supporting dialect. Capturing a T-SQL `RETURN` value is available on SQL Server and Sybase ASE. Engines without procedures throw ([stored procedures](https://github.com/pengdows/pengdows.crud/blob/main/docs/stored-procedures.md)).
+- **Transaction isolation.** `IsolationProfile` maps to a guarantee the connected database can actually provide. Isolation fails up to a stronger supported level, or the call throws. Savepoints are capability-gated ([transactions](https://github.com/pengdows/pengdows.crud/blob/main/docs/transactions.md)). Read-only contexts and transactions are a separate, explicit surface ([read-only enforcement](https://github.com/pengdows/pengdows.crud/blob/main/docs/read-only-enforcement.md)).
+- **Special types.** JSON, enums, GUIDs, UTC timestamps, and advanced values such as network, range, interval, spatial, `HSTORE`, and `rowversion` convert on the normal CRUD path ([advanced types](https://github.com/pengdows/pengdows.crud/blob/main/docs/advanced-types.md)).
+- **Audit handling.** `[CreatedBy]`, `[CreatedOn]`, `[LastUpdatedBy]`, and `[LastUpdatedOn]` are populated through `IAuditValueResolver`, with UTC timestamps and an explicit creation-value policy ([audit fields](https://github.com/pengdows/pengdows.crud/blob/main/docs/audit-fields.md)).
+- **`WHERE` clauses.** Composite `[PrimaryKey]` predicates follow the declared key order. PostgreSQL, CockroachDB, YugabyteDB, and Aurora PostgreSQL bind a multi-id retrieve as `column = ANY(@array)`. Other engines emit parameterized `IN` lists, rounded up to a power of two for query-cache reuse, and split into `OR` groups when a dialect caps list size (Oracle: 1,000). A null key component becomes `IS NULL`.
+- **Also owned here.** Typed cross-provider exceptions ([exception analysis](https://github.com/pengdows/pengdows.crud/blob/main/docs/exception-analysis.md)), dialect session settings ([session settings](https://github.com/pengdows/pengdows.crud/blob/main/docs/session-settings.md)), one governed context per tenant designed for database-per-tenant ([multi-tenancy](https://github.com/pengdows/pengdows.crud/blob/main/docs/connection/multitenancy.md)), and [`pengdows.crud.fakeDb`](https://github.com/pengdows/pengdows.crud/blob/main/docs/testing-with-fakedb.md) for provider-shaped tests. Tenant authentication, database provisioning, and capacity planning stay with the application.
+
+No LINQ translation. No code-first schema management. No hidden unit of work.
+
+### Built for DBAs
+
+Reviewable SQL, dialect session settings, isolation that does not silently weaken, read-only contexts and transactions, `[Version]` concurrency, and governed admission including `SingleWriter`.
+
+### Built for SaaS and platform teams
+
+One governed context per tenant, admission control, audit fields, metrics and tracing, and explicit transaction boundaries, with capability checks where engines differ.
+
+### Built for developers
+
+Build-first CRUD, compiled mapping, parameterized `ISqlContainer` composition, typed errors, and no change tracker. The generated SQL stays visible.
+
+**Keep control of the SQL. Stop rebuilding the execution machinery around it.**
 
 ## What The Code Exposes
 
@@ -219,7 +246,7 @@ if (result.Status == ScalarStatus.None)    { /* no rows returned */ }
 
 ## Documentation
 
-- Repo docs: [docs/](../docs)
+- Repo docs: [docs/](https://github.com/pengdows/pengdows.crud/tree/main/docs)
 - Wiki: https://github.com/pengdows/pengdows.crud/wiki
 
 ## Support

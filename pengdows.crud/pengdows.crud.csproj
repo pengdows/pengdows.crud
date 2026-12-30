@@ -4,7 +4,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <PackageId>pengdows.crud</PackageId>
-        <Description>High Speed Lightweight DB Access</Description>
+        <Description>Database-first, SQL-first .NET data access for DBAs and SaaS platforms. Explicit, parameterized SQL and CRUD across 23+ databases, governed connection pools, per-tenant contexts, strict transaction isolation, read-only contexts, audit fields, and typed errors. No LINQ or code-first.</Description>
         <Authors>Pengdows</Authors>
         <PackageTags>crud,nuget</PackageTags>
         <RepositoryUrl>https://github.com/pengdows/pengdows.crud</RepositoryUrl>
