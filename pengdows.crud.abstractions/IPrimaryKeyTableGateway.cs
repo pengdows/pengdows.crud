@@ -102,6 +102,17 @@ public interface IPrimaryKeyTableGateway<TEntity>
     // =========================================================================
 
     /// <summary>Returns a SELECT clause with no WHERE clause.</summary>
+    /// <example>
+    /// <code>
+    /// var sc = helper.BuildBaseRetrieve("e");
+    /// sc.AppendWhere()
+    ///     .AppendName("e", helper.ColumnName("IsActive"))
+    ///     .AppendEquals()
+    ///     .AppendParam("isActive");
+    /// sc.AddParameterWithValue("isActive", DbType.Boolean, true);
+    /// var items = await helper.LoadListAsync(sc);
+    /// </code>
+    /// </example>
     ISqlContainer BuildBaseRetrieve(string alias, IDatabaseContext? context = null);
 
     /// <summary>

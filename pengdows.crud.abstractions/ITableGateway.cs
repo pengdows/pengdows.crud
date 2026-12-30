@@ -129,7 +129,11 @@ public interface ITableGateway<TEntity, TRowID>
     /// <example>
     /// <code>
     /// var sc = helper.BuildBaseRetrieve("e");
-    /// sc.Query.Append(" WHERE e.IsActive = 1");
+    /// sc.AppendWhere()
+    ///     .AppendName("e", helper.ColumnName("IsActive"))
+    ///     .AppendEquals()
+    ///     .AppendParam("isActive");
+    /// sc.AddParameterWithValue("isActive", DbType.Boolean, true);
     /// var items = await helper.LoadListAsync(sc);
     /// </code>
     /// </example>
@@ -189,7 +193,11 @@ public interface ITableGateway<TEntity, TRowID>
     /// <example>
     /// <code>
     /// var sc = helper.BuildRetrieve(objectsToFind, "e");
-    /// sc.Query.Append(" AND e.IsActive = 1");
+    /// sc.AppendAnd()
+    ///     .AppendName("e", helper.ColumnName("IsActive"))
+    ///     .AppendEquals()
+    ///     .AppendParam("isActive");
+    /// sc.AddParameterWithValue("isActive", DbType.Boolean, true);
     /// var list = await helper.LoadListAsync(sc);
     /// </code>
     /// </example>
