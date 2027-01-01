@@ -156,6 +156,9 @@ internal class DuckDbDialect : SqlDialect
 
     public override string ParameterMarker => "$";
 
+    // CURRENT_TIMESTAMP alone becomes the session's local time in a TIMESTAMP column.
+    public override string CurrentUtcTimestampExpression => "CURRENT_TIMESTAMP AT TIME ZONE 'UTC'";
+
     public override bool SupportsNamedParameters => true;
 
     // IMMUTABLE: DuckDB practical parameter limit - do not change without extensive testing

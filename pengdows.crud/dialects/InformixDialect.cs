@@ -87,6 +87,13 @@ internal sealed class InformixDialect : SqlDialect
     // Positional-only parameter markers; Informix's ADO.NET driver has no named-parameter
     // support at all (HCL Informix .NET Provider Reference Guide, 14.10).
     public override string ParameterMarker => "?";
+
+    // CONFIRMED live (2026-12-31, Informix 15 developer image): there is no CURRENT_TIMESTAMP, and CURRENT is local time.
+    // DBINFO('utc_current') is the UTC epoch in seconds. It is added as days plus seconds because the whole value overflows
+    // UNITS SECOND, which then yields NULL instead of an error.
+    public override string CurrentUtcTimestampExpression =>
+        "DATETIME(1970-01-01 00:00:00) YEAR TO SECOND + TRUNC(DBINFO('utc_current') / 86400) UNITS DAY " +
+        "+ MOD(DBINFO('utc_current'), 86400) UNITS SECOND";
     public override bool SupportsNamedParameters => false;
 
     // owner.table qualification is real and documented; unquoted owner names fold to

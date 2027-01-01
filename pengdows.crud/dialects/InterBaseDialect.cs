@@ -145,6 +145,9 @@ internal sealed class InterBaseDialect : SqlDialect
     // Named "@name" parameters, CONFIRMED live via a real parameterized INSERT/SELECT — see
     // file-level AI SUMMARY for the bare-SELECT type-inference caveat.
     public override string ParameterMarker => "@";
+    // InterBase rejects a SELECT with no FROM; RDB$DATABASE is its one-row table.
+    public override string SelectWithoutTableSuffix => " FROM RDB$DATABASE";
+    // CurrentUtcTimestampExpression keeps the default, the server's local time: InterBase has no UTC or time zone function.
     public override bool SupportsNamedParameters => true;
 
     // Confirmed via DataSourceInformation.ParameterNameMaxLength.

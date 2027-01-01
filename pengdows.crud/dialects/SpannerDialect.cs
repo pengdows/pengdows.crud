@@ -73,6 +73,9 @@ internal sealed class SpannerDialect : PostgreSqlDialect
 
     public override SupportedDatabase DatabaseType => SupportedDatabase.Spanner;
 
+    // Its only timestamp type is TIMESTAMPTZ, an instant, so there is no local time for the plain form to become.
+    public override string CurrentUtcTimestampExpression => "CURRENT_TIMESTAMP";
+
     // TYPE-006 (maintainer decision 2026-09-30): Spanner has no time-of-day column type (no TIME;
     // INTERVAL is query-only), so a time of day is stored as fixed-width text HH:mm:ss.fffffff in a
     // STRING/VARCHAR column. Fixed width keeps text order equal to time order; reads parse it back.

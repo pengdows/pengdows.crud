@@ -225,11 +225,8 @@ internal class MySqlDialect : SqlDialect
 
     public override SupportedDatabase DatabaseType => _flavor;
 
-    // MySQL, Aurora MySQL and MariaDB (verified); TiDB and SingleStore keep the default until verified.
-    public override string CurrentUtcTimestampExpression =>
-        DatabaseType is SupportedDatabase.MySql or SupportedDatabase.AuroraMySql or SupportedDatabase.MariaDb
-            ? "UTC_TIMESTAMP(6)"
-            : base.CurrentUtcTimestampExpression;
+    // Verified on every database this dialect and its subclasses serve. CURRENT_TIMESTAMP is the session's local time.
+    public override string CurrentUtcTimestampExpression => "UTC_TIMESTAMP(6)";
     public override string QuotePrefix => "\"";
     public override string QuoteSuffix => "\"";
     public override string ParameterMarker => "@";

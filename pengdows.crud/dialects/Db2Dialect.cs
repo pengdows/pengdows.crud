@@ -69,6 +69,10 @@ internal sealed class Db2Dialect : SqlDialect
     // SqlDialect rejects one outside a day before binding rather than let Db2 store another value.
     internal override bool TimeColumnHoldsOnlyATimeOfDay => true;
     public override string ParameterMarker => "@";
+    // Db2 rejects a SELECT with no FROM; SYSDUMMY1 is its one-row table.
+    public override string SelectWithoutTableSuffix => " FROM SYSIBM.SYSDUMMY1";
+    // CURRENT TIMESTAMP is the server's local time; CURRENT TIMEZONE is that zone's offset from UTC.
+    public override string CurrentUtcTimestampExpression => "(CURRENT TIMESTAMP - CURRENT TIMEZONE)";
     public override bool SupportsNamedParameters => true;
 
     // Confirmed via reflection against the real IBM.Data.Db2.DB2ConnectionStringBuilder

@@ -341,7 +341,11 @@ internal class FirebirdDialect : SqlDialect
 
     public override bool SupportsMerge => IsInitialized && ProductInfo.ParsedVersion?.Major >= 2;
     // AT TIME ZONE needs Firebird 4.0 or later.
-    public override string CurrentUtcTimestampExpression => "CAST(CURRENT_TIMESTAMP AT TIME ZONE 'UTC' AS TIMESTAMP)";
+    // Session-local time minus the session's own offset. CONFIRMED live (2026-12-31, Firebird 5.0.2): casting
+    // CURRENT_TIMESTAMP AT TIME ZONE 'UTC' to TIMESTAMP converts back to the session time zone, so it gives local time.
+    public override string CurrentUtcTimestampExpression =>
+        "DATEADD(-(EXTRACT(TIMEZONE_HOUR FROM CURRENT_TIMESTAMP) * 60 + EXTRACT(TIMEZONE_MINUTE FROM CURRENT_TIMESTAMP)) " +
+        "MINUTE TO LOCALTIMESTAMP(3))";
     public override string SelectWithoutTableSuffix => " FROM RDB$DATABASE";
 
     // The gateways upsert with UPDATE OR INSERT here, which carries no [Version] guard, so rows

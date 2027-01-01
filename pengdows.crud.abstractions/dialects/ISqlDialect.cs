@@ -857,7 +857,9 @@ public interface ISqlDialect
     /// <summary>
     /// A SQL expression evaluating to the server's current UTC date and time, for SQL written by hand
     /// (e.g. <c>SYSUTCDATETIME()</c> on SQL Server, <c>UTC_TIMESTAMP(6)</c> on MySQL). Defaults to
-    /// <c>CURRENT_TIMESTAMP</c>, which is UTC only where the server's time zone is.
+    /// <c>CURRENT_TIMESTAMP</c>, which is UTC only where the server's time zone is. InterBase and Microsoft Access have
+    /// no UTC function, so theirs is the server's (Access: the computer's) local time; for UTC there, bind
+    /// <see cref="DateTime.UtcNow"/> as a parameter instead. Access runs in the client process, so that is the same clock.
     /// </summary>
     string CurrentUtcTimestampExpression => "CURRENT_TIMESTAMP";
 

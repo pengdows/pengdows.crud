@@ -28,6 +28,10 @@ public class Db2TestContainer : TestContainer
         _container = new ContainerBuilder()
             .WithImage(image ?? TestbedImageMatrix.Latest("Db2"))
             .WithPrivileged(true)
+            // Not UTC, so a test that takes local time for UTC fails. The image's instance owner logs in with a clean
+            // environment, so TZ would not reach the server; the system time zone does.
+            .WithEntrypoint("/bin/bash", "-c",
+                "ln -sf /usr/share/zoneinfo/America/Denver /etc/localtime; exec /var/db2_setup/lib/setup_db2_instance.sh")
             .WithEnvironment("LICENSE", "accept")
             .WithEnvironment("DB2INST1_PASSWORD", _password)
             .WithEnvironment("DBNAME", _database)

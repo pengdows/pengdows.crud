@@ -111,11 +111,11 @@ internal class PostgreSqlDialect : SqlDialect
     public override SupportedDatabase DatabaseType => _flavor;
 
     // PostgreSQL itself (and Aurora PostgreSQL, the same engine); the PostgreSQL-protocol dialects built
-    // on this class (CockroachDB, YugabyteDB, Spanner) keep the defaults until verified there.
+    // on this class (CockroachDB, YugabyteDB, Spanner) report no skip-locked until verified there.
     private bool IsPostgreSqlEngine => DatabaseType is SupportedDatabase.PostgreSql or SupportedDatabase.AuroraPostgreSql;
 
-    public override string CurrentUtcTimestampExpression =>
-        IsPostgreSqlEngine ? "CURRENT_TIMESTAMP AT TIME ZONE 'UTC'" : base.CurrentUtcTimestampExpression;
+    // CURRENT_TIMESTAMP alone becomes the session's local time in a TIMESTAMP column (verified on CockroachDB and YugabyteDB too).
+    public override string CurrentUtcTimestampExpression => "CURRENT_TIMESTAMP AT TIME ZONE 'UTC'";
 
     public override string? SkipLockedClause => IsPostgreSqlEngine ? " FOR UPDATE SKIP LOCKED" : base.SkipLockedClause;
 

@@ -114,6 +114,10 @@ internal sealed class HanaDialect : SqlDialect
     // Positional-only parameter markers; confirmed live via DataSourceInformation
     // (ParameterMarkerFormat == "?") and a real positional INSERT.
     public override string ParameterMarker => "?";
+    // SAP HANA rejects a SELECT with no FROM; DUMMY is its one-row table (HARN-011).
+    public override string SelectWithoutTableSuffix => " FROM DUMMY";
+    // CURRENT_TIMESTAMP is the server's local time.
+    public override string CurrentUtcTimestampExpression => "CURRENT_UTCTIMESTAMP";
     public override bool SupportsNamedParameters => false;
 
     // Confirmed via DataSourceInformation.ParameterNameMaxLength.

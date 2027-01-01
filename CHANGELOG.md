@@ -34,6 +34,16 @@ existing implementers (and the packages that consume them) keep compiling and ge
   MySQL driver. `System.Data.SQLite` is not supported but is not refused.
 
 ### Fixed
+- Oracle: an application name too long for `V$SESSION.MODULE` (48 characters) keeps its `-ro` / `-rw` pool suffix. It used to
+  be cut off, so read-pool and write-pool sessions looked the same.
+- Firebird, CockroachDB, YugabyteDB, TiDB, SingleStore, DuckDB, Db2, SAP HANA and FlatFile: `CurrentUtcTimestampExpression`
+  is UTC whatever the time zone of the session or server. It was `CURRENT_TIMESTAMP` or, on Firebird, a cast of it, which is
+  local time once it is stored in a column without a time zone. InterBase and Access have no UTC function and still give
+  local time: bind `DateTime.UtcNow` as a parameter there. Access now reports `NOW()`, because it has no `CURRENT_TIMESTAMP`.
+- Informix and Sybase ASE: `CurrentUtcTimestampExpression` is an expression the server accepts. It was `CURRENT_TIMESTAMP`,
+  which neither has.
+- `SelectWithoutTableSuffix` is now reported for Db2, InterBase and SAP HANA, which reject a `SELECT` with no `FROM`. It was
+  empty there.
 - A release that fails after its permit is returned still records the lease as closed. Before, the lease stayed counted
   as open, and as long-lived once it outlived the threshold, for the life of the collector.
 - A metrics snapshot taken while a lease closes no longer counts that lease twice (as released and as live).

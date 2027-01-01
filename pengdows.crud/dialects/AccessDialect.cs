@@ -222,6 +222,8 @@ internal sealed class AccessDialect : SqlDialect
 
     // Positional-only; confirmed live (ParameterMarkerFormat = "?" from GetSchema).
     public override string ParameterMarker => "?";
+    // Access SQL has no CURRENT_TIMESTAMP and no UTC function: this is local time, which ISqlDialect documents.
+    public override string CurrentUtcTimestampExpression => "NOW()";
     public override bool SupportsNamedParameters => false;
 
     // CONFIRMED live: ANSI double-quotes (SqlDialect's base default) are rejected outright

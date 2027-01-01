@@ -66,6 +66,9 @@ internal class SybaseAseDialect : SqlDialect
     public override string? ApplicationNameSettingName => "ApplicationName";
 
     public override string ParameterMarker => "@";
+
+    // CONFIRMED live (2026-12-31): ASE has no CURRENT_TIMESTAMP (it is read as a column name). GETUTCDATE() is its UTC clock.
+    public override string CurrentUtcTimestampExpression => "GETUTCDATE()";
     public override bool SupportsNamedParameters => true;
     public override ProcWrappingStyle ProcWrappingStyle => ProcWrappingStyle.Exec;
     public override bool PrepareStatements => false;

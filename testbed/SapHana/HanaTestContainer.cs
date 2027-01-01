@@ -31,6 +31,8 @@ public class HanaTestContainer : TestContainer
 
         _container = new ContainerBuilder()
             .WithImage(image ?? "saplabs/hanaexpress:latest")
+            // Not UTC, so a test that takes local time for UTC fails.
+            .WithEnvironment("TZ", "America/Denver")
             .WithExposedPort(_port)
             .WithPortBinding(_port, true)
             .WithResourceMapping(passwordJson, "/hana/mounts/password.json")

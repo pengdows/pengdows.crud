@@ -56,6 +56,10 @@ internal class FlatFileDialect : SqlDialect
 
     public override SupportedDatabase DatabaseType => SupportedDatabase.FlatFile;
 
+    // CURRENT_TIMESTAMP is the process's local time. The provider takes a zone displacement as an interval, not a zone name.
+    public override string CurrentUtcTimestampExpression =>
+        "CAST(CURRENT_TIMESTAMP AT TIME ZONE INTERVAL '0:00' HOUR TO MINUTE AS TIMESTAMP)";
+
     /// <summary>
     /// Confirmed via <c>pengdows.flatfile/FlatFileConnectionStringBuilder.cs</c>'s own
     /// <c>KeyApplicationName</c> constant and <c>ApplicationName</c> property — a real, recognized
