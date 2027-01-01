@@ -425,9 +425,10 @@ internal class OracleDialect : SqlDialect
             // risk of a truncation splitting a doubled-quote pair.
             // Trust boundary: ApplicationName is developer configuration; sanitization
             // is defense-in-depth against accidental or injected control characters.
-            var src = applicationName.Length > 48
-                ? applicationName.AsSpan(0, 48)
-                : applicationName.AsSpan();
+            // A pool suffix ("-ro" / "-rw") is what tells read-pool and write-pool sessions apart in
+            // V$SESSION, so when truncating keep it: cut the base name, then re-attach the suffix.
+            // Without this, both suffixes collapse to the same 48-character prefix.
+            var src = TruncateModuleName(applicationName).AsSpan();
             sb.Append("  DBMS_APPLICATION_INFO.SET_MODULE(module_name => '");
             foreach (var c in src)
             {
@@ -450,6 +451,26 @@ internal class OracleDialect : SqlDialect
         }
         sb.Append("END;");
         return sb.ToString();
+    }
+
+    private const int OracleModuleMaxLength = 48;
+    private const int PoolSuffixLength = 3; // "-ro" or "-rw"
+
+    private static string TruncateModuleName(string applicationName)
+    {
+        if (applicationName.Length <= OracleModuleMaxLength)
+        {
+            return applicationName;
+        }
+
+        var suffix = applicationName.AsSpan(applicationName.Length - PoolSuffixLength);
+        if (suffix.SequenceEqual("-ro") || suffix.SequenceEqual("-rw"))
+        {
+            var baseLength = OracleModuleMaxLength - PoolSuffixLength;
+            return string.Concat(applicationName.AsSpan(0, baseLength), suffix);
+        }
+
+        return applicationName.Substring(0, OracleModuleMaxLength);
     }
 
     public override string GetReadOnlySessionSettings()

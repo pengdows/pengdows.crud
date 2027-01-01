@@ -200,6 +200,23 @@ public class OracleDialectAdditionalTests
         Assert.Equal(48, moduleName.Length);
     }
 
+    // The "-ro" / "-rw" pool suffix is what tells read-pool and write-pool sessions apart in V$SESSION.MODULE, so a
+    // name over Oracle's 48-character limit loses the end of its base name, never the suffix.
+    [Theory]
+    [InlineData(45, "-ro", 45)] // exactly 48: unchanged
+    [InlineData(45, "-rw", 45)]
+    [InlineData(46, "-ro", 45)] // 49: one character over
+    [InlineData(46, "-rw", 45)]
+    [InlineData(100, "-ro", 45)]
+    [InlineData(100, "-rw", 45)]
+    public void GetBaseSessionSettings_LongNameWithPoolSuffix_KeepsTheSuffixWithin48Chars(int baseLength, string suffix,
+        int expectedBaseLength)
+    {
+        var settings = CreateDialect().GetBaseSessionSettings(new string('X', baseLength) + suffix);
+
+        Assert.Contains("module_name => '" + new string('X', expectedBaseLength) + suffix + "'", settings);
+    }
+
     [Fact]
     public void GetBaseSessionSettings_ApplicationNameWithSingleQuote_IsEscaped()
     {
