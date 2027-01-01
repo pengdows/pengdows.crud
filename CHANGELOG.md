@@ -62,7 +62,7 @@ existing implementers (and the packages that consume them) keep compiling and ge
   reason is recorded in the sibling `PublicAPI.Unshipped.reasons.txt`, not in `PublicAPI.Unshipped.txt`, because the
   Roslyn public API analyzer rejects comment lines in that file (RS0017).
 
-## [2.0.6] - unreleased
+## [2.0.6] - 2026-12-05
 
 Binary compatible with 2.0.5 (package validation against 2.0.5 for `pengdows.crud`, `pengdows.crud.abstractions`
 and `pengdows.crud.fakeDb`). Full detail: [docs/release-notes-2.0.6.md](docs/release-notes-2.0.6.md).
