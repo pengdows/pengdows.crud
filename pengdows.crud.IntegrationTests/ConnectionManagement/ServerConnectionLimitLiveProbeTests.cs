@@ -42,10 +42,11 @@ public class ServerConnectionLimitLiveProbeTests
             .WithCommand("-c", $"max_connections={ServerMaxConnections}")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5432))
             .Build();
-        await container.StartAsync();
-
         try
         {
+            // Inside the try: a start that fails part-way still gets its finally, so the container is removed.
+            await container.StartAsync();
+
             var connectionString =
                 $"Host=localhost;Port={container.GetMappedPublicPort(5432)};Database=probe;Username=postgres;Password={Password}";
 

@@ -136,6 +136,13 @@ public class CommandCancellationStopsServerExecutionTests
             await process.WaitForExitAsync();
             if (process.ExitCode != 0)
             {
+                // docker run can fail after it has created the container; remove it and its volumes so nothing is left.
+                using var cleanup = Process.Start("docker", $"rm -fv {name}");
+                if (cleanup != null)
+                {
+                    await cleanup.WaitForExitAsync();
+                }
+
                 throw new InvalidOperationException(
                     $"Could not start standalone container {image}: {await process.StandardError.ReadToEndAsync()}");
             }
@@ -189,7 +196,7 @@ public class CommandCancellationStopsServerExecutionTests
             {
                 await stop.WaitForExitAsync();
             }
-            using var rm = Process.Start("docker", $"rm {_name}");
+            using var rm = Process.Start("docker", $"rm -v {_name}");
             if (rm != null)
             {
                 await rm.WaitForExitAsync();

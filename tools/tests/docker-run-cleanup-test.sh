@@ -16,8 +16,11 @@ case "$*" in
   "ps -aq --filter label=org.testcontainers=true") cat "${state}/containers" 2>/dev/null ;;
   "volume ls -q") cat "${state}/volumes" 2>/dev/null ;;
   "volume ls -q -f dangling=true") cat "${state}/dangling" 2>/dev/null ;;
+  "network ls -q --filter label=org.testcontainers=true") cat "${state}/networks" 2>/dev/null ;;
+  "network rm "*) name="${3}"; echo "network rm ${name}" >> "${state}/log"; grep -vx "${name}" "${state}/networks" > "${state}/n.tmp"; mv "${state}/n.tmp" "${state}/networks" ;;
   "rm -fv "*) id="${3}"; echo "rm ${id}" >> "${state}/log"; grep -vx "${id}" "${state}/containers" > "${state}/c.tmp"; mv "${state}/c.tmp" "${state}/containers" ;;
   "volume rm "*) name="${3}"; echo "volume rm ${name}" >> "${state}/log"; grep -vx "${name}" "${state}/volumes" > "${state}/v.tmp"; mv "${state}/v.tmp" "${state}/volumes" ;;
+  "system prune -f --volumes") echo "system prune" >> "${state}/log" ;;
   *) echo "stub: unexpected docker $*" >&2; exit 2 ;;
 esac
 STUB
@@ -65,6 +68,40 @@ S="${tmp}/case2"; fresh_state "${S}"
 : > "${S}/dangling"   # in use, so not dangling
 STUB_STATE="${S}" PATH="${tmp}:${PATH}" DOCKER="${tmp}/docker" bash -c "source '${cleanup_script}'; docker_cleanup_since '${S}/before-containers' '${S}/before-volumes'" 2>"${S}/err" || true
 check_absent "a volume still in use is not removed" "volume rm ${linked_v}" "${S}/log"
+
+# Case 4: a Testcontainers network the run created is removed; one that existed before the run is kept.
+old_n="net-old-0001"
+new_n="net-new-0002"
+S="${tmp}/case4"; fresh_state "${S}"
+: > "${S}/containers"; : > "${S}/volumes"; : > "${S}/dangling"
+printf '%s\n' "${old_n}" "${new_n}" > "${S}/networks"
+: > "${S}/before-containers"; : > "${S}/before-volumes"; printf '%s\n' "${old_n}" > "${S}/before-networks"
+STUB_STATE="${S}" PATH="${tmp}:${PATH}" DOCKER="${tmp}/docker" bash -c "source '${cleanup_script}'; docker_cleanup_since '${S}/before-containers' '${S}/before-volumes' '${S}/before-networks'" 2>"${S}/err" || true
+check "a network the run created is removed" "network rm ${new_n}" "${S}/log"
+check_absent "a network that existed before the run is kept" "network rm ${old_n}" "${S}/log"
+
+# Case 5: reclaiming disk between passes. On a developer's machine only what the run created may go: a machine-wide prune
+# also deletes stopped containers and unused volumes that belong to other projects. A CI runner has nothing else on it.
+for ci in "" false true; do
+  S="${tmp}/case5-${ci:-unset}"; fresh_state "${S}"
+  printf '%s\n' "${old_c}" "${new_c}" > "${S}/containers"; printf '%s\n' "${old_v}" "${new_v}" > "${S}/volumes"
+  cp "${S}/volumes" "${S}/dangling"; : > "${S}/networks"
+  mkdir "${S}/snapshot"
+  printf '%s\n' "${old_c}" > "${S}/snapshot/containers"; printf '%s\n' "${old_v}" > "${S}/snapshot/volumes"; : > "${S}/snapshot/networks"
+  CI="${ci}" STUB_STATE="${S}" DOCKER="${tmp}/docker" bash -c "source '${cleanup_script}'; docker_reclaim_between_passes '${S}/snapshot'" >/dev/null 2>"${S}/err" || true
+  if [[ "${ci}" == "true" ]]; then
+    check "CI: the whole runner is pruned" "system prune" "${S}/log"
+  else
+    check "CI='${ci}': a container the run created is removed" "rm ${new_c}" "${S}/log"
+    check "CI='${ci}': a volume the run created is removed" "volume rm ${new_v}" "${S}/log"
+    check_absent "CI='${ci}': the machine is not pruned" "system prune" "${S}/log"
+    check_absent "CI='${ci}': a container that existed before the run is kept" "rm ${old_c}" "${S}/log"
+    check_absent "CI='${ci}': a volume that existed before the run is kept" "volume rm ${old_v}" "${S}/log"
+  fi
+done
+if grep -vE '^[[:space:]]*#' "${root}/run-integration-tests.sh" | grep -qE 'docker[[:space:]]+([a-z]+[[:space:]]+)?prune'; then
+  echo "FAIL: run-integration-tests.sh prunes Docker directly instead of through docker_reclaim_between_passes"; failures=$((failures+1))
+fi
 
 # Case 3: nothing new since the run started, so nothing is removed.
 S="${tmp}/case3"; fresh_state "${S}"

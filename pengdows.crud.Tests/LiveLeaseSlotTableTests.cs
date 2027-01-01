@@ -45,6 +45,29 @@ public sealed class LiveLeaseSlotTableTests
     }
 
     [Fact]
+    public void LeasesInTheOverflowTable_AreCountedOnlyForTheirOwner()
+    {
+        const int reader = 1;
+        const int writer = 2;
+        var table = new LiveLeaseTable();
+        var stamp = OldStamp();
+        for (var i = 0; i < LiveLeaseTable.SlotCount; i++)
+        {
+            Assert.NotEqual(LiveLeaseTable.OverflowSlot, table.Track(new object(), stamp, reader));
+        }
+
+        // The slots are full, so these three can only be in the overflow table.
+        Assert.Equal(LiveLeaseTable.OverflowSlot, table.Track(new object(), stamp, reader));
+        Assert.Equal(LiveLeaseTable.OverflowSlot, table.Track(new object(), stamp, writer));
+        Assert.Equal(LiveLeaseTable.OverflowSlot, table.Track(new object(), stamp, writer));
+
+        var now = Stopwatch.GetTimestamp();
+        Assert.Equal(LiveLeaseTable.SlotCount + 1, table.CountLongLived(reader, 1d, now));
+        Assert.Equal(2, table.CountLongLived(writer, 1d, now));
+        Assert.Equal(LiveLeaseTable.SlotCount + 3, table.CountLongLived(null, 1d, now));
+    }
+
+    [Fact]
     public void LeaseWithoutAnAcquireStamp_IsNotTracked_AndClosesCleanly()
     {
         var collector = NewCollector();

@@ -339,7 +339,7 @@ public class SerializationConflictTests
         finally
         {
             System.Diagnostics.Process.Start("docker", $"stop {containerName}")?.WaitForExit(15000);
-            System.Diagnostics.Process.Start("docker", $"rm {containerName}")?.WaitForExit(15000);
+            System.Diagnostics.Process.Start("docker", $"rm -v {containerName}")?.WaitForExit(15000);
         }
     }
 

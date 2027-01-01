@@ -149,6 +149,13 @@ public class CommandTimeoutTests
             await process.WaitForExitAsync();
             if (process.ExitCode != 0)
             {
+                // docker run can fail after it has created the container; remove it and its volumes so nothing is left.
+                using var cleanup = Process.Start("docker", $"rm -fv {name}");
+                if (cleanup != null)
+                {
+                    await cleanup.WaitForExitAsync();
+                }
+
                 // A container that cannot start is a failure, not a skip (a skip would hide a broken
                 // environment behind a green run).
                 throw new InvalidOperationException(
@@ -208,7 +215,7 @@ public class CommandTimeoutTests
             {
                 await stop.WaitForExitAsync();
             }
-            using var rm = Process.Start("docker", $"rm {_name}");
+            using var rm = Process.Start("docker", $"rm -v {_name}");
             if (rm != null)
             {
                 await rm.WaitForExitAsync();

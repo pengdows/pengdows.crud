@@ -46,10 +46,11 @@ public class ServerConnectionLimitLiveProbeMySqlSqlServerTests
             .WithCommand($"--max-connections={maxConnections}", $"--max-user-connections={maxUserConnections}")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(3306))
             .Build();
-        await container.StartAsync();
-
         try
         {
+            // Inside the try: a start that fails part-way still gets its finally, so the container is removed.
+            await container.StartAsync();
+
             var connectionString =
                 $"Server=localhost;Port={container.GetMappedPublicPort(3306)};Database=probe;User ID=root;Password={MySqlPassword};AllowPublicKeyRetrieval=True;SslMode=None;";
             await WaitUntilAcceptingLoginsAsync(MySqlConnectorFactory.Instance, connectionString + "Pooling=false;");
